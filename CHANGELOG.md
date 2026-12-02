@@ -9,7 +9,7 @@ Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbeh
 - **Automatische Sicherung:** Jede Änderung wird wenige Sekunden später ins Konto geschrieben. Der Zustand steht unter „Mehr“ („Gesichert um 14:32 Uhr“, „Wartet auf Internet“).
 - **Abgleich zwischen Geräten:** Handy und Rechner zeigen dieselbe Sammlung. Haben beide etwas geändert, wird Karte für Karte zusammengeführt: Es gilt je Karte die zuletzt geänderte Anzahl, Entferntes bleibt entfernt, nichts wird doppelt gezählt.
 - **Ohne Internet weiterarbeiten:** Änderungen bleiben auf dem Gerät und werden nachgereicht, sobald wieder Netz da ist.
-- **Frühere Stände:** Im Konto liegt der letzte Stand jedes Tages (bis zu 14 Tage) und lässt sich zurückholen.
+- **Frühere Stände:** Im Konto liegt der letzte Stand jedes Tages (bis zu 7 Tage) und lässt sich zurückholen.
 - **Nichts wird ungefragt vermischt:** Meldet sich ein Gerät mit eigener Sammlung an einem Konto mit anderer Sammlung an, fragt die App, ob zusammengeführt oder die Sammlung aus dem Konto genommen werden soll.
 - Passwort ändern, abmelden (die Sammlung bleibt auf dem Gerät), Konto samt gesicherter Sammlung löschen.
 
@@ -24,7 +24,7 @@ Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbeh
 
 **Bekannte Grenzen**
 - Auf einem echten iPhone noch nicht ausprobiert (Anmeldung, Passwortmanager, Abgleich beim Wechsel zwischen Apps).
-- Höchstens 200 Konten und rund 4000 verschiedene Karten je Konto.
+- Höchstens 50 Konten und rund 3000 verschiedene Karten je Konto.
 
 ## 0.2.0 – 2. Dezember 2026 – Sammlung übernehmen, Daten absichern
 

@@ -32,11 +32,12 @@ export async function abgleichen(geraet, wolke, jetzt = () => Date.now()) {
     const lokal = geraet.lesen();
     const gemeinsam = zusammenfuehren(lokal, fern?.daten, jetzt());
     const abdruck = fingerabdruck(gemeinsam);
-    if (abdruck !== fingerabdruck(lokal)) {
+    // Übernehmen, wenn sich die Sammlung unterscheidet – oder wenn im Konto Verlaufstage liegen, die dem Gerät fehlen.
+    if (abdruck !== fingerabdruck(lokal) || gemeinsam.verlauf.length > (lokal.verlauf?.length || 0)) {
       geraet.uebernehmen(gemeinsam);
-      geraetGeaendert = true;
+      geraetGeaendert = geraetGeaendert || abdruck !== fingerabdruck(lokal);
     }
-    const fuerKonto = fuersKonto(geraetGeaendert ? gemeinsam : lokal);
+    const fuerKonto = fuersKonto(gemeinsam);
     const kontoBrauchtEs = !fern || abdruck !== fingerabdruck(fern.daten) || nebendatenNeuer(fuerKonto, fern.daten);
     if (!kontoBrauchtEs) return { geraetGeaendert, kontoGeaendert: false, karten: kennzahlen(gemeinsam).stueck };
     const fassung = fern ? await wolke.aendern(fuerKonto, fern.fassung) : await wolke.anlegen(fuerKonto);

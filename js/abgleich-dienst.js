@@ -6,7 +6,7 @@ import { erstelleWolke } from './daten/wolke.js';
 import { abgleichen, ersteBegegnung } from './logik/abgleich-ablauf.js';
 import { zusammenfuehren } from './logik/abgleich.js';
 import { kennzahlen } from './logik/sammlung.js';
-import { holeStand, holeLager, uebernehmen, uebernehmenMitRueckweg, ersetzen, beiAenderung as beiSammlungsAenderung, holeAusloeser } from './zustand.js';
+import { holeStand, holeLager, uebernehmen, uebernehmenMitRueckweg, ersetzen, entferntVergessen, beiAenderung as beiSammlungsAenderung, holeAusloeser } from './zustand.js';
 
 const GEHOERT = 'kartenmappe_geraet_konto'; // zu welchem Konto die Sammlung dieses Geräts gehört
 const NACH_AENDERUNG = 4000;   // so lange nach der letzten Änderung warten, dann sichern
@@ -24,6 +24,8 @@ let frage = null;      // { karten, imKonto } bei art 'klaeren'
 let uhr = null;
 let laeuft = null;
 let fehlversuche = 0;
+let nachgeaendert = false; // während eines laufenden Abgleichs hat der Nutzer etwas geändert
+let pausiert = false;      // Sammlung zu groß fürs Konto: erst nach der nächsten Änderung wieder versuchen
 let absichtlich = false; // gerade meldet sich der Nutzer selbst ab (kein „abgelaufen“ melden)
 
 export const holeStatus = () => ({ ...status, frage, name: konto.sitzung()?.name || '' });
@@ -60,7 +62,7 @@ const geraet = { lesen: holeStand, uebernehmen: (stand) => uebernehmen(stand, 'a
 
 function planen(ms) {
   clearTimeout(uhr);
-  if (!konto.sitzung() || status.art === 'klaeren') return;
+  if (!konto.sitzung() || status.art === 'klaeren' || pausiert) return;
   uhr = setTimeout(jetztAbgleichen, ms);
 }
 
@@ -70,31 +72,45 @@ export function jetztAbgleichen() {
   clearTimeout(uhr);
   const sitzung = konto.sitzung();
   if (!sitzung) return Promise.resolve(false);
+  // Gilt das Ergebnis noch? Nicht, wenn inzwischen abgemeldet oder ein anderes Konto angemeldet wurde.
+  const nochDieselbe = () => konto.sitzung()?.nutzer === sitzung.nutzer;
+  nachgeaendert = false;
   laeuft = (async () => {
     setze('laeuft');
     try {
       // Erste Begegnung dieses Geräts mit diesem Konto: nichts ungefragt vermischen.
       if (gehoert() !== sitzung.nutzer) {
         const fern = await wolke.holen();
+        if (!nochDieselbe()) return false;
         const lokal = holeStand();
         if (ersteBegegnung(lokal, fern, gehoert(), sitzung.nutzer) === 'fragen') {
           frage = { karten: kennzahlen(lokal).stueck, imKonto: fern ? kennzahlen(zusammenfuehren(fern.daten, null)).stueck : 0 };
           setze('klaeren');
           return false;
         }
+        // Was vor der Anmeldung auf diesem Gerät entfernt wurde, darf im Konto nichts löschen.
+        entferntVergessen();
         gehoertSetzen(sitzung.nutzer);
       }
       await abgleichen(geraet, wolke);
+      if (!nochDieselbe()) return false;
       fehlversuche = 0;
-      setze('bereit');
+      if (nachgeaendert) {
+        // Während des Laufs kam eine Änderung dazu: Sie ist noch nicht im Konto.
+        setze('offen');
+        planen(NACH_AENDERUNG);
+      } else setze('bereit');
       return true;
     } catch (fehler) {
+      if (!nochDieselbe() && fehler.art !== 'abgelaufen') return false;
       fehlversuche += 1;
-      if (fehler.art === 'abgelaufen') setze('abgelaufen', fehler.message);
-      else if (fehler.art === 'offline') setze('offline', 'Wartet auf Internet');
+      if (fehler.art === 'abgelaufen') {
+        if (!absichtlich && status.art !== 'aus') setze('abgelaufen', fehler.message);
+      } else if (fehler.art === 'offline') setze('offline', 'Wartet auf Internet');
       else setze('fehler', fehler.message || 'Abgleich fehlgeschlagen');
+      if (fehler.art === 'zu_gross') pausiert = true;
       // Erneut versuchen: erst schnell, dann mit wachsendem Abstand (höchstens alle 5 Minuten).
-      if (fehler.art !== 'abgelaufen' && fehler.art !== 'zu_gross') planen(fehler.art === 'beschaeftigt' ? 5000 : Math.min(REGELMAESSIG, 15000 * 2 ** Math.min(fehlversuche - 1, 5)));
+      else if (fehler.art !== 'abgelaufen') planen(fehler.art === 'beschaeftigt' ? 5000 : Math.min(REGELMAESSIG, 15000 * 2 ** Math.min(fehlversuche - 1, 5)));
       return false;
     } finally {
       laeuft = null;
@@ -118,6 +134,8 @@ export async function klaeren(wahl) {
       return false;
     }
   }
+  // „Zusammenführen“ heißt: jede Karte beider Seiten bleibt. Frühere Löschungen auf diesem Gerät löschen im Konto nichts.
+  entferntVergessen();
   gehoertSetzen(sitzung.nutzer);
   frage = null;
   status = { ...status, art: 'offen' };
@@ -125,7 +143,10 @@ export async function klaeren(wahl) {
 }
 
 export async function anmelden(name, passwort, neu) {
+  // Ein noch laufender Abgleich (etwa des vorigen Kontos) soll erst zu Ende sein.
+  if (laeuft) await laeuft.catch(() => {});
   await (neu ? konto.registrieren(name, passwort) : konto.anmelden(name, passwort));
+  pausiert = false;
   frage = null;
   status = { ...status, art: 'offen' };
   return jetztAbgleichen();
@@ -139,6 +160,9 @@ export async function abmelden() {
   } finally {
     absichtlich = false;
   }
+  // Nach dem Abmelden gehört die Sammlung des Geräts zu keinem Konto mehr: Beim nächsten Anmelden wird neu geprüft
+  // (und bei abweichender Sammlung gefragt), statt ungesehen abzugleichen.
+  gehoertSetzen(null);
   frage = null;
   setze('aus');
 }
@@ -179,6 +203,8 @@ export function starten() {
   // Änderungen an der Sammlung: kurz warten (mehrere Tipps sammeln), dann sichern.
   beiSammlungsAenderung(() => {
     if (!konto.sitzung() || holeAusloeser() === 'abgleich') return;
+    pausiert = false;
+    if (laeuft) nachgeaendert = true;
     if (status.art === 'bereit') setze('offen');
     planen(NACH_AENDERUNG);
   });
@@ -196,12 +222,13 @@ export function starten() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       if (Date.now() - status.zeit > 60000) planen(0);
-    } else if (status.art === 'offen') {
-      jetztAbgleichen(); // App wird verlassen: Ausstehendes sofort sichern
+    } else if (status.art === 'offen' || (laeuft && nachgeaendert)) {
+      // App wird verlassen: Ausstehendes sofort sichern (nach einem laufenden Abgleich gleich noch einmal).
+      Promise.resolve(laeuft).catch(() => {}).then(() => jetztAbgleichen());
     }
   });
   setInterval(() => {
-    if (document.visibilityState === 'visible' && konto.sitzung() && !laeuft) planen(0);
+    if (document.visibilityState === 'visible' && konto.sitzung() && !laeuft && !pausiert) planen(0);
   }, REGELMAESSIG);
   if (konto.sitzung()) planen(300);
 }

@@ -161,25 +161,33 @@ function neueKarte(info, jetzt) {
   };
 }
 
+// Zeitstempel für eine neue Handlung an einer Karte: nie kleiner als das, was zu dieser Karte schon bekannt ist.
+// Geht die Uhr eines Geräts vor, hätte sonst eine spätere Änderung auf einem anderen Gerät den kleineren Stempel
+// und würde beim Abgleich gegen die ältere verlieren.
+export function stempel(stand, id, jetzt) {
+  return Math.max(jetzt, (stand.karten[id]?.geaendert || 0) + 1, (stand.entfernt[id] || 0) + 1);
+}
+
 // Setzt die Anzahl einer Variante. info: {id, name, nr, setId, setName, bild, selten, verfuegbar, preis}
 export function setzeAnzahl(stand, info, variante, n, jetzt = Date.now()) {
   if (!VARIANTEN.includes(variante)) throw new Error('Unbekannte Variante: ' + variante);
   if (!info?.id) throw new Error('Karte ohne Kennung');
   n = Math.max(0, Math.min(999, Math.floor(Number(n) || 0)));
   let karte = stand.karten[info.id];
+  if (!karte && n === 0) return stand;
+  if (karte && (karte.varianten[variante] || 0) === n) return stand;
+  const zeit = stempel(stand, info.id, jetzt);
   if (!karte) {
-    if (n === 0) return stand;
     karte = stand.karten[info.id] = neueKarte(info, jetzt);
     delete stand.entfernt[info.id];
   }
-  if ((karte.varianten[variante] || 0) === n) return stand;
   if (n === 0) delete karte.varianten[variante];
   else karte.varianten[variante] = n;
-  karte.geaendert = jetzt;
+  karte.geaendert = zeit;
   merkmaleKuerzen(karte);
   if (anzahl(karte) === 0) {
     delete stand.karten[info.id];
-    stand.entfernt[info.id] = jetzt;
+    stand.entfernt[info.id] = zeit;
   }
   return stand;
 }
@@ -214,16 +222,19 @@ export function aktualisiereKarte(stand, id, info, preis) {
 
 // Führt importierte Karten in den Stand ein. modus: 'ersetzen' (Sammlung wird ersetzt) oder 'hinzu' (Mengen addieren).
 export function einfuegen(stand, karten, modus, jetzt = Date.now()) {
+  // Stempel vorab bestimmen, solange die bisherigen Zeiten noch bekannt sind.
+  const zeiten = {};
+  for (const id of new Set([...Object.keys(stand.karten), ...Object.keys(karten)])) zeiten[id] = stempel(stand, id, jetzt);
   if (modus === 'ersetzen') {
     for (const id of Object.keys(stand.karten)) {
-      if (!karten[id]) stand.entfernt[id] = jetzt;
+      if (!karten[id]) stand.entfernt[id] = zeiten[id];
     }
     stand.karten = {};
   }
   for (const [id, neu] of Object.entries(karten)) {
     const vorhanden = stand.karten[id];
     if (!vorhanden) {
-      stand.karten[id] = { ...neueKarte(neu, neu.seit || jetzt), varianten: { ...neu.varianten }, merkmale: [...(neu.merkmale || [])], geaendert: jetzt };
+      stand.karten[id] = { ...neueKarte(neu, neu.seit || jetzt), varianten: { ...neu.varianten }, merkmale: [...(neu.merkmale || [])], geaendert: zeiten[id] };
       delete stand.entfernt[id];
       continue;
     }
@@ -234,9 +245,24 @@ export function einfuegen(stand, karten, modus, jetzt = Date.now()) {
     merkmaleKuerzen(vorhanden);
     if (neu.seit && (!vorhanden.seit || neu.seit < vorhanden.seit)) vorhanden.seit = neu.seit;
     if (!vorhanden.preis && neu.preis) vorhanden.preis = neu.preis;
-    vorhanden.geaendert = jetzt;
+    vorhanden.geaendert = zeiten[id];
   }
   return stand;
+}
+
+// Ersetzt die ganze Sammlung durch „neu“ (Sicherung eingespielt, früherer Stand zurückgeholt, gelöscht).
+// Das ist eine bewusste Handlung von jetzt: Jede Karte bekommt einen frischen Stempel, und was es bisher gab und
+// in „neu“ fehlt, gilt als entfernt – so setzt sich der Schritt beim Abgleich auch auf anderen Geräten durch.
+export function ersetzeStand(alt, neuRoh, jetzt = Date.now()) {
+  const neu = ergaenzen(neuRoh);
+  const kennt = { karten: { ...alt.karten, ...neu.karten }, entfernt: { ...neu.entfernt, ...alt.entfernt } };
+  const zeit = (id) => Math.max(stempel(alt, id, jetzt), stempel(kennt, id, jetzt), (neu.karten[id]?.geaendert || 0) + 1, (neu.entfernt[id] || 0) + 1);
+  for (const [id, k] of Object.entries(neu.karten)) k.geaendert = zeit(id);
+  neu.entfernt = {};
+  for (const id of new Set([...Object.keys(alt.karten), ...Object.keys(alt.entfernt)])) {
+    if (!neu.karten[id]) neu.entfernt[id] = alt.karten[id] ? zeit(id) : alt.entfernt[id];
+  }
+  return neu;
 }
 
 export function kennzahlen(stand) {

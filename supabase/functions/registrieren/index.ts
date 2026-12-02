@@ -2,7 +2,8 @@
 // Supabase kennt nur Konten mit E-Mail-Adresse; deshalb bekommt jedes Konto intern eine Kunstadresse
 // (<name>@nutzer.kartenmappe.invalid), an die nie etwas verschickt werden kann: Die Endung „.invalid“ ist
 // weltweit reserviert und gehört niemandem. Die App meldet sich mit dieser Adresse ganz normal an.
-// Schutz vor Missbrauch: höchstens 5 Versuche je Herkunft und Stunde, höchstens 200 Konten insgesamt.
+// Schutz vor Missbrauch (Datenbank-Funktion registrierung_erlaubt): höchstens 5 Versuche je Herkunft und Stunde,
+// höchstens 10 Versuche je Stunde insgesamt, höchstens 50 Konten.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 
@@ -12,8 +13,6 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const DOMAIN = "nutzer.kartenmappe.invalid";
-const MAX_KONTEN = 200;
-const MAX_VERSUCHE_JE_STUNDE = 5;
 
 const antwort = (status: number, daten: Record<string, unknown>) =>
   new Response(JSON.stringify(daten), { status, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -35,28 +34,23 @@ Deno.serve(async (req: Request) => {
   }
   const name = String(eingabe.name ?? "").trim().toLowerCase();
   const passwort = String(eingabe.passwort ?? "");
-  if (!/^[a-z0-9][a-z0-9._-]{2,23}$/.test(name)) return antwort(400, { fehler: "name" });
+  if (!/^[a-z0-9][a-z0-9._-]{2,23}$/.test(name) || name.includes("..") || name.endsWith(".")) return antwort(400, { fehler: "name" });
   if (passwort.length < 8 || passwort.length > 72) return antwort(400, { fehler: "passwort" });
 
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  // Herkunft nur als Prüfsumme speichern, nie die Adresse selbst.
-  const ip = (req.headers.get("x-forwarded-for") ?? "unbekannt").split(",")[0].trim();
+  // Herkunft: die Adresse, die die Plattform selbst festgestellt hat. Vom Aufrufer mitgeschickte Angaben
+  // (vordere Einträge von x-forwarded-for) lassen sich fälschen und zählen deshalb nicht.
+  const weitergeleitet = (req.headers.get("x-forwarded-for") ?? "").split(",").map((t) => t.trim()).filter(Boolean);
+  const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-real-ip") ?? weitergeleitet.at(-1) ?? "unbekannt";
+  // Nur als Prüfsumme speichern, nie die Adresse selbst.
   const herkunft = await pruefsumme("kartenmappe:" + ip);
-  const seit = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const { count: versuche, error: zaehlFehler } = await admin
-    .from("registrierungen").select("id", { count: "exact", head: true }).eq("herkunft", herkunft).gte("zeit", seit);
-  if (zaehlFehler) return antwort(500, { fehler: "server" });
-  if ((versuche ?? 0) >= MAX_VERSUCHE_JE_STUNDE) return antwort(429, { fehler: "zu_oft" });
-  await admin.from("registrierungen").insert({ herkunft });
-  // Alte Einträge wegräumen (älter als ein Tag).
-  await admin.from("registrierungen").delete().lt("zeit", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
-
-  const { data: konten, error: kontenFehler } = await admin.rpc("konten_zahl");
-  if (kontenFehler) return antwort(500, { fehler: "server" });
-  if (Number(konten) >= MAX_KONTEN) return antwort(403, { fehler: "voll" });
+  // Zählen und Eintragen in einem Schritt in der Datenbank, damit gleichzeitige Anfragen die Grenze nicht unterlaufen.
+  const { data: erlaubt, error: grenzFehler } = await admin.rpc("registrierung_erlaubt", { p_herkunft: herkunft });
+  if (grenzFehler) return antwort(500, { fehler: "server" });
+  if (erlaubt !== "ok") return antwort(erlaubt === "voll" ? 403 : 429, { fehler: erlaubt === "voll" ? "voll" : "zu_oft" });
 
   const { error } = await admin.auth.admin.createUser({
     email: `${name}@${DOMAIN}`,

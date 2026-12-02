@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { unvollstaendige, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, merkmalPruefen, setIdAusKartenId } from '../js/logik/sammlung.js';
+import { stempel, ersetzeStand, unvollstaendige, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, merkmalPruefen, setIdAusKartenId } from '../js/logik/sammlung.js';
 
 const glurak = { id: 'sv03.5-006', name: 'Glurak-ex', nr: '006', setId: 'sv03.5', setName: '151', verfuegbar: ['holo'] };
 const bisasam = { id: 'sv03.5-001', name: 'Bisasam', nr: '001', setId: 'sv03.5', setName: '151', verfuegbar: ['normal', 'reverse'] };
@@ -194,4 +194,44 @@ test('Geratene Variante wird beim Bestätigen umgebucht, wenn es sie von der Kar
   aktualisiereKarte(s, 'b-1', { verfuegbar: ['holo'] });
   assert.deepEqual(s.karten['b-1'].varianten, { normal: 1 }, 'aus dem Import übernommene Angabe bleibt');
   assert.equal(ergaenzen(JSON.parse(JSON.stringify({ karten: { 'c-1': { varianten: { normal: 1 }, geraten: 'normal' } } }))).karten['c-1'].geraten, 'normal');
+});
+
+test('Änderungszeiten laufen nie rückwärts, auch wenn die Uhr eines anderen Geräts vorging', () => {
+  const s = leererStand();
+  const ZUKUNFT = 9_000_000;
+  setzeAnzahl(s, { id: 'a-1', name: 'A' }, 'normal', 3, ZUKUNFT); // kam von einem Gerät, dessen Uhr vorgeht
+  setzeAnzahl(s, { id: 'a-1' }, 'normal', 5, 1000); // spätere Änderung auf diesem Gerät mit richtiger Uhr
+  assert.equal(s.karten['a-1'].geaendert, ZUKUNFT + 1);
+  setzeAnzahl(s, { id: 'a-1' }, 'normal', 0, 1000);
+  assert.equal(s.entfernt['a-1'], ZUKUNFT + 2, 'Entfernen ist jünger als die letzte Änderung');
+  setzeAnzahl(s, { id: 'a-1', name: 'A' }, 'normal', 1, 1000);
+  assert.equal(s.karten['a-1'].geaendert, ZUKUNFT + 3, 'Wieder-Hinzufügen ist jünger als das Entfernen');
+  assert.equal(stempel(s, 'neu-1', 1000), 1000);
+  // einfuegen
+  const t = leererStand();
+  setzeAnzahl(t, { id: 'a-1', name: 'A' }, 'normal', 1, ZUKUNFT);
+  setzeAnzahl(t, { id: 'b-1', name: 'B' }, 'normal', 1, ZUKUNFT);
+  einfuegen(t, { 'a-1': { id: 'a-1', varianten: { normal: 1 }, merkmale: [] } }, 'ersetzen', 1000);
+  assert.equal(t.karten['a-1'].geaendert, ZUKUNFT + 1);
+  assert.equal(t.entfernt['b-1'], ZUKUNFT + 1);
+});
+
+test('ersetzeStand: der neue Stand gilt als Handlung von jetzt und setzt sich beim Abgleich durch', () => {
+  const alt = leererStand();
+  setzeAnzahl(alt, { id: 'a-1', name: 'A' }, 'normal', 5, 9000);
+  setzeAnzahl(alt, { id: 'b-1', name: 'B' }, 'normal', 1, 9000);
+  alt.entfernt['c-1'] = 4000;
+  const sicherung = { karten: { 'a-1': { name: 'A', varianten: { normal: 2 }, geaendert: 100, seit: 50 }, 'd-1': { name: 'D', varianten: { holo: 1 }, geaendert: 100 } }, entfernt: { 'x-1': 5 }, verlauf: [{ datum: '2026-12-01', wert: 3, karten: 3 }] };
+  const neu = ersetzeStand(alt, sicherung, 1000);
+  assert.deepEqual(neu.karten['a-1'].varianten, { normal: 2 });
+  assert.equal(neu.karten['a-1'].geaendert, 9001, 'jünger als der bisherige Stand der Karte');
+  assert.equal(neu.karten['a-1'].seit, 50);
+  assert.equal(neu.karten['d-1'].geaendert, 1000);
+  assert.equal(neu.entfernt['b-1'], 9001, 'was es gab und nun fehlt, gilt als entfernt');
+  assert.equal(neu.entfernt['c-1'], 4000, 'frühere Vermerke bleiben');
+  assert.equal(neu.entfernt['x-1'], undefined, 'Vermerke aus der Datei werden nicht übernommen');
+  assert.equal(neu.verlauf.length, 1);
+  assert.equal(alt.karten['a-1'].varianten.normal, 5, 'der alte Stand bleibt unverändert');
+  assert.deepEqual(ersetzeStand(alt, leererStand(), 1000).karten, {});
+  assert.deepEqual(Object.keys(ersetzeStand(alt, null, 1000).entfernt).sort(), ['a-1', 'b-1', 'c-1']);
 });

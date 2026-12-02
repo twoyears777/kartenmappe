@@ -1,5 +1,5 @@
 // Übernahme aus anderen Apps, Sicherung, Wiederherstellung, Diagnose.
-import { holeStand, exportieren, ersetzen, leeren, importieren, holeVorher, zurueckholen, preiseNeuAbrufen,
+import { holeStand, exportieren, ersetzen, leeren, importieren, holeVorher, zurueckholen, preiseNeuAbrufen, AUS_KONTO,
   sicherungGespeichert, letzteSicherung, holeSpeicherProblem, speicherBelegung, startZustand } from '../zustand.js';
 import { kennzahlen, ergaenzen, unvollstaendige } from '../logik/sammlung.js';
 import { arcaLesen } from '../logik/import.js';
@@ -67,7 +67,10 @@ function zeichnen() {
     zeichnen();
   });
   beim('#zurueck', 'click', () => {
-    if (!confirm('Den Stand von davor zurückholen? Alles, was du seitdem geändert hast, geht dabei verloren.')) return;
+    const frage = vorher.grund === AUS_KONTO
+      ? 'Die frühere Sammlung dieses Geräts zurückholen? Sie kommt zu deiner jetzigen Sammlung dazu; es wird nichts entfernt.'
+      : 'Den Stand von davor zurückholen? Alles, was du seitdem geändert hast, geht dabei verloren.' + (angemeldet ? ' Das gilt dann auch im Konto und auf deinen anderen Geräten.' : '');
+    if (!confirm(frage)) return;
     melden(zurueckholen() ? 'Stand zurückgeholt' : 'Es gibt keinen früheren Stand mehr');
   });
   beim('#export', 'click', sichern);
@@ -81,7 +84,7 @@ function zeichnen() {
     }
   });
   beim('#leeren', 'click', () => {
-    if (confirm(`Wirklich alle ${stueck} Karten und den Wertverlauf löschen?`)) {
+    if (confirm(`Wirklich alle ${stueck} Karten und den Wertverlauf löschen?${angemeldet ? ' Du bist angemeldet: Die Sammlung wird damit auch im Konto und auf deinen anderen Geräten gelöscht.' : ''}`)) {
       melden(leeren() ? 'Sammlung gelöscht – unter „Mehr“ lässt sie sich zurückholen' : 'Sammlung gelöscht.' + OHNE_RUECKWEG);
     }
   });
@@ -103,7 +106,7 @@ function vorschauHtml(verschiedeneBisher) {
       ? `<button class="knopf" id="uebernehmen-ersetzen">Sammlung damit ersetzen</button><button class="knopf zweit" id="uebernehmen-hinzu">Zur Sammlung hinzufügen</button>`
       : `<button class="knopf" id="uebernehmen-ersetzen">Übernehmen</button>`}
       <button class="knopf zweit" id="vorschau-abbrechen">Abbrechen</button></p>
-    ${verschiedeneBisher ? `<p class="klein">Du hast schon ${verschiedeneBisher} verschiedene Karten. „Ersetzen“ tauscht sie gegen die Datei aus, „Hinzufügen“ zählt die Mengen aus der Datei dazu. Beides lässt sich danach hier zurücknehmen.</p>` : ''}`;
+    ${verschiedeneBisher ? `<p class="klein">Du hast schon ${verschiedeneBisher} verschiedene Karten. „Ersetzen“ tauscht sie gegen die Datei aus, „Hinzufügen“ zählt die Mengen aus der Datei dazu. Beides lässt sich danach hier zurücknehmen.${['aus', 'abgelaufen'].includes(holeStatus().art) ? '' : ' Du bist angemeldet: Die Änderung gilt auch im Konto und auf deinen anderen Geräten.'}</p>` : ''}`;
 }
 
 async function csvGewaehlt(e) {
@@ -197,7 +200,8 @@ async function einspielen(e) {
   const anzahlNeu = kennzahlen(neu).verschiedene;
   if (!anzahlNeu) return alert('In der Datei sind keine lesbaren Karten. Deine Sammlung bleibt unverändert.');
   const { verschiedene } = kennzahlen(holeStand());
-  if (verschiedene && !confirm(`Die Sicherung (${anzahlNeu} verschiedene Karten) ersetzt deine jetzige Sammlung (${verschiedene}). Fortfahren?`)) return;
+  const imKonto = ['aus', 'abgelaufen'].includes(holeStatus().art) ? '' : ' Du bist angemeldet: Das gilt dann auch im Konto und auf deinen anderen Geräten.';
+  if (verschiedene && !confirm(`Die Sicherung (${anzahlNeu} verschiedene Karten) ersetzt deine jetzige Sammlung (${verschiedene}).${imKonto} Fortfahren?`)) return;
   const rueckholbar = ersetzen(neu);
   melden('Sicherung eingespielt.' + (rueckholbar ? '' : OHNE_RUECKWEG));
 }

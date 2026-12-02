@@ -17,7 +17,7 @@ export class KontoFehler extends Error {
 
 const TEXTE = {
   offline: 'Keine Verbindung zum Konto-Server. Prüfe dein Internet.',
-  name: 'Der Nutzername braucht 3 bis 24 Zeichen: Buchstaben (ohne Umlaute), Ziffern, Punkt, Binde- oder Unterstrich.',
+  name: 'Der Nutzername braucht 3 bis 24 Zeichen: Buchstaben (ohne Umlaute), Ziffern, Punkt, Binde- oder Unterstrich. Er beginnt mit einem Buchstaben oder einer Ziffer und endet nicht mit einem Punkt.',
   passwort: 'Das Passwort braucht mindestens 8 Zeichen.',
   passwort_schwach: 'Dieses Passwort ist zu leicht zu erraten. Nimm ein anderes.',
   vergeben: 'Diesen Nutzernamen gibt es schon. Wenn es deiner ist, melde dich an.',
@@ -31,7 +31,11 @@ const TEXTE = {
 const fehler = (art, schluessel = art) => new KontoFehler(art, TEXTE[schluessel] || TEXTE.server);
 
 export const nameSaeubern = (name) => String(name ?? '').trim().toLowerCase();
-export const nameGueltig = (name) => /^[a-z0-9][a-z0-9._-]{2,23}$/.test(nameSaeubern(name));
+// Kein Punkt am Ende und keine zwei Punkte hintereinander: Der Name wird intern Teil einer Adresse.
+export const nameGueltig = (name) => {
+  const n = nameSaeubern(name);
+  return /^[a-z0-9][a-z0-9._-]{2,23}$/.test(n) && !n.includes('..') && !n.endsWith('.');
+};
 
 export function erstelleKonto({ speicher, holen = (...a) => fetch(...a), jetzt = () => Date.now(), server = SERVER }) {
   const hoerer = new Set();
@@ -129,7 +133,10 @@ export function erstelleKonto({ speicher, holen = (...a) => fetch(...a), jetzt =
           sitzung = gespeichert;
           return sitzung.zugang;
         }
-        const { status, daten } = await rufen('/auth/v1/token?grant_type=refresh_token', { koerper: { refresh_token: sitzung.erneuern } });
+        const alte = sitzung;
+        const { status, daten } = await rufen('/auth/v1/token?grant_type=refresh_token', { koerper: { refresh_token: alte.erneuern } });
+        // Wurde inzwischen abgemeldet oder ein anderes Konto angemeldet, darf die Antwort die alte Sitzung nicht zurückholen.
+        if (sitzung !== alte) throw fehler('abgelaufen');
         if (status === 200 && daten?.access_token) {
           merken(ausAntwort(daten));
           return sitzung.zugang;
@@ -162,8 +169,13 @@ export function erstelleKonto({ speicher, holen = (...a) => fetch(...a), jetzt =
 
   async function abmelden() {
     const alt = sitzung;
+    if (!alt) return;
+    // Erst den Server abmelden (macht das Erneuerungs-Kennzeichen ungültig); dafür bei Bedarf den Zugang erneuern.
+    // Klappt das nicht (kein Netz), wird trotzdem lokal abgemeldet.
+    try {
+      await rufen('/auth/v1/logout?scope=local', { zugang: await zugang() });
+    } catch { /* lokal abmelden genügt dann */ }
     merken(null);
-    if (alt) rufen('/auth/v1/logout?scope=local', { zugang: alt.zugang }).catch(() => {});
   }
 
   async function passwortAendern(neu) {

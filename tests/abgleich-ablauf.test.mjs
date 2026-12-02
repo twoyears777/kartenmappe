@@ -186,3 +186,36 @@ test('Erste Begegnung von Gerät und Konto', () => {
   assert.equal(ersteBegegnung(voll, null, 'u2', 'u1'), 'fragen', 'fremde Sammlung nicht ungefragt in ein neues Konto laden');
   assert.equal(ersteBegegnung(voll, { daten: 'kaputt', fassung: 1 }, null, 'u1'), 'hochladen');
 });
+
+test('Verlaufstage, die nur im Konto liegen, kommen aufs Gerät und gehen im Konto nicht verloren', async () => {
+  const k = konto();
+  const handy = geraet();
+  setzeAnzahl(handy.stand, A, 'normal', 1, T);
+  await abgleichen(handy, k, jetzt);
+  k.zeile.daten.verlauf = [{ datum: '2026-11-30', wert: 4, karten: 1 }];
+  handy.stand.verlauf = [{ datum: '2026-12-02', wert: 5, karten: 1 }];
+  await abgleichen(handy, k, jetzt);
+  assert.deepEqual(handy.stand.verlauf.map((e) => e.datum), ['2026-11-30', '2026-12-02']);
+  assert.deepEqual(k.zeile.daten.verlauf.map((e) => e.datum), ['2026-11-30', '2026-12-02']);
+  const schreibungen = k.schreibungen;
+  await abgleichen(handy, k, jetzt);
+  assert.equal(k.schreibungen, schreibungen, 'danach ist wieder Ruhe');
+});
+
+test('Uhr eines Geräts geht eine Stunde vor: die spätere Eingabe auf dem anderen Gerät gewinnt trotzdem', async () => {
+  const k = konto();
+  const vor = geraet();
+  const richtig = geraet();
+  setzeAnzahl(vor.stand, A, 'normal', 3, T + 3_600_000);
+  await abgleichen(vor, k, jetzt);
+  await abgleichen(richtig, k, jetzt);
+  setzeAnzahl(richtig.stand, A, 'normal', 5, T + 10); // später eingegeben, aber mit „kleinerer“ Uhrzeit
+  await abgleichen(richtig, k, jetzt);
+  await abgleichen(vor, k, jetzt);
+  assert.deepEqual(vor.stand.karten['a-1'].varianten, { normal: 5 });
+  assert.deepEqual(richtig.stand.karten['a-1'].varianten, { normal: 5 });
+  setzeAnzahl(richtig.stand, A, 'normal', 0, T + 20);
+  await abgleichen(richtig, k, jetzt);
+  await abgleichen(vor, k, jetzt);
+  assert.equal(vor.stand.karten['a-1'], undefined, 'auch das spätere Entfernen setzt sich durch');
+});

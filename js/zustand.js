@@ -1,5 +1,6 @@
 // Zentraler Zustand: Sammlung laden, ändern, speichern, Ansichten benachrichtigen.
-import { ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige } from './logik/sammlung.js';
+import { ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, ersetzeStand } from './logik/sammlung.js';
+import { zusammenfuehren } from './logik/abgleich.js';
 import { preisAusApi, verlaufEintragen, datumHeute } from './logik/preise.js';
 import * as speicher from './daten/speicher.js';
 import * as api from './daten/api.js';
@@ -198,16 +199,10 @@ export function importieren(karten, modus) {
   });
 }
 
-// roh muss schon ein gültiger Stand sein (ergaenzen), damit der Aufrufer die echte Kartenzahl kennt.
+// Ersetzt die Sammlung (Sicherung eingespielt, früherer Stand, gelöscht). Zeitstempel: siehe ersetzeStand.
 export function ersetzen(neu, grund = 'Sicherung eingespielt') {
   return grosserEingriff(grund, () => {
-    neu = ergaenzen(neu);
-    const jetzt = Date.now();
-    // Was es bisher gab und im neuen Stand fehlt, gilt als entfernt (wichtig für den Abgleich zwischen Geräten).
-    for (const id of Object.keys(stand.karten)) if (!neu.karten[id]) neu.entfernt[id] = jetzt;
-    // Ersetzen ist eine bewusste Handlung von jetzt: Sie soll beim Abgleich gegen ältere Stände anderer Geräte gewinnen.
-    for (const k of Object.values(neu.karten)) k.geaendert = jetzt;
-    stand = neu;
+    stand = ersetzeStand(stand, neu);
   });
 }
 
@@ -234,24 +229,42 @@ export function uebernehmen(neu, kennung = 'abgleich') {
 }
 
 // Wie uebernehmen, hebt aber vorher den jetzigen Stand zum Zurückholen auf (z. B. „Sammlung aus dem Konto nehmen“).
-export function uebernehmenMitRueckweg(neu, grund) {
+export function uebernehmenMitRueckweg(neu, grund = AUS_KONTO) {
   const gemerkt = speicher.vorherMerken(lager, grund, Date.now());
   uebernehmen(neu);
   return gemerkt !== 'fehler';
 }
 
+export const AUS_KONTO = 'Sammlung aus dem Konto übernommen';
+
 // Holt den Stand vor dem letzten großen Eingriff zurück.
 export function zurueckholen() {
   const vorher = speicher.vorherLesen(lager);
   if (!vorher) return false;
-  const jetzt = Date.now();
-  for (const id of Object.keys(stand.karten)) if (!vorher.stand.karten[id]) vorher.stand.entfernt[id] = jetzt;
-  for (const k of Object.values(vorher.stand.karten)) k.geaendert = jetzt;
-  stand = vorher.stand;
+  if (vorher.grund === AUS_KONTO) {
+    // Sonderfall: Das Gerät hatte beim Anmelden die Sammlung aus dem Konto genommen. „Zurückholen“ darf die
+    // Sammlung im Konto nicht verdrängen – die frühere Sammlung des Geräts kommt deshalb DAZU (ohne etwas zu entfernen).
+    stand = zusammenfuehren({ ...vorher.stand, entfernt: {} }, stand);
+  } else {
+    stand = ersetzeStand(stand, vorher.stand);
+  }
   sichern();
   // Den Vorher-Stand erst vergessen, wenn der zurückgeholte wirklich gespeichert ist.
   if (!speicherProblem) speicher.vorherVergessen(lager);
   return true;
+}
+
+// Vergisst die Vermerke über entfernte Karten. Nötig, bevor ein Gerät zum ersten Mal mit einem Konto abgleicht:
+// Was vor der Anmeldung auf dem Gerät gelöscht wurde, darf im Konto nichts löschen.
+export function entferntVergessen() {
+  if (Object.keys(stand.entfernt).length === 0) return;
+  stand.entfernt = {};
+  ausloeser = 'abgleich';
+  try {
+    sichern();
+  } finally {
+    ausloeser = null;
+  }
 }
 
 export function exportieren() {

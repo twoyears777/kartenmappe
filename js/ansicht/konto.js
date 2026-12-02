@@ -11,7 +11,9 @@ let ansicht = 'haupt';   // 'haupt' | 'passwort' | 'staende'
 let beschaeftigt = false;
 let meldung = '';        // Fehlertext im Formular
 let staende = null;      // geladene frühere Stände
-let eingabe = { name: '', passwort: '' }; // zuletzt abgeschickte Anmeldedaten, damit sie nach einem Fehler stehen bleiben
+let eingabe = { name: '', passwort: '' };
+let neuesPasswort = '';  // Eingabe im Formular „Passwort ändern“, bleibt nach einem Fehler stehen
+let letzterKnopf = null; // zuletzt gedrückter Absende-Knopf (ältere iPhones nennen ihn beim Absenden nicht) // zuletzt abgeschickte Anmeldedaten, damit sie nach einem Fehler stehen bleiben
 
 export const element = () => el;
 export const wirdBenutzt = () => el.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
@@ -76,13 +78,14 @@ export function zeichnen() {
         ${fehler}
         <p><button class="knopf" type="submit"${gesperrt}>Speichern</button> <button class="knopf zweit" type="button" data-tun="zurueck"${gesperrt}>Abbrechen</button></p>
       </form>`;
+    el.querySelector('[name="neu"]').value = neuesPasswort;
     return;
   }
 
   if (ansicht === 'staende') {
     el.innerHTML = `<h2>Frühere Stände</h2>
       ${staende === null ? '<p class="hinweis links">Lade …</p>' : staende.length
-        ? `<p>Im Konto liegt der letzte Stand jedes Tages (bis zu 14 Tage). Zurückholen ersetzt deine jetzige Sammlung; das lässt sich danach weiter unten zurücknehmen.</p>
+        ? `<p>Im Konto liegt der letzte Stand jedes Tages (bis zu 7 Tage). Zurückholen ersetzt deine jetzige Sammlung; das lässt sich danach weiter unten zurücknehmen.</p>
            <ul class="staende">${staende.map((z, i) => `<li><span><b>${esc(datumKurz(z.tag))}</b><span class="klein">${z.stueck} Karten, ${z.verschiedene} verschiedene</span></span>
              <button class="knopf zweit" data-stand="${i}"${gesperrt}>Zurückholen</button></li>`).join('')}</ul>`
         : '<p>Noch keine früheren Stände vorhanden.</p>'}
@@ -111,7 +114,14 @@ async function tun(aktion) {
   beschaeftigt = true;
   meldung = '';
   const offen = el.querySelector('details')?.open;
-  zeichnen();
+  // Gemerkte Passwörter nicht länger als nötig behalten: beim Verlassen der App verwerfen.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    eingabe = { name: eingabe.name, passwort: '' };
+    neuesPasswort = '';
+  }
+});
+zeichnen();
   try {
     await aktion();
   } catch (fehler) {
@@ -126,16 +136,18 @@ el.addEventListener('submit', (e) => {
   e.preventDefault();
   const form = e.target;
   if (form.id === 'konto-form') {
-    const neu = (e.submitter?.dataset.art || 'anmelden') === 'neu';
+    const neu = (e.submitter?.dataset.art || letzterKnopf || 'anmelden') === 'neu';
+    letzterKnopf = null;
     eingabe = { name: form.elements.name.value, passwort: form.elements.passwort.value };
     tun(async () => {
       await dienst.anmelden(eingabe.name, eingabe.passwort, neu);
       eingabe = { name: '', passwort: '' }; // nach Erfolg nicht länger aufheben
     });
   } else if (form.id === 'passwort-form') {
-    const neu = form.elements.neu.value;
+    neuesPasswort = form.elements.neu.value;
     tun(async () => {
-      await dienst.konto.passwortAendern(neu);
+      await dienst.konto.passwortAendern(neuesPasswort);
+      neuesPasswort = '';
       ansicht = 'haupt';
       melden('Passwort geändert');
     });
@@ -144,6 +156,7 @@ el.addEventListener('submit', (e) => {
 
 el.addEventListener('click', (e) => {
   const knopf = e.target.closest('button');
+  if (knopf?.dataset.art) letzterKnopf = knopf.dataset.art;
   if (!knopf || (knopf.form && knopf.type === 'submit')) return; // Absende-Knöpfe der Formulare behandelt „submit“
   const wahl = knopf.dataset.klaeren;
   if (wahl) return tun(() => dienst.klaeren(wahl));
@@ -179,6 +192,7 @@ el.addEventListener('click', (e) => {
     case 'zurueck':
       ansicht = 'haupt';
       meldung = '';
+      neuesPasswort = '';
       return zeichnen();
     case 'abmelden':
       ansicht = 'haupt';
@@ -198,11 +212,25 @@ let aussen = () => {};
 export const beiWechsel = (h) => { aussen = h; }; // die Seite „Mehr“ passt ihre Texte an (angemeldet / nicht angemeldet)
 let warAngemeldet = !['aus', 'abgelaufen'].includes(dienst.holeStatus().art);
 dienst.beiStatus((s) => {
-  if (!wirdBenutzt() && !beschaeftigt) zeichnen();
   const angemeldet = !['aus', 'abgelaufen'].includes(s.art);
+  if (!angemeldet) {
+    // Abgemeldet (auch erzwungen): Unteransichten und gemerkte Passwörter verwerfen.
+    ansicht = 'haupt';
+    neuesPasswort = '';
+  }
+  // Ein Formular mit Eingaben nicht wegen eines bloßen Statuswechsels neu zeichnen.
+  const formularOffen = angemeldet && ansicht === 'passwort';
+  if (!wirdBenutzt() && !beschaeftigt && !formularOffen) zeichnen();
   if (angemeldet !== warAngemeldet) {
     warAngemeldet = angemeldet;
     aussen();
+  }
+});
+// Gemerkte Passwörter nicht länger als nötig behalten: beim Verlassen der App verwerfen.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    eingabe = { name: eingabe.name, passwort: '' };
+    neuesPasswort = '';
   }
 });
 zeichnen();
