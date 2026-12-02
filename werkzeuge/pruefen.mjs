@@ -738,7 +738,160 @@ async function kontoBegegnung(handy, bild, kontext, fehler, neuesGeraet) {
   }
 }
 
-// ---------- 12. Echter Export (nur wenn angegeben) ----------
+// ---------- 12. Suche mit Nummer und Set, Ausführung wählen, englische Ersatzbilder ----------
+async function suchePruefen(seite, bild) {
+  const trefferIds = () => seite.$$eval('#treffer .kachel', (l) => l.map((e) => e.dataset.id).sort());
+  await seite.goto(URL_APP + '#/suche');
+  await seite.fill('#suchfeld', 'Glurak');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-006"]');
+  const alle = (await trefferIds()).length;
+  assert.ok(alle > 50, 'Namenssuche liefert viele Glurak-Karten');
+  assert.equal((await trefferIds()).filter((id) => /^(P-A|A\d|B\d)/.test(id)).length, 0, 'keine Karten aus dem Handyspiel Pocket');
+  // Karte ohne deutsches Bild zeigt das englische, mit Kennzeichen
+  assert.match(await seite.getAttribute('.kachel[data-id="base1-4"] img', 'src'), /assets\.tcgdex\.net\/en\/base\/base1\/4\/low\.webp/);
+  assert.ok(await seite.$('.kachel[data-id="base1-4"] .kachel-bild.englisch'));
+  assert.equal(await seite.$('.kachel[data-id="sv03.5-006"] .kachel-bild.englisch'), null);
+  // Set-Knöpfe grenzen ein und wieder aus
+  await seite.waitForSelector('#setwahl [data-set="sv03.5"]');
+  await seite.click('#setwahl [data-set="sv03.5"]');
+  assert.deepEqual(await trefferIds(), ['sv03.5-006', 'sv03.5-183', 'sv03.5-199']);
+  await bild('suche-set');
+  await seite.click('#setwahl [data-set="sv03.5"]');
+  assert.equal((await trefferIds()).length, alle);
+  // Nummer dazu
+  await seite.fill('#suchfeld', 'Glurak 006');
+  await seite.waitForFunction(() => document.querySelectorAll('#treffer .kachel').length === 3);
+  assert.deepEqual(await trefferIds(), ['ecard1-6', 'ex16-6', 'sv03.5-006']);
+  await seite.fill('#suchfeld', 'Glurak 6/165'); // (die aufgezeichneten Antworten kennen nur diese Schreibweise)
+  await seite.waitForFunction(() => document.querySelectorAll('#treffer .kachel').length === 2);
+  assert.deepEqual(await trefferIds(), ['ecard1-6', 'sv03.5-006']);
+  await seite.fill('#suchfeld', '151 Glurak');
+  await seite.waitForFunction(() => document.querySelectorAll('#treffer .kachel').length === 3);
+  assert.deepEqual(await trefferIds(), ['sv03.5-006', 'sv03.5-183', 'sv03.5-199']);
+  await bild('suche-nummer');
+  // Nur Nummer/Gesamt, ganz ohne Namen
+  await seite.fill('#suchfeld', '025/165');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-025"]');
+  assert.deepEqual(await trefferIds(), ['sv03.5-025']);
+  await seite.fill('#suchfeld', '25');
+  await seite.waitForFunction(() => /Nummer allein/.test(document.querySelector('#treffer').textContent));
+  await seite.fill('#suchfeld', 'Glurak 999/999');
+  await seite.waitForFunction(() => /Keine Karte/.test(document.querySelector('#treffer').textContent));
+  // Lange drücken: Ausführung wählen (Bisasam gibt es als Normal und Reverse Holo)
+  await seite.goto(URL_APP + '#/set/sv03.5');
+  await seite.waitForSelector('#setkarten .kachel');
+  const lang = async (id) => {
+    const feld = await seite.locator(`[data-plus="${id}"]`).boundingBox();
+    await seite.mouse.move(feld.x + feld.width / 2, feld.y + feld.height / 2);
+    await seite.mouse.down();
+    await seite.waitForSelector('.variantenmenue [data-wahl]');
+    await seite.mouse.up();
+  };
+  await lang('sv03.5-001');
+  assert.deepEqual(await seite.$$eval('.variantenmenue [data-wahl]', (l) => l.map((e) => e.dataset.wahl)), ['normal', 'reverse'], 'angeboten wird, was es von der Karte gibt');
+  assert.equal(Object.keys((await stand(seite))?.karten || {}).length, 0, 'langes Drücken allein trägt nichts ein');
+  await bild('ausfuehrung-waehlen');
+  await seite.click('.variantenmenue [data-wahl="reverse"]');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-001"] .marke');
+  assert.deepEqual((await stand(seite)).karten['sv03.5-001'].varianten, { reverse: 1 });
+  await seite.click('.meldung button'); // Rückgängig nimmt genau diese Ausführung zurück
+  await seite.waitForSelector('.kachel[data-id="sv03.5-001"] .marke', { state: 'detached' });
+  await lang('sv03.5-001');
+  await seite.keyboard.press('Escape');
+  await seite.waitForSelector('.variantenmenue', { state: 'detached' });
+  await seite.click('[data-plus="sv03.5-001"]'); // kurzer Tipp trägt weiter sofort ein
+  await seite.waitForSelector('.kachel[data-id="sv03.5-001"] .marke');
+  assert.deepEqual((await stand(seite)).karten['sv03.5-001'].varianten, { normal: 1 });
+}
+
+// ---------- 13. Sammlung filtern, Liste, Sets nach Serie, Set-Wert, Angaben bearbeiten ----------
+async function ordnungPruefen(seite, bild) {
+  dialoge(seite);
+  await seite.goto(URL_APP + '#/mehr');
+  await seite.setInputFiles('#csv', 'tests/muster/arca-beispiel.csv');
+  await seite.click('#uebernehmen-ersetzen');
+  await seite.waitForFunction(() => { const s = JSON.parse(localStorage.getItem('kartenmappe_stand')); return s.preiseStand && Object.values(s.karten).every((k) => k.selten); }, null, { timeout: 60000 });
+  await seite.waitForSelector('#liste .kachel');
+  const zahl = () => seite.locator('#liste > *').count();
+  // Filter
+  await seite.selectOption('[data-filter="setId"]', 'sv04');
+  assert.equal(await zahl(), 1);
+  assert.match(await text(seite, '#auswahl'), /Auswahl: 1 Karte \(1 verschiedene\)/);
+  await seite.selectOption('[data-filter="setId"]', '');
+  await seite.selectOption('[data-filter="selten"]', 'Doppelselten');
+  assert.equal(await seite.locator('#liste .kachel').first().getAttribute('data-id'), 'sv03.5-006');
+  assert.equal(await zahl(), 1);
+  await seite.selectOption('[data-filter="selten"]', '');
+  await seite.selectOption('[data-filter="nur"]', 'mehrfach');
+  assert.deepEqual(await seite.$$eval('#liste .kachel', (l) => l.map((e) => e.dataset.id).sort()), ['sv03.5-001', 'sv03.5-004']);
+  assert.match(await text(seite, '#auswahl'), /4 Karten \(2 verschiedene\).*2 doppelt/);
+  await bild('sammlung-filter');
+  await seite.selectOption('[data-filter="nur"]', 'mitAngaben');
+  assert.deepEqual(await seite.$$eval('#liste .kachel', (l) => l.map((e) => e.dataset.id).sort()), ['sv03.5-004', 'sv03.5-006']);
+  await seite.click('#filter-zurueck');
+  assert.equal(await zahl(), 6);
+  assert.equal(await seite.inputValue('[data-filter="nur"]'), '');
+  // Liste statt Raster, bleibt nach dem Neuladen
+  await seite.click('#darstellung');
+  await seite.waitForSelector('#liste .zeile');
+  assert.equal(await zahl(), 6);
+  assert.match(await text(seite, '#liste .zeile[data-id="sv03.5-001"]'), /1× Normal, 1× Reverse Holo/);
+  await bild('sammlung-liste');
+  await seite.reload();
+  await seite.waitForSelector('#liste .zeile');
+  await seite.click('#liste .zeile[data-id="sv03.5-004"]');
+  await seite.waitForSelector('.varianten');
+  // Angaben zu Exemplaren: vorhandene (aus dem Import) ändern, neue anlegen, entfernen
+  assert.equal(await seite.locator('.merkmale li').count(), 2);
+  await seite.click('[data-angabe="0"]');
+  await seite.selectOption('#angabe-form [name="zustand"]', 'LP');
+  await seite.fill('#angabe-form [name="kaufpreis"]', '1,50');
+  await seite.fill('#angabe-form [name="notiz"]', 'vom <b>Flohmarkt</b>');
+  await seite.click('#angabe-form [type="submit"]');
+  await seite.waitForSelector('#angabe-form', { state: 'detached' });
+  assert.match(await text(seite, '.merkmale li'), /Light Played \(LP\).*Kaufpreis 1,50\s€.*vom <b>Flohmarkt<\/b>/, 'Notiz erscheint als Text, nicht als HTML');
+  let s = await stand(seite);
+  assert.deepEqual(s.karten['sv03.5-004'].merkmale[0], { v: 'normal', zustand: 'LP', kaufpreis: 1.5, erwerb: 'gezogen', aus: 'Booster', notiz: 'vom <b>Flohmarkt</b>' });
+  assert.equal(await seite.locator('[data-angabe="neu"]').count(), 0, 'zwei Exemplare, zwei Angaben: keine weitere möglich');
+  await seite.click('[data-angabe="1"]');
+  await seite.click('[data-angabe-weg="1"]');
+  assert.equal(await seite.locator('.merkmale li').count(), 1);
+  await seite.click('[data-angabe="neu"]');
+  await seite.fill('#angabe-form [name="kaufpreis"]', 'teuer');
+  await seite.click('#angabe-form [type="submit"]');
+  await seite.waitForFunction(() => /keine Zahl/.test(document.querySelector('.meldung.sichtbar')?.textContent || ''));
+  assert.equal((await stand(seite)).karten['sv03.5-004'].merkmale.length, 1, 'ungültige Eingabe speichert nichts');
+  await seite.fill('#angabe-form [name="kaufpreis"]', '');
+  await seite.selectOption('#angabe-form [name="zustand"]', 'PO');
+  await bild('angabe-bearbeiten');
+  await seite.click('#angabe-form [type="submit"]');
+  await seite.waitForSelector('#angabe-form', { state: 'detached' });
+  s = await stand(seite);
+  assert.deepEqual(s.karten['sv03.5-004'].merkmale.map((m) => m.zustand), ['LP', 'PO']);
+  // Ein Exemplar weniger: die überzählige Angabe verschwindet mit
+  await seite.click('[data-variante="normal"][data-schritt="-1"]');
+  assert.equal((await stand(seite)).karten['sv03.5-004'].merkmale.length, 1);
+  await seite.click('.blatt-zu');
+  // Sets: Angefangene mit Wert, Rest nach Serien, keine Pocket-Sets
+  await seite.click('.tabs [data-tab="sets"]');
+  await seite.waitForSelector('.setzeile');
+  const titel = await seite.$$eval('#setliste h2', (l) => l.map((e) => e.textContent));
+  assert.deepEqual(titel.slice(0, 3), ['Angefangen', 'Mega-Entwicklung', 'Karmesin & Purpur']);
+  assert.ok(titel.includes('Grundserie') && !titel.some((t) => /Pocket|tcgp/i.test(t)));
+  assert.equal(await seite.locator('.setzeile[href="#/set/A1a"], .setzeile[href="#/set/P-A"]').count(), 0);
+  assert.match(await text(seite, '.setzeile[href="#/set/sv03.5"]'), /5 von 207 · 2 % · \d+,\d\d\s€/);
+  assert.equal(await seite.locator('.setzeile').first().getAttribute('href'), '#/set/sv04', 'neueste zuerst');
+  await seite.selectOption('#setreihenfolge', 'fortschritt');
+  assert.equal(await seite.locator('.setzeile').first().getAttribute('href'), '#/set/sv03.5', 'am weitesten zuerst');
+  await bild('sets-serien');
+  await seite.fill('#setfilter', 'paradox');
+  assert.equal(await seite.locator('.setzeile').count(), 1);
+  await seite.click('.setzeile');
+  await seite.waitForSelector('#setkarten .kachel');
+  assert.match(await text(seite, '#setstand'), /1 von \d+ Karten.*Wert deiner Karten: \d+,\d\d\s€/);
+}
+
+// ---------- 14. Echter Export (nur wenn angegeben) ----------
 async function echterExport(seite, bild) {
   dialoge(seite);
   await seite.goto(URL_APP + '#/mehr');
@@ -786,6 +939,8 @@ await pruefung('Zwei Fenster', zweiFenster);
 await pruefung('Neue Version', versionPruefen);
 await pruefung('Start ohne Internet', offlineStart, { ...HANDY, serviceWorkers: 'allow' });
 await pruefung('Import während Preisabruf', importWaehrendPreislauf);
+await pruefung('Suche und Ausführung', suchePruefen);
+await pruefung('Ordnung in der Sammlung', ordnungPruefen);
 await pruefung('Konto: zwei Geräte', kontoZweiGeraete);
 await pruefung('Konto: erste Begegnung', kontoBegegnung);
 if (process.env.ARCA_DATEI && LIVE) await pruefung('Echter Export', echterExport);
