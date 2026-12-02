@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kartenmappe</title>
+<meta name="description" content="Meine Sammelkarten: suchen, eintragen, Fortschritt und Wert sehen.">
+<meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16150f" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kartenmappe">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="design/grund.css">
+<link rel="stylesheet" href="design/elemente.css">
+</head>
+<body>
+<main id="haupt"></main>
+<nav class="tabs" aria-label="Hauptnavigation">
+  <a href="#/sammlung" data-tab="sammlung"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="13" height="18" rx="2"/><path d="M8 3v18M20 7v12"/></svg>Sammlung</a>
+  <a href="#/suche" data-tab="suche"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Suchen</a>
+  <a href="#/sets" data-tab="sets"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>Sets</a>
+  <a href="#/mehr" data-tab="mehr"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>Mehr</a>
+</nav>
+<div id="blatt" class="blatt" hidden></div>
+<noscript>Diese App braucht JavaScript.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

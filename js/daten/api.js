@@ -1,0 +1,125 @@
+// Zugriff auf TCGdex (https://tcgdex.dev) – frei, ohne Schlüssel, deutsche Kartendaten.
+import { setIdAusKartenId } from '../logik/sammlung.js';
+
+const BASIS = 'https://api.tcgdex.net/v2/de';
+const TAG = 24 * 60 * 60 * 1000;
+const speicher = new Map(); // Kurzzeit-Cache im Arbeitsspeicher
+
+// --- Kleiner dauerhafter Cache (IndexedDB), damit Set-Listen nicht jedes Mal neu laden ---
+let dbVersprechen = null;
+function db() {
+  if (dbVersprechen) return dbVersprechen;
+  dbVersprechen = new Promise((fertig) => {
+    try {
+      const anfrage = indexedDB.open('kartenmappe-cache', 1);
+      anfrage.onupgradeneeded = () => anfrage.result.createObjectStore('kv');
+      anfrage.onsuccess = () => fertig(anfrage.result);
+      anfrage.onerror = () => fertig(null);
+    } catch {
+      fertig(null);
+    }
+  });
+  return dbVersprechen;
+}
+async function cacheLesen(schluessel) {
+  const d = await db();
+  if (!d) return null;
+  return new Promise((fertig) => {
+    const a = d.transaction('kv').objectStore('kv').get(schluessel);
+    a.onsuccess = () => fertig(a.result || null);
+    a.onerror = () => fertig(null);
+  });
+}
+async function cacheSchreiben(schluessel, wert) {
+  const d = await db();
+  if (!d) return;
+  try {
+    d.transaction('kv', 'readwrite').objectStore('kv').put({ zeit: Date.now(), wert }, schluessel);
+  } catch { /* Cache ist nur Komfort */ }
+}
+
+async function holen(pfad) {
+  const antwort = await fetch(BASIS + pfad);
+  if (antwort.status === 404) return null;
+  if (!antwort.ok) throw new Error('Kartendatenbank antwortet nicht (' + antwort.status + ')');
+  return antwort.json();
+}
+
+// Holt mit dauerhaftem Cache; bei Netzfehler wird ein alter Cache-Stand benutzt.
+async function mitCache(pfad, maxAlter) {
+  if (speicher.has(pfad)) return speicher.get(pfad);
+  const alt = await cacheLesen(pfad);
+  if (alt && Date.now() - alt.zeit < maxAlter) {
+    speicher.set(pfad, alt.wert);
+    return alt.wert;
+  }
+  try {
+    const wert = await holen(pfad);
+    if (wert) {
+      speicher.set(pfad, wert);
+      cacheSchreiben(pfad, wert);
+    }
+    return wert;
+  } catch (fehler) {
+    if (alt) return alt.wert;
+    throw fehler;
+  }
+}
+
+// Alle Sets, neueste zuerst: [{id, name, logo, symbol, cardCount:{total, official}}]
+export async function sets() {
+  const liste = (await mitCache('/sets', TAG)) || [];
+  return [...liste].reverse();
+}
+
+export async function setNamen() {
+  const liste = await sets();
+  return Object.fromEntries(liste.map((s) => [s.id, s.name]));
+}
+
+// Ein Set mit allen Karten: {id, name, releaseDate, serie, cardCount, cards:[{id, localId, name, image}]}
+export function set(id) {
+  return mitCache('/sets/' + encodeURIComponent(id), TAG);
+}
+
+// Kartensuche nach Name (Teilwort). Liefert [{id, localId, name, image}]
+export async function suche(begriff) {
+  const q = begriff.trim();
+  if (q.length < 2) return [];
+  const pfad = '/cards?name=' + encodeURIComponent(q) + '&pagination:page=1&pagination:itemsPerPage=120';
+  if (speicher.has(pfad)) return speicher.get(pfad);
+  const liste = (await holen(pfad)) || [];
+  speicher.set(pfad, liste);
+  return liste;
+}
+
+// Volle Karte inkl. Preis. frisch=true umgeht den Kurzzeit-Cache (Preis-Aktualisierung).
+export async function karte(id, { frisch = false } = {}) {
+  const pfad = '/cards/' + encodeURIComponent(id);
+  const alt = speicher.get(pfad);
+  if (!frisch && alt && Date.now() - alt.zeit < 10 * 60 * 1000) return alt.wert;
+  const wert = await holen(pfad);
+  if (wert) speicher.set(pfad, { zeit: Date.now(), wert });
+  return wert;
+}
+
+export function bildUrl(bild, groesse = 'low') {
+  return bild ? `${bild}/${groesse}.webp` : null;
+}
+
+// Macht aus einer API-Karte (voll oder Kurzform) die Stammdaten für die Sammlung.
+export function infoAusApi(k, setInfo) {
+  const verfuegbar = k.variants
+    ? ['normal', 'holo', 'reverse', 'firstEdition'].filter((v) => k.variants[v])
+    : undefined;
+  return {
+    id: k.id,
+    name: k.name,
+    nr: k.localId || '',
+    setId: k.set?.id || setInfo?.id || setIdAusKartenId(k.id),
+    setName: k.set?.name || setInfo?.name || '',
+    bild: k.image || null,
+    selten: k.rarity || '',
+    verfuegbar: verfuegbar && verfuegbar.length ? verfuegbar : verfuegbar ? ['normal'] : undefined,
+  };
+}

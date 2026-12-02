@@ -1,0 +1,77 @@
+/* Grundlagen: Farben, Schrift, Seitenrahmen, Navigation. */
+:root {
+  --grund: #f3efe6;
+  --flaeche: #fffdf8;
+  --tinte: #1e1c16;
+  --leise: #6b6659;
+  --linie: #dfd9ca;
+  --akzent: #b4322a;
+  --akzent-tinte: #fff;
+  --gut: #2c7a4b;
+  --schlecht: #b4322a;
+  --schatten: 0 1px 2px rgb(40 30 10 / 8%), 0 6px 18px rgb(40 30 10 / 7%);
+  --rund: 14px;
+  --serife: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --grund: #16150f;
+    --flaeche: #211f18;
+    --tinte: #f1ece0;
+    --leise: #a8a190;
+    --linie: #37342a;
+    --akzent: #ee6a5b;
+    --akzent-tinte: #1b0b09;
+    --gut: #6cc48f;
+    --schlecht: #ee6a5b;
+    --schatten: 0 1px 2px rgb(0 0 0 / 40%);
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--grund);
+  color: var(--tinte);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+body.blatt-offen { overflow: hidden; }
+main {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 92px);
+  min-height: 100vh;
+}
+h1, h2, h3 { font-family: var(--serife); line-height: 1.2; margin: 0; text-wrap: balance; }
+h1 { font-size: 1.7rem; margin-bottom: 14px; }
+h2 { font-size: 1.15rem; margin: 22px 0 10px; }
+h3 { font-size: 1rem; margin: 20px 0 8px; }
+p { margin: 0 0 10px; }
+a { color: var(--akzent); }
+.klein { font-size: 0.82rem; color: var(--leise); }
+.hinweis { color: var(--leise); padding: 22px 0; text-align: center; }
+:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
+
+/* Untere Navigation */
+.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; justify-content: center;
+  padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px);
+  background: color-mix(in srgb, var(--flaeche) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  border-top: 1px solid var(--linie);
+}
+.tabs a {
+  flex: 1; max-width: 140px; min-height: 50px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-size: 0.72rem; font-weight: 600; color: var(--leise); text-decoration: none; border-radius: 10px;
+}
+.tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tabs a[aria-current] { color: var(--akzent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .blatt-inhalt { animation: hoch 0.22s ease-out; }
+  @keyframes hoch { from { transform: translateY(24px); opacity: 0; } }
+}
