@@ -1,5 +1,6 @@
 // Gemeinsame Helfer für alle Ansichten.
-import { bildUrl } from '../daten/api.js';
+import { bildUrl, ersatzBildFuer } from '../daten/api.js';
+import { setIdAusKartenId, VARIANTEN_NAMEN } from '../logik/sammlung.js';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (z) => ESC[z]);
@@ -18,18 +19,112 @@ export function kartenLink(id) {
   return basis + '/karte/' + encodeURIComponent(id);
 }
 
+// Bild einer Karte als HTML: deutsches Bild, sonst (oder wenn es nicht lädt) das englische als Ersatz.
+// Darunter liegt immer der Namens-Platzhalter: sichtbar, solange das Bild lädt oder falls es keines gibt.
+const BEI_FEHLER = "var e=this.dataset.ersatz;if(e){this.removeAttribute('data-ersatz');this.src=e;this.parentNode.classList.add('englisch')}else{this.parentNode.classList.remove('englisch');this.remove()}";
+export function bildHtml(k, groesse = 'low') {
+  const deutsch = bildUrl(k.image ?? k.bild, groesse);
+  const ersatz = bildUrl(ersatzBildFuer(k.setId || setIdAusKartenId(k.id), k.localId ?? k.nr), groesse);
+  const quelle = deutsch || ersatz;
+  return {
+    englisch: !deutsch && Boolean(ersatz),
+    html: `<span class="kachel-ersatz"><b>${esc(k.localId ?? k.nr ?? '')}</b>${esc(k.name)}</span>${
+      quelle ? `<img src="${esc(quelle)}"${deutsch && ersatz ? ` data-ersatz="${esc(ersatz)}"` : ''} alt="" loading="lazy" decoding="async" onerror="${BEI_FEHLER}">` : ''}`,
+  };
+}
+
 // Eine Kartenkachel. opt: {anzahl, zeile, fehlt, plus}
 export function kachel(k, opt = {}) {
-  const url = bildUrl(k.image ?? k.bild);
-  // Der Namens-Platzhalter liegt immer darunter: sichtbar, solange das Bild lädt oder falls es fehlt.
-  const bild = `<span class="kachel-ersatz"><b>${esc(k.localId ?? k.nr ?? '')}</b>${esc(k.name)}</span>${
-    url ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : ''}`;
+  const bild = bildHtml(k);
   return `<div class="kachel${opt.fehlt ? ' fehlt' : ''}" data-id="${esc(k.id)}">
-    <a class="kachel-bild" href="${esc(kartenLink(k.id))}" aria-label="${esc(k.name)}">${bild}</a>
+    <a class="kachel-bild${bild.englisch ? ' englisch' : ''}" href="${esc(kartenLink(k.id))}" aria-label="${esc(k.name)}">${bild.html}</a>
     ${opt.anzahl ? `<span class="marke">${opt.anzahl}×</span>` : ''}
-    ${opt.plus ? `<button class="plus" data-plus="${esc(k.id)}" aria-label="${esc(k.name)} hinzufügen">+</button>` : ''}
+    ${opt.plus ? `<button class="plus" data-plus="${esc(k.id)}" aria-label="${esc(k.name)} hinzufügen (lange drücken für die Ausführung)">+</button>` : ''}
     <div class="kachel-text"><span class="kachel-name">${esc(k.name)}</span>${opt.zeile ? `<span class="kachel-zeile">${opt.zeile}</span>` : ''}</div>
   </div>`;
+}
+
+// Dieselbe Karte als Zeile für die Listenansicht. opt: {anzahl, zeile, rechts}
+export function listenzeile(k, opt = {}) {
+  const bild = bildHtml(k);
+  return `<a class="zeile" data-id="${esc(k.id)}" href="${esc(kartenLink(k.id))}">
+    <span class="zeile-bild${bild.englisch ? ' englisch' : ''}">${bild.html}</span>
+    <span class="zeile-text"><span class="kachel-name">${esc(k.name)}</span><span class="kachel-zeile">${opt.zeile || ''}</span></span>
+    <span class="zeile-rechts">${opt.rechts || ''}${opt.anzahl ? `<span class="klein">${opt.anzahl}×</span>` : ''}</span>
+  </a>`;
+}
+
+// Plus-Knöpfe: kurzer Tipp trägt sofort ein, langes Drücken öffnet die Auswahl der Ausführung.
+//   beimTipp(id, knopf)   beiWahl(id, variante)   variantenVon(id) → Promise<string[]> (was es von der Karte gibt)
+export function plusBedienung(behaelter, { beimTipp, beiWahl, variantenVon }) {
+  let uhr = null;
+  let lang = false;
+  const abbrechen = () => clearTimeout(uhr);
+  behaelter.addEventListener('pointerdown', (e) => {
+    const knopf = e.target.closest('[data-plus]');
+    if (!knopf) return;
+    lang = false;
+    abbrechen();
+    uhr = setTimeout(() => {
+      lang = true;
+      variantenMenue(knopf, variantenVon(knopf.dataset.plus), (v) => beiWahl(knopf.dataset.plus, v));
+    }, 450);
+  });
+  for (const ende of ['pointerup', 'pointerleave', 'pointercancel']) behaelter.addEventListener(ende, abbrechen);
+  behaelter.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('[data-plus]')) e.preventDefault(); // langes Drücken soll kein Browser-Menü öffnen
+  });
+  behaelter.addEventListener('click', (e) => {
+    const knopf = e.target.closest('[data-plus]');
+    if (!knopf) return;
+    if (lang) {
+      lang = false; // das Loslassen nach langem Drücken ist kein Tipp
+      return;
+    }
+    beimTipp(knopf.dataset.plus, knopf);
+  });
+}
+
+function variantenMenue(knopf, versprechen, beiWahl) {
+  document.querySelector('.variantenmenue')?.remove();
+  const menue = document.createElement('div');
+  menue.className = 'variantenmenue';
+  menue.setAttribute('role', 'menu');
+  menue.innerHTML = '<span class="klein">Lade …</span>';
+  document.body.append(menue);
+  const r = knopf.getBoundingClientRect();
+  const platzieren = () => {
+    const breite = menue.offsetWidth;
+    menue.style.left = Math.max(8, Math.min(window.innerWidth - breite - 8, r.right - breite)) + 'px';
+    menue.style.top = Math.max(8, r.top + window.scrollY - menue.offsetHeight - 6) + 'px';
+  };
+  platzieren();
+  const zu = () => {
+    menue.remove();
+    document.removeEventListener('pointerdown', aussen, true);
+    document.removeEventListener('keydown', taste);
+  };
+  const aussen = (e) => {
+    if (!menue.contains(e.target)) zu();
+  };
+  const taste = (e) => {
+    if (e.key === 'Escape') zu();
+  };
+  // erst nach dem Loslassen auf Tipps außerhalb reagieren
+  setTimeout(() => document.addEventListener('pointerdown', aussen, true), 0);
+  document.addEventListener('keydown', taste);
+  Promise.resolve(versprechen).catch(() => null).then((varianten) => {
+    if (!menue.isConnected) return;
+    const liste = varianten?.length ? varianten : ['normal', 'holo', 'reverse'];
+    menue.innerHTML = liste.map((v) => `<button type="button" role="menuitem" data-wahl="${v}">+ ${VARIANTEN_NAMEN[v]}</button>`).join('');
+    platzieren();
+    menue.addEventListener('click', (e) => {
+      const wahl = e.target.closest('[data-wahl]')?.dataset.wahl;
+      if (!wahl) return;
+      zu();
+      beiWahl(wahl);
+    });
+  });
 }
 
 let meldungZeit = null;

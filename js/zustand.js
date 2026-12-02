@@ -1,5 +1,5 @@
 // Zentraler Zustand: Sammlung laden, ändern, speichern, Ansichten benachrichtigen.
-import { ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, ersetzeStand } from './logik/sammlung.js';
+import { merkmalSetzen, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, ersetzeStand } from './logik/sammlung.js';
 import { zusammenfuehren } from './logik/abgleich.js';
 import { preisAusApi, verlaufEintragen, datumHeute } from './logik/preise.js';
 import * as speicher from './daten/speicher.js';
@@ -80,6 +80,22 @@ export function schnellHinzu(kurz, setInfo) {
   sichern();
   vervollstaendigen();
   return variante;
+}
+
+// Eine bestimmte Ausführung eintragen (Auswahl nach langem Drücken auf das Plus). Gibt die Variante zurück.
+export function hinzuMitVariante(kurz, setInfo, variante) {
+  const vorhanden = stand.karten[kurz.id];
+  setzeAnzahl(stand, vorhanden || api.infoAusApi(kurz, setInfo), variante, (vorhanden?.varianten[variante] || 0) + 1);
+  sichern();
+  vervollstaendigen();
+  return variante;
+}
+
+// Angaben zu einem Exemplar setzen (index null = neu, daten null = entfernen). Rückgabe: true, wenn gespeichert.
+export function merkmalAendern(id, index, daten) {
+  if (!merkmalSetzen(stand, id, index, daten)) return false;
+  sichern();
+  return true;
 }
 
 let vervollstaendigenLaeuft = false;

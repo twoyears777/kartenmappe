@@ -1,5 +1,6 @@
 // Zugriff auf TCGdex (https://tcgdex.dev) – frei, ohne Schlüssel, deutsche Kartendaten.
 import { setIdAusKartenId } from '../logik/sammlung.js';
+import { serieVonSet, istPocket, ersatzBild } from '../logik/suche.js';
 
 const BASIS = 'https://api.tcgdex.net/v2/de';
 const TAG = 24 * 60 * 60 * 1000;
@@ -104,6 +105,24 @@ async function mitCache(pfad, maxAlter) {
 export async function sets() {
   const liste = (await mitCache('/sets', TAG)) || [];
   return Array.isArray(liste) ? [...liste].reverse() : [];
+}
+
+// Nachschlagewerk aller Sets: { [id]: { id, name, offiziell, gesamt, serie } }. Bleibt nach dem ersten Laden im Speicher.
+let verzeichnis = null;
+export async function setVerzeichnis() {
+  if (verzeichnis) return verzeichnis;
+  const liste = await sets();
+  const aus = {};
+  for (const s of liste) aus[s.id] = { id: s.id, name: s.name, offiziell: s.cardCount?.official || 0, gesamt: s.cardCount?.total || 0, serie: serieVonSet(s), pocket: istPocket(s) };
+  if (liste.length) verzeichnis = aus;
+  return aus;
+}
+export const holeVerzeichnis = () => verzeichnis || {};
+
+// Englisches Bild als Ersatz für eine Karte ohne deutsches Bild (null, wenn die Serie des Sets nicht bekannt ist).
+export function ersatzBildFuer(setId, nummer) {
+  const set = holeVerzeichnis()[setId];
+  return set ? ersatzBild(set.serie, setId, nummer) : null;
 }
 
 export async function setNamen() {

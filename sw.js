@@ -2,7 +2,7 @@
 // App-Dateien: beim Einrichten vorab in den Cache (damit die App schon nach dem ersten Öffnen ohne Internet startet),
 //              danach „Netz zuerst“ (Updates kommen sofort an, ohne Netz hilft der Cache).
 // Kartenbilder: „Cache zuerst“ (ändern sich nie, sparen Daten); gemerkt werden nur erfolgreich geladene Bilder.
-const APP = 'kartenmappe-app-v3';
+const APP = 'kartenmappe-app-v4';
 const BILDER = 'kartenmappe-bilder-v2';
 const MAX_BILDER = 1500;
 
@@ -35,9 +35,11 @@ const GRUNDAUSSTATTUNG = [
   'js/daten/wolke.js',
   'js/logik/abgleich-ablauf.js',
   'js/logik/abgleich.js',
+  'js/logik/filter.js',
   'js/logik/import.js',
   'js/logik/preise.js',
   'js/logik/sammlung.js',
+  'js/logik/suche.js',
 ];
 
 self.addEventListener('install', (e) => {

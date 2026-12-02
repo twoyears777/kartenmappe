@@ -1,17 +1,21 @@
-// Set-Übersicht mit Fortschritt und die Ansicht eines einzelnen Sets.
+// Set-Übersicht (nach Serien, mit Fortschritt und Wert) und die Ansicht eines einzelnen Sets.
 import * as api from '../daten/api.js';
-import { holeStand, schnellHinzu, einsWeniger } from '../zustand.js';
+import { holeStand, schnellHinzu, hinzuMitVariante, einsWeniger } from '../zustand.js';
 import { anzahl, fortschrittJeSet } from '../logik/sammlung.js';
-import { esc, kachel, melden, datumKurz, kachelnAbgleichen, fehlerText } from './hilfen.js';
+import { nachSerien, istPocket } from '../logik/suche.js';
+import { wertJeSet } from '../logik/filter.js';
+import { esc, euro, kachel, melden, datumKurz, kachelnAbgleichen, fehlerText, plusBedienung } from './hilfen.js';
 
 let wurzel = null;
 let alleSets = null;
 let filter = '';
+let reihenfolge = 'neu'; // Sortierung der angefangenen Sets: 'neu' | 'fortschritt'
 let aktuellesSet = null;
 let setFilter = 'alle';
 let gezeichnet = null;
 let anfrage = 0; // zählt Aufrufe, damit eine verspätete Antwort keine neuere Ansicht überschreibt
 
+const zahl = (x) => Math.max(0, Math.floor(Number(x) || 0));
 const balken = (habe, von) => {
   const prozent = von ? Math.min(100, Math.round((habe / von) * 100)) : 0;
   return `<span class="balken" role="img" aria-label="${prozent} Prozent"><span style="width:${prozent}%"></span></span>`;
@@ -29,8 +33,14 @@ export async function zeigen(el) {
     filter = e.target.value;
     aktualisieren();
   });
+  el.querySelector('#setliste').addEventListener('change', (e) => {
+    if (e.target.id !== 'setreihenfolge') return;
+    reihenfolge = e.target.value;
+    aktualisieren();
+  });
   try {
-    alleSets = alleSets || (await api.sets());
+    alleSets = alleSets || (await api.sets()).filter((s) => !istPocket(s)); // Karten aus dem Handyspiel gibt es nicht gedruckt
+    api.setVerzeichnis().catch(() => {});
   } catch (fehler) {
     const ziel = el.querySelector('#setliste');
     if (!ziel || meine !== anfrage) return;
@@ -42,8 +52,8 @@ export async function zeigen(el) {
   aktualisieren();
 }
 
-function setZeile(s, habe) {
-  const von = Math.max(0, Math.floor(Number(s.cardCount?.total) || 0));
+function setZeile(s, habe, wert) {
+  const von = zahl(s.cardCount?.total);
   const bild = s.logo
     ? `<img src="${esc(s.logo)}.webp" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'setlogo-leer'}))">`
     : s.symbol ? `<img class="symbol" src="${esc(s.symbol)}.webp" alt="" loading="lazy" onerror="this.remove()">` : '<span class="setlogo-leer"></span>';
@@ -51,22 +61,28 @@ function setZeile(s, habe) {
     <span class="setlogo">${bild}</span>
     <span class="setinfo"><span class="setname">${esc(s.name)}</span>
       ${balken(habe, von)}
-      <span class="klein">${habe} von ${von}${habe && von ? ` · ${Math.floor((habe / von) * 100)} %` : ''}</span></span>
+      <span class="klein">${habe} von ${von}${habe && von ? ` · ${Math.floor((habe / von) * 100)} %` : ''}${habe ? ` · ${euro(wert || 0)}` : ''}</span></span>
   </a>`;
 }
 
 function uebersicht() {
   const el = wurzel.querySelector('#setliste');
   if (!el || !alleSets) return;
-  const habe = fortschrittJeSet(holeStand());
+  const stand = holeStand();
+  const habe = fortschrittJeSet(stand);
+  const wert = wertJeSet(stand);
   const q = filter.trim().toLowerCase();
   const passend = alleSets.filter((s) => !q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q));
+  const anteil = (s) => habe[s.id] / (zahl(s.cardCount?.total) || 1);
   const meine = passend.filter((s) => habe[s.id]);
+  if (reihenfolge === 'fortschritt') meine.sort((a, b) => anteil(b) - anteil(a));
   const rest = passend.filter((s) => !habe[s.id]);
-  el.innerHTML = passend.length
-    ? `${meine.length ? `<h2>Angefangen</h2>${meine.map((s) => setZeile(s, habe[s.id])).join('')}<h2>Alle weiteren</h2>` : ''}
-       ${rest.map((s) => setZeile(s, 0)).join('')}`
-    : `<p class="hinweis">Kein Set passt zu „${esc(filter)}“.</p>`;
+  if (!passend.length) return void (el.innerHTML = `<p class="hinweis">Kein Set passt zu „${esc(filter)}“.</p>`);
+  el.innerHTML = `${meine.length ? `<div class="gruppenkopf"><h2>Angefangen</h2>${meine.length > 1 ? `<select id="setreihenfolge" aria-label="Reihenfolge der angefangenen Sets">
+        <option value="neu"${reihenfolge === 'neu' ? ' selected' : ''}>Neueste zuerst</option>
+        <option value="fortschritt"${reihenfolge === 'fortschritt' ? ' selected' : ''}>Fast vollständig zuerst</option></select>` : ''}</div>
+      ${meine.map((s) => setZeile(s, habe[s.id], wert[s.id])).join('')}` : ''}
+    ${nachSerien(rest).map((g) => `<h2>${esc(g.name)}</h2>${g.sets.map((s) => setZeile(s, 0, 0)).join('')}`).join('')}`;
 }
 
 // ---------- Einzelnes Set ----------
@@ -80,7 +96,7 @@ export async function zeigenSet(el, id) {
   let daten;
   let grund = '';
   try {
-    daten = await api.set(id);
+    [daten] = await Promise.all([api.set(id), api.setVerzeichnis().catch(() => null)]);
   } catch (fehler) {
     daten = undefined;
     grund = fehlerText(fehler);
@@ -109,31 +125,37 @@ export async function zeigenSet(el, id) {
     gezeichnet = null;
     aktualisieren();
   });
-  el.querySelector('#setkarten').addEventListener('click', (e) => {
-    const knopf = e.target.closest('[data-plus]');
-    if (!knopf) return;
-    const k = aktuellesSet.cards.find((c) => c.id === knopf.dataset.plus);
+  const eintragen = (kartenId, variante) => {
+    const k = aktuellesSet?.cards?.find((c) => c.id === kartenId);
     if (!k) return;
-    const eingetragen = schnellHinzu(k, { id: aktuellesSet.id, name: aktuellesSet.name });
+    const setInfo = { id: aktuellesSet.id, name: aktuellesSet.name };
+    const eingetragen = variante ? hinzuMitVariante(k, setInfo, variante) : schnellHinzu(k, setInfo);
     melden(`${k.name} hinzugefügt`, { text: 'Rückgängig', tun: () => einsWeniger(k.id, eingetragen) });
+  };
+  plusBedienung(el.querySelector('#setkarten'), {
+    beimTipp: (kartenId) => eintragen(kartenId),
+    beiWahl: (kartenId, variante) => eintragen(kartenId, variante),
+    variantenVon: (kartenId) => api.karte(kartenId).then((k) => (k ? api.infoAusApi(k).verfuegbar : null)),
   });
   aktualisieren();
 }
 
 function einzelnesSet() {
-  const karten = holeStand().karten;
+  const stand = holeStand();
+  const karten = stand.karten;
   const alle = aktuellesSet.cards || [];
   const habe = alle.filter((c) => karten[c.id]).length;
+  const wert = wertJeSet(stand)[aktuellesSet.id] || 0;
   wurzel.querySelector('#setstand').innerHTML = `${balken(habe, alle.length)}
-    <p class="kopf-zahlen">${habe} von ${alle.length} Karten${alle.length ? ` · ${Math.floor((habe / alle.length) * 100)} %` : ''}</p>`;
+    <p class="kopf-zahlen">${habe} von ${alle.length} Karten${alle.length ? ` · ${Math.floor((habe / alle.length) * 100)} %` : ''}${habe ? ` · Wert deiner Karten: <b>${euro(wert)}</b>` : ''}</p>`;
   for (const b of wurzel.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === setFilter));
   const raster = wurzel.querySelector('#setkarten');
   if (gezeichnet === 'alle' && setFilter === 'alle') return kachelnAbgleichen(raster, (id) => anzahl(karten[id]), true);
   gezeichnet = setFilter;
   const sichtbar = alle.filter((c) => setFilter === 'alle' || (setFilter === 'habe') === Boolean(karten[c.id]));
-  wurzel.querySelector('#setkarten').innerHTML = sichtbar.length
+  raster.innerHTML = sichtbar.length
     ? sichtbar
-        .map((c) => kachel(c, { plus: true, anzahl: anzahl(karten[c.id]), fehlt: !karten[c.id], zeile: `Nr. ${esc(c.localId)}` }))
+        .map((c) => kachel({ ...c, setId: aktuellesSet.id }, { plus: true, anzahl: anzahl(karten[c.id]), fehlt: !karten[c.id], zeile: `Nr. ${esc(c.localId)}` }))
         .join('')
     : `<p class="hinweis">${setFilter === 'habe' ? 'Aus diesem Set hast du noch keine Karte.' : 'Dieses Set ist vollständig.'}</p>`;
 }

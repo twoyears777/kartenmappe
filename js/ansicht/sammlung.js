@@ -1,29 +1,34 @@
-// Startseite: Wert, Verlauf und alle eigenen Karten.
+// Startseite: Wert, Verlauf und alle eigenen Karten – filterbar, als Raster oder Liste.
+import * as api from '../daten/api.js';
 import { holeStand, preiseAktualisieren, preiseLaufenGerade } from '../zustand.js';
-import { anzahl, kennzahlen } from '../logik/sammlung.js';
+import { anzahl, kennzahlen, VARIANTEN, VARIANTEN_NAMEN } from '../logik/sammlung.js';
 import { gesamtwert, kartenwert, veraenderung, ohnePreis } from '../logik/preise.js';
-import { esc, euro, kachel, melden, datumKurz } from './hilfen.js';
+import { filtern, filterAuswahl, auswertung } from '../logik/filter.js';
+import { esc, euro, kachel, listenzeile, melden, datumKurz } from './hilfen.js';
+
+const merk = (schluessel, wert) => {
+  try {
+    if (wert === undefined) return localStorage.getItem(schluessel);
+    localStorage.setItem(schluessel, wert);
+  } catch { /* nur Komfort */ }
+  return null;
+};
 
 let wurzel = null;
-let sortierung = merkeLesen() || 'neu';
-let filter = '';
+let sortierung = merk('kartenmappe_sortierung') || 'neu';
+let darstellung = merk('kartenmappe_darstellung') === 'liste' ? 'liste' : 'raster';
+const filter = { text: '', setId: '', selten: '', nur: '' };
 let gezeichnet = ''; // Reihenfolge der gezeigten Karten, um unnötiges Neuzeichnen zu vermeiden
 const AUTO_ALTER = 20 * 60 * 60 * 1000; // Preise älter als 20 Stunden werden beim Öffnen von selbst erneuert
-
-function merkeLesen() {
-  try {
-    return localStorage.getItem('kartenmappe_sortierung');
-  } catch {
-    return null;
-  }
-}
 
 const SORTIERUNGEN = {
   neu: ['Neueste zuerst', (a, b) => b.seit - a.seit || a.id.localeCompare(b.id)],
   wert: ['Höchster Wert', (a, b) => kartenwert(b) - kartenwert(a) || a.name.localeCompare(b.name, 'de')],
   name: ['Name', (a, b) => a.name.localeCompare(b.name, 'de') || a.id.localeCompare(b.id)],
   set: ['Set und Nummer', (a, b) => a.setName.localeCompare(b.setName, 'de') || a.nr.localeCompare(b.nr, 'de', { numeric: true })],
+  anzahl: ['Meiste Exemplare', (a, b) => anzahl(b) - anzahl(a) || a.name.localeCompare(b.name, 'de')],
 };
+const NUR = { '': 'Alle Karten', mehrfach: 'Mehrfach vorhanden', ohnePreis: 'Ohne Preis', mitAngaben: 'Mit Angaben (Zustand, Kauf)' };
 
 export function zeigen(el) {
   wurzel = el;
@@ -40,27 +45,47 @@ export function zeigen(el) {
   }
   el.innerHTML = `<section class="kopf" id="kopf"></section>
     <div class="leiste">
-      <input type="search" id="filter" placeholder="Filtern" value="${esc(filter)}" autocomplete="off" aria-label="In der Sammlung filtern">
-      <select id="sortierung" aria-label="Sortierung">${Object.entries(SORTIERUNGEN)
-        .map(([k, [name]]) => `<option value="${k}"${k === sortierung ? ' selected' : ''}>${name}</option>`)
-        .join('')}</select>
+      <input type="search" id="filter" placeholder="Filtern" value="${esc(filter.text)}" autocomplete="off" aria-label="In der Sammlung filtern">
+      <button class="ansichtknopf" id="darstellung" aria-label="Zwischen Raster und Liste wechseln"></button>
     </div>
-    <div class="raster" id="liste"></div>`;
+    <div class="leiste filterleiste" id="filterleiste"></div>
+    <p class="klein" id="auswahl"></p>
+    <div id="liste"></div>`;
   el.querySelector('#filter').addEventListener('input', (e) => {
-    filter = e.target.value;
+    filter.text = e.target.value;
     liste();
   });
-  el.querySelector('#sortierung').addEventListener('change', (e) => {
-    sortierung = e.target.value;
-    try {
-      localStorage.setItem('kartenmappe_sortierung', sortierung);
-    } catch { /* nur Komfort */ }
+  el.querySelector('#filterleiste').addEventListener('change', (e) => {
+    const feld = e.target.dataset.filter;
+    if (feld === 'sortierung') {
+      sortierung = e.target.value;
+      merk('kartenmappe_sortierung', sortierung);
+    } else if (feld) filter[feld] = e.target.value;
+    liste();
+  });
+  el.querySelector('#darstellung').addEventListener('click', () => {
+    darstellung = darstellung === 'raster' ? 'liste' : 'raster';
+    merk('kartenmappe_darstellung', darstellung);
+    gezeichnet = '';
+    liste();
+  });
+  el.querySelector('#auswahl').addEventListener('click', (e) => {
+    if (!e.target.closest('#filter-zurueck')) return;
+    Object.assign(filter, { text: '', setId: '', selten: '', nur: '' });
+    el.querySelector('#filter').value = '';
     liste();
   });
   el.querySelector('#kopf').addEventListener('click', (e) => {
     if (e.target.closest('#aktualisieren')) aktualisierenStarten(true);
   });
   aktualisieren();
+  // Set-Verzeichnis für Ersatzbilder (Karten ohne deutsches Bild); danach einmal neu zeichnen.
+  if (!Object.keys(api.holeVerzeichnis()).length) {
+    api.setVerzeichnis().then(() => {
+      gezeichnet = '';
+      if (wurzel?.querySelector('#liste')) liste();
+    }).catch(() => {});
+  }
   // Preise von selbst erneuern, wenn sie alt sind (höchstens einmal je Öffnen der Ansicht).
   if (navigator.onLine !== false && Date.now() - (stand.preiseStand || 0) > AUTO_ALTER) aktualisierenStarten(false);
 }
@@ -113,31 +138,67 @@ function verlaufsBild(verlauf) {
 
 // Der Preis steht vorn, damit er bei langen Set-Namen nie abgeschnitten wird.
 const zeile = (k) => `<b>${k.preis ? euro(kartenwert(k)) : 'kein Preis'}</b> · ${esc(k.setName)}`;
+const varianten = (k) => VARIANTEN.filter((v) => k.varianten[v]).map((v) => `${k.varianten[v]}× ${VARIANTEN_NAMEN[v]}`).join(', ');
+
+// Die Auswahlfelder zeigen nur, was in der Sammlung vorkommt; gewählte Werte bleiben erhalten.
+function filterleiste(alle) {
+  const el = wurzel.querySelector('#filterleiste');
+  const auswahl = filterAuswahl(alle);
+  if (filter.setId && !auswahl.sets.some((s) => s.id === filter.setId)) filter.setId = '';
+  if (filter.selten && !auswahl.selten.some((s) => s.name === filter.selten)) filter.selten = '';
+  const kennung = JSON.stringify([auswahl, filter.setId, filter.selten, filter.nur, sortierung]);
+  if (el.dataset.kennung === kennung) return;
+  // Nicht neu aufbauen, während eines der Auswahlfelder gerade offen ist (würde es schließen).
+  if (el.contains(document.activeElement) && el.dataset.kennung) return;
+  el.dataset.kennung = kennung;
+  const wahl = (feld, text, optionen, aktuell) => `<select data-filter="${feld}" aria-label="${text}">${optionen
+    .map(([wert, name]) => `<option value="${esc(wert)}"${wert === aktuell ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>`;
+  el.innerHTML = wahl('setId', 'Set', [['', 'Alle Sets'], ...auswahl.sets.map((s) => [s.id, `${s.name} (${s.zahl})`])], filter.setId)
+    + wahl('selten', 'Seltenheit', [['', 'Jede Seltenheit'], ...auswahl.selten.map((s) => [s.name, `${s.name} (${s.zahl})`])], filter.selten)
+    + wahl('nur', 'Auswahl', Object.entries(NUR), filter.nur)
+    + wahl('sortierung', 'Sortierung', Object.entries(SORTIERUNGEN).map(([k, [name]]) => [k, name]), sortierung);
+}
 
 function liste() {
   const stand = holeStand();
-  const q = filter.trim().toLowerCase();
-  const karten = Object.values(stand.karten)
-    .filter((k) => !q || k.name.toLowerCase().includes(q) || k.setName.toLowerCase().includes(q) || k.nr.toLowerCase() === q)
-    .sort(SORTIERUNGEN[sortierung]?.[1] || SORTIERUNGEN.neu[1]);
+  const alle = Object.values(stand.karten);
+  filterleiste(alle);
+  const karten = filtern(alle, filter).sort(SORTIERUNGEN[sortierung]?.[1] || SORTIERUNGEN.neu[1]);
+  const gefiltert = karten.length !== alle.length;
+  const a = auswertung(karten);
+  wurzel.querySelector('#auswahl').innerHTML = gefiltert
+    ? `Auswahl: ${a.stueck} ${a.stueck === 1 ? 'Karte' : 'Karten'} (${a.verschiedene} verschiedene) · ${euro(a.wert)}${a.doppelte ? ` · ${a.doppelte} doppelt` : ''} · <button class="textknopf" id="filter-zurueck">Filter zurücksetzen</button>`
+    : (a.doppelte ? `${a.doppelte} Exemplare hast du doppelt.` : '');
+  const knopf = wurzel.querySelector('#darstellung');
+  knopf.textContent = darstellung === 'raster' ? 'Liste' : 'Raster';
   const el = wurzel.querySelector('#liste');
+  el.className = darstellung === 'raster' ? 'raster' : 'zeilen';
   // Bilder gehören zur Reihenfolge: kommt ein Bild neu dazu, wird neu gezeichnet.
-  const reihenfolge = karten.map((k) => k.id + (k.bild ? '+' : '-')).join('|') + '#' + q;
+  const reihenfolge = darstellung + '#' + karten.map((k) => k.id + (k.bild ? '+' : '-')).join('|');
   if (reihenfolge === gezeichnet && karten.length) {
     // Gleiche Karten in gleicher Reihenfolge: nur Zahlen und Preise anpassen (kein Flackern der Bilder).
-    const kacheln = el.querySelectorAll('.kachel');
+    const elemente = el.children;
     karten.forEach((k, i) => {
-      const marke = kacheln[i]?.querySelector('.marke');
-      const text = kacheln[i]?.querySelector('.kachel-zeile');
-      if (marke) marke.textContent = anzahl(k) + '×';
-      if (text) text.innerHTML = zeile(k);
+      const e = elemente[i];
+      if (!e) return;
+      if (darstellung === 'raster') {
+        const marke = e.querySelector('.marke');
+        if (marke) marke.textContent = anzahl(k) + '×';
+        const text = e.querySelector('.kachel-zeile');
+        if (text) text.innerHTML = zeile(k);
+      } else {
+        e.querySelector('.kachel-zeile').innerHTML = `${esc(k.setName)} · Nr. ${esc(k.nr)} · ${varianten(k)}`;
+        e.querySelector('.zeile-rechts').innerHTML = `<b>${k.preis ? euro(kartenwert(k)) : '–'}</b><span class="klein">${anzahl(k)}×</span>`;
+      }
     });
     return;
   }
   gezeichnet = reihenfolge;
   el.innerHTML = karten.length
-    ? karten.map((k) => kachel(k, { anzahl: anzahl(k), zeile: zeile(k) })).join('')
-    : `<p class="hinweis">Keine Karte passt zu „${esc(filter)}“.</p>`;
+    ? karten.map((k) => (darstellung === 'raster'
+        ? kachel(k, { anzahl: anzahl(k), zeile: zeile(k) })
+        : listenzeile(k, { anzahl: anzahl(k), zeile: `${esc(k.setName)} · Nr. ${esc(k.nr)} · ${varianten(k)}`, rechts: `<b>${k.preis ? euro(kartenwert(k)) : '–'}</b>` }))).join('')
+    : '<p class="hinweis">Keine Karte passt zu dieser Auswahl.</p>';
 }
 
 async function aktualisierenStarten(vonHand) {

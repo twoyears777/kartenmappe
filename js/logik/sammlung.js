@@ -192,6 +192,41 @@ export function setzeAnzahl(stand, info, variante, n, jetzt = Date.now()) {
   return stand;
 }
 
+// Angaben zu einem einzelnen Exemplar setzen, ändern oder entfernen.
+//   index: Stelle in karte.merkmale, oder null für eine neue Angabe.   daten: { v, zustand, kaufpreis, kaufdatum, erwerb, aus, notiz } oder null (entfernen)
+// Es kann je Variante höchstens so viele Angaben geben wie Exemplare. Rückgabe: true, wenn sich etwas geändert hat.
+export function merkmalSetzen(stand, id, index, daten, jetzt = Date.now()) {
+  const karte = stand.karten[id];
+  if (!karte) return false;
+  const liste = karte.merkmale;
+  const vorher = JSON.stringify(liste);
+  if (daten === null) {
+    if (index === null || !liste[index]) return false;
+    liste.splice(index, 1);
+  } else {
+    const neu = merkmalPruefen(daten);
+    if (index !== null && !liste[index]) return false;
+    if (!neu) {
+      // sagt nichts mehr aus: wie entfernen
+      if (index === null) return false;
+      liste.splice(index, 1);
+    } else {
+      const belegt = liste.filter((m, i) => m.v === neu.v && i !== index).length;
+      if (belegt >= (karte.varianten[neu.v] || 0)) return false; // mehr Angaben als Exemplare dieser Variante
+      if (index === null) liste.push(neu);
+      else liste[index] = neu;
+    }
+  }
+  if (JSON.stringify(liste) === vorher) return false;
+  karte.geaendert = stempel(stand, id, jetzt);
+  return true;
+}
+
+// Varianten, für die noch eine Angabe frei ist (mehr Exemplare als Angaben).
+export function freieVarianten(karte) {
+  return VARIANTEN.filter((v) => (karte.varianten[v] || 0) > karte.merkmale.filter((m) => m.v === v).length);
+}
+
 // Ergänzt Stammdaten/Preis einer vorhandenen Karte (z. B. nach dem Nachladen).
 // Leere Angaben überschreiben nichts; ein fehlender Preis löscht keinen vorhandenen.
 // Zählt nicht als Änderung der Sammlung (geaendert bleibt).

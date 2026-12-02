@@ -225,7 +225,7 @@ async function rundgang(seite, bild) {
   await seite.waitForSelector('#liste .kachel');
   assert.equal(await seite.locator('#liste .kachel').count(), 5, 'nach dem Neuladen sind alle Karten da');
   assert.match(await text(seite, '.kopf-zahlen'), /6 Karten · 5 verschiedene/);
-  await seite.selectOption('#sortierung', 'wert');
+  await seite.selectOption('[data-filter="sortierung"]', 'wert');
   assert.equal(await seite.locator('#liste .kachel').first().getAttribute('data-id'), 'sv03.5-006', 'teuerste Karte zuerst');
   await seite.fill('#filter', 'pika');
   assert.equal(await seite.locator('#liste .kachel').count(), 1);
@@ -454,7 +454,7 @@ async function offlineStart(seite, bild, kontext) {
   await seite.waitForSelector('#liste .kachel');
   // Schon nach dem allerersten Öffnen muss die App ohne Internet starten (wichtig direkt nach „Zum Home-Bildschirm“).
   await seite.evaluate(() => navigator.serviceWorker.ready);
-  await seite.waitForFunction(async () => (await (await caches.open('kartenmappe-app-v3')).keys()).length >= 20, null, { timeout: 20000 });
+  await seite.waitForFunction(async () => (await (await caches.open('kartenmappe-app-v4')).keys()).length >= 20, null, { timeout: 20000 });
   await kontext.setOffline(true);
   await seite.reload();
   await seite.waitForSelector('#liste .kachel', { timeout: 20000 });
@@ -756,7 +756,7 @@ async function echterExport(seite, bild) {
   await seite.waitForTimeout(1500);
   assert.equal(await text(seite, '#aktualisieren'), 'Preise aktualisieren', 'Knopf ist nach dem Laden wieder frei');
   await bild('echt-sammlung');
-  await seite.selectOption('#sortierung', 'wert');
+  await seite.selectOption('[data-filter="sortierung"]', 'wert');
   await bild('echt-sammlung-nach-wert');
   await seite.click('.tabs [data-tab="sets"]');
   await seite.waitForSelector('.setzeile');

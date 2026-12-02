@@ -1,58 +1,105 @@
-// Kartensuche nach Name.
+// Kartensuche: nach Name, zusätzlich eingrenzbar durch Nummer („Glurak 006“, „006/165“) und Set („Paradoxrift Morpeko“).
 import * as api from '../daten/api.js';
-import { holeStand, schnellHinzu, einsWeniger } from '../zustand.js';
+import { holeStand, schnellHinzu, hinzuMitVariante, einsWeniger } from '../zustand.js';
 import { anzahl, setIdAusKartenId } from '../logik/sammlung.js';
-import { esc, kachel, melden, entprellen, kachelnAbgleichen, fehlerText } from './hilfen.js';
+import { anfrageZerlegen, trefferEingrenzen, setsMitGesamt, nummerGleich } from '../logik/suche.js';
+import { esc, kachel, melden, entprellen, kachelnAbgleichen, fehlerText, plusBedienung } from './hilfen.js';
 
 let wurzel = null;
 let begriff = '';
-let treffer = null; // null = noch nicht gesucht
-let namen = {};
+let treffer = null; // null = noch nicht gesucht | 'fehler' | 'nurNummer' | Liste
+let abgeschnitten = false;
+let setFilter = '';  // Eingrenzung über die Set-Knöpfe
+let alleSets = [];
 let laufend = 0;
 let fehlerGrund = '';
+let gezeichnet = null;
+
+const setVon = (id) => api.holeVerzeichnis()[id];
 
 export function zeigen(el) {
   wurzel = el;
+  gezeichnet = null;
   el.innerHTML = `<h1>Karte suchen</h1>
-    <div class="leiste"><input type="search" id="suchfeld" placeholder="Name, z. B. Glurak" value="${esc(begriff)}" autocomplete="off" autocapitalize="off" aria-label="Kartenname"></div>
+    <div class="leiste"><input type="search" id="suchfeld" placeholder="Name, z. B. Glurak oder Glurak 006" value="${esc(begriff)}" autocomplete="off" autocapitalize="off" aria-label="Kartenname, optional mit Nummer oder Set"></div>
+    <div id="setwahl" class="wahl rollbar" role="group" aria-label="Auf ein Set eingrenzen"></div>
     <div id="treffer"></div>`;
   const feld = el.querySelector('#suchfeld');
   feld.addEventListener('input', entprellen(() => suchen(feld.value), 300));
-  el.querySelector('#treffer').addEventListener('click', plusKlick);
-  gezeichnet = null;
-  api.setNamen().then((n) => {
-    namen = n;
+  el.querySelector('#setwahl').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-set]')?.dataset.set;
+    if (id === undefined) return;
+    setFilter = setFilter === id ? '' : id;
     gezeichnet = null;
     aktualisieren();
+  });
+  plusBedienung(el.querySelector('#treffer'), {
+    beimTipp: (id) => eintragen(id),
+    beiWahl: (id, variante) => eintragen(id, variante),
+    variantenVon: (id) => api.karte(id).then((k) => (k ? api.infoAusApi(k).verfuegbar : null)),
+  });
+  // Set-Namen und Serien werden für Trefferzeilen, Eingrenzung und Ersatzbilder gebraucht.
+  Promise.all([api.sets(), api.setVerzeichnis()]).then(([liste]) => {
+    alleSets = liste;
+    gezeichnet = null;
+    if (begriff && Array.isArray(treffer)) suchen(begriff); // mit Set-Wissen noch einmal eingrenzen
+    else aktualisieren();
   }).catch(() => {});
   aktualisieren();
   if (!begriff) feld.focus();
 }
 
+// Karten eines Sets mit bestimmter Nummer (für die Suche „006/165“ ohne Namen).
+async function nachNummer(anfrage) {
+  const ids = setsMitGesamt(alleSets, anfrage.gesamt).filter((id) => !setVon(id)?.pocket).slice(0, 8);
+  const sets = await Promise.all(ids.map((id) => api.set(id).catch(() => null)));
+  return sets.flatMap((s) => (s?.cards || []).filter((k) => nummerGleich(k.localId, anfrage.nummer)));
+}
+
 async function suchen(text) {
   begriff = text;
+  setFilter = '';
   const nr = ++laufend;
-  if (text.trim().length < 2) {
+  const ziel = wurzel?.querySelector('#treffer');
+  if (!ziel) return; // die Suche wurde inzwischen verlassen
+  const anfrage = anfrageZerlegen(text, alleSets);
+  if (anfrage.name.trim().length < 2 && !anfrage.nummer) {
     treffer = null;
     return aktualisieren();
   }
-  const ziel = wurzel?.querySelector('#treffer');
-  if (!ziel) return; // die Suche wurde inzwischen verlassen
   ziel.innerHTML = '<p class="hinweis">Suche …</p>';
   try {
-    const liste = await api.suche(text);
+    let liste;
+    if (anfrage.name.trim().length < 2) {
+      // nur eine Nummer: mit „/Gesamt“ lässt sich das Set bestimmen, sonst wäre die Auswahl riesig
+      if (!anfrage.gesamt) {
+        treffer = 'nurNummer';
+        return aktualisieren();
+      }
+      liste = await nachNummer(anfrage);
+      abgeschnitten = false;
+    } else {
+      const roh = await api.suche(anfrage.name);
+      abgeschnitten = roh.length >= api.SUCH_GRENZE;
+      liste = trefferEingrenzen(roh, anfrage, setIdAusKartenId, (id) => setVon(id));
+      // Die Aufteilung in Name und Set war vielleicht falsch geraten: dann den ganzen Text als Namen suchen.
+      if (!liste.length && anfrage.setWoerter.length) {
+        const ganz = await api.suche([anfrage.name, ...text.trim().split(/\s+/).filter((t) => anfrage.setWoerter.includes(t.toLowerCase()))].join(' '));
+        liste = trefferEingrenzen(ganz, { ...anfrage, setWoerter: [] }, setIdAusKartenId, (id) => setVon(id));
+      }
+    }
     if (nr !== laufend) return;
-    // Karten mit Bild zuerst, sonst wie geliefert.
-    treffer = [...liste].sort((a, b) => (b.image ? 1 : 0) - (a.image ? 1 : 0));
+    // Karten aus dem Handyspiel „Pocket“ gibt es nicht gedruckt. Karten mit Bild zuerst.
+    treffer = liste.filter((k) => !setVon(setIdAusKartenId(k.id))?.pocket)
+      .sort((a, b) => (b.image ? 1 : 0) - (a.image ? 1 : 0));
   } catch (fehler) {
     if (nr !== laufend) return;
     treffer = 'fehler';
     fehlerGrund = fehlerText(fehler);
   }
+  gezeichnet = null;
   aktualisieren();
 }
-
-let gezeichnet = null;
 
 // Bei Änderungen an der Sammlung nur die Marken anpassen, sonst neu zeichnen.
 export function aktualisieren() {
@@ -66,32 +113,45 @@ export function aktualisieren() {
   gezeichnet = treffer;
 }
 
+function setKnoepfe() {
+  const el = wurzel.querySelector('#setwahl');
+  if (!Array.isArray(treffer) || treffer.length < 2) return void (el.innerHTML = '');
+  const zahl = new Map();
+  for (const k of treffer) zahl.set(setIdAusKartenId(k.id), (zahl.get(setIdAusKartenId(k.id)) || 0) + 1);
+  if (zahl.size < 2) return void (el.innerHTML = '');
+  const liste = [...zahl.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
+  el.innerHTML = liste.map(([id, n]) => `<button data-set="${esc(id)}" aria-pressed="${id === setFilter}">${esc(setVon(id)?.name || id)} <span class="klein">${n}</span></button>`).join('');
+}
+
 function zeichnen(el) {
+  setKnoepfe();
   if (treffer === null) {
-    el.innerHTML = '<p class="hinweis">Tippe mindestens zwei Buchstaben. Gesucht wird im deutschen Kartennamen.</p>';
+    el.innerHTML = '<p class="hinweis">Tippe mindestens zwei Buchstaben des deutschen Kartennamens.<br>Zum Eingrenzen: Nummer dazu („Glurak 006“ oder „006/165“) oder Set („Paradoxrift Morpeko“).</p>';
+  } else if (treffer === 'nurNummer') {
+    el.innerHTML = '<p class="hinweis">Eine Nummer allein passt auf sehr viele Karten. Schreib den Namen dazu („Glurak 006“) oder die Nummer so, wie sie auf der Karte steht („006/165“).</p>';
   } else if (treffer === 'fehler') {
     el.innerHTML = `<p class="hinweis">${esc(fehlerGrund)}</p><p class="mitte"><button class="knopf zweit" id="nochmal">Noch einmal versuchen</button></p>`;
     el.querySelector('#nochmal').addEventListener('click', () => suchen(begriff));
   } else if (treffer.length === 0) {
-    el.innerHTML = `<p class="hinweis">Keine Karte mit „${esc(begriff)}“ gefunden.</p>`;
+    el.innerHTML = `<p class="hinweis">Keine Karte zu „${esc(begriff)}“ gefunden.${abgeschnitten ? ' Der Name allein hat sehr viele Treffer – tippe mehr Buchstaben.' : ''}</p>`;
   } else {
     const karten = holeStand().karten;
-    el.innerHTML = `<p class="klein">${treffer.length >= api.SUCH_GRENZE ? `Die ersten ${api.SUCH_GRENZE} Treffer – tippe mehr Buchstaben, um einzugrenzen` : `${treffer.length} Treffer`}</p><div class="raster">${treffer
+    const sichtbar = setFilter ? treffer.filter((k) => setIdAusKartenId(k.id) === setFilter) : treffer;
+    el.innerHTML = `<p class="klein">${abgeschnitten ? `Die ersten ${api.SUCH_GRENZE} Namenstreffer wurden durchsucht – tippe mehr Buchstaben, um sicher alles zu finden. ` : ''}${sichtbar.length} Treffer</p><div class="raster">${sichtbar
       .map((k) => kachel(k, {
         plus: true,
         anzahl: anzahl(karten[k.id]),
-        zeile: `${esc(namen[setIdAusKartenId(k.id)] || '')} · ${esc(k.localId)}`,
+        zeile: `${esc(setVon(setIdAusKartenId(k.id))?.name || '')} · ${esc(k.localId)}`,
       }))
       .join('')}</div>`;
   }
 }
 
-function plusKlick(e) {
-  const knopf = e.target.closest('[data-plus]');
-  if (!knopf) return;
-  const k = Array.isArray(treffer) && treffer.find((t) => t.id === knopf.dataset.plus);
+function eintragen(id, variante) {
+  const k = Array.isArray(treffer) && treffer.find((t) => t.id === id);
   if (!k) return;
   const setId = setIdAusKartenId(k.id);
-  const eingetragen = schnellHinzu(k, { id: setId, name: namen[setId] || '' });
+  const setInfo = { id: setId, name: setVon(setId)?.name || '' };
+  const eingetragen = variante ? hinzuMitVariante(k, setInfo, variante) : schnellHinzu(k, setInfo);
   melden(`${k.name} hinzugefügt`, { text: 'Rückgängig', tun: () => einsWeniger(k.id, eingetragen) });
 }

@@ -1,15 +1,16 @@
 // Kartenblatt: Detailansicht einer Karte mit Preis und Anzahl je Variante.
 import * as api from '../daten/api.js';
-import { holeStand, anzahlSetzen, karteNachgeladen } from '../zustand.js';
-import { VARIANTEN_NAMEN, ZUSTAENDE, angeboteneVarianten } from '../logik/sammlung.js';
+import { holeStand, anzahlSetzen, karteNachgeladen, merkmalAendern } from '../zustand.js';
+import { VARIANTEN_NAMEN, ZUSTAENDE, angeboteneVarianten, freieVarianten } from '../logik/sammlung.js';
 import { preisAusApi, stueckpreis, kartenwert } from '../logik/preise.js';
-import { esc, euro, datumKurz, fehlerText } from './hilfen.js';
+import { esc, euro, datumKurz, fehlerText, melden } from './hilfen.js';
 
 let blatt = null;
 let offeneId = null;
 let geladen = null; // {info, preis, voll}
 let schliessen = () => {};
 let vorherFokus = null;
+let bearbeite = null; // null | 'neu' | Stelle der Angabe, die gerade bearbeitet wird
 
 export function einrichten(beimSchliessen) {
   schliessen = beimSchliessen;
@@ -21,12 +22,47 @@ export function einrichten(beimSchliessen) {
       offeneId = null;
       return zeigen(id);
     }
+    const angabe = e.target.closest('[data-angabe]');
+    if (angabe && geladen) {
+      bearbeite = angabe.dataset.angabe === 'neu' ? 'neu' : angabe.dataset.angabe === 'zu' ? null : Number(angabe.dataset.angabe);
+      return zeichnen();
+    }
+    if (e.target.closest('[data-angabe-weg]') && geladen) {
+      merkmalAendern(offeneId, Number(e.target.closest('[data-angabe-weg]').dataset.angabeWeg), null);
+      bearbeite = null;
+      return zeichnen();
+    }
     const knopf = e.target.closest('[data-variante]');
     if (knopf && geladen) {
       const v = knopf.dataset.variante;
       const bisher = holeStand().karten[offeneId]?.varianten[v] || 0;
       anzahlSetzen({ ...geladen.info, preis: geladen.preis }, v, bisher + (knopf.dataset.schritt === '-1' ? -1 : 1));
     }
+  });
+  blatt.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (e.target.id !== 'angabe-form' || !geladen) return;
+    const f = e.target.elements;
+    const preis = f.kaufpreis.value.trim().replace(',', '.');
+    if (preis && !(Number(preis) >= 0)) return melden('Der Kaufpreis ist keine Zahl');
+    const daten = {
+      v: f.v.value,
+      zustand: f.zustand.value || undefined,
+      kaufpreis: preis === '' ? undefined : Number(preis),
+      kaufdatum: f.kaufdatum.value || undefined,
+      erwerb: f.erwerb.value || undefined,
+      notiz: f.notiz.value.trim() || undefined,
+    };
+    const eigene = holeStand().karten[offeneId];
+    // Herkunft („aus Booster“) aus einer vorhandenen Angabe behalten, wenn die Erwerbsart gleich bleibt.
+    const alt = bearbeite === 'neu' ? null : eigene?.merkmale[bearbeite];
+    if (alt?.aus && alt.erwerb === daten.erwerb) daten.aus = alt.aus;
+    const leer = !daten.zustand && daten.kaufpreis === undefined && !daten.kaufdatum && !daten.erwerb && !daten.notiz;
+    if (leer && bearbeite === 'neu') return melden('Trag mindestens eine Angabe ein');
+    const ok = merkmalAendern(offeneId, bearbeite === 'neu' ? null : bearbeite, daten);
+    if (!ok && !leer && JSON.stringify(alt) !== JSON.stringify({ ...alt, ...daten })) return melden('Für diese Ausführung gibt es schon zu jedem Exemplar eine Angabe');
+    bearbeite = null;
+    zeichnen();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && offeneId) schliessen();
@@ -38,6 +74,7 @@ export async function zeigen(id) {
     if (!offeneId && blatt.hidden) return;
     offeneId = null;
     geladen = null;
+    bearbeite = null;
     blatt.hidden = true;
     blatt.innerHTML = '';
     document.body.classList.remove('blatt-offen');
@@ -49,6 +86,7 @@ export async function zeigen(id) {
   if (!offeneId) vorherFokus = document.activeElement;
   offeneId = id;
   geladen = null;
+  bearbeite = null;
   blatt.hidden = false;
   document.body.classList.add('blatt-offen');
   const bekannt = holeStand().karten[id];
@@ -96,12 +134,42 @@ function merkmalText(m) {
   return teile.join(' · ');
 }
 
+// Abschnitt „Angaben zu einzelnen Exemplaren“: Liste, Bearbeiten, Hinzufügen.
+function angabenHtml(eigene, merkmale) {
+  const frei = freieVarianten(eigene);
+  const liste = merkmale.map((m, i) => (bearbeite === i
+    ? `<li>${angabeForm(eigene, m, i)}</li>`
+    : `<li><span><b>${VARIANTEN_NAMEN[m.v]}</b> ${esc(merkmalText(m))}</span><button class="textknopf" data-angabe="${i}">Ändern</button></li>`)).join('');
+  return `<h3>Angaben zu einzelnen Exemplaren</h3>
+    ${merkmale.length ? `<ul class="merkmale">${liste}</ul>` : '<p class="klein">Zustand, Kaufpreis oder Notiz zu einem einzelnen Exemplar festhalten.</p>'}
+    ${bearbeite === 'neu' ? angabeForm(eigene, { v: frei[0] }, 'neu')
+      : frei.length && bearbeite === null ? '<p><button class="knopf zweit klein-knopf" data-angabe="neu">Angabe hinzufügen</button></p>' : ''}`;
+}
+
+function angabeForm(eigene, m, stelle) {
+  // wählbar: Varianten mit freiem Platz, dazu die Variante dieser Angabe selbst
+  const wahl = [...new Set([...(stelle === 'neu' ? [] : [m.v]), ...freieVarianten(eigene)])];
+  const opt = (wert, name, aktuell) => `<option value="${esc(wert)}"${wert === (aktuell ?? '') ? ' selected' : ''}>${esc(name)}</option>`;
+  return `<form id="angabe-form" class="angabe-form" novalidate>
+    <label>Ausführung<select name="v">${wahl.map((v) => opt(v, VARIANTEN_NAMEN[v], m.v)).join('')}</select></label>
+    <label>Zustand<select name="zustand">${opt('', 'keine Angabe', m.zustand)}${Object.entries(ZUSTAENDE).map(([k, n]) => opt(k, `${n} (${k})`, m.zustand)).join('')}</select></label>
+    <label>Erwerb<select name="erwerb">${opt('', 'keine Angabe', m.erwerb)}${opt('gezogen', 'gezogen', m.erwerb)}${opt('gekauft', 'gekauft', m.erwerb)}${opt('getauscht', 'getauscht', m.erwerb)}${opt('geschenkt', 'geschenkt', m.erwerb)}${m.erwerb && !['gezogen', 'gekauft', 'getauscht', 'geschenkt'].includes(m.erwerb) ? opt(m.erwerb, m.erwerb, m.erwerb) : ''}</select></label>
+    <label>Kaufpreis in €<input name="kaufpreis" type="text" inputmode="decimal" value="${m.kaufpreis === undefined ? '' : esc(String(m.kaufpreis).replace('.', ','))}"></label>
+    <label>Datum<input name="kaufdatum" type="date" value="${esc(m.kaufdatum || '')}"></label>
+    <label class="breit">Notiz<input name="notiz" type="text" maxlength="500" value="${esc(m.notiz || '')}"></label>
+    <p class="breit"><button class="knopf" type="submit">Speichern</button> <button class="knopf zweit" type="button" data-angabe="zu">Abbrechen</button>
+      ${stelle === 'neu' ? '' : `<button class="knopf gefahr" type="button" data-angabe-weg="${stelle}">Angabe entfernen</button>`}</p>
+  </form>`;
+}
+
 function zeichnen() {
   const { info, voll, offline } = geladen;
   const eigene = holeStand().karten[info.id];
   // Der Preis der eigenen Karte ist der frischeste (z. B. nach „Preise aktualisieren“ bei offenem Blatt).
   const preis = eigene?.preis || geladen.preis;
-  const bild = api.bildUrl(info.bild, 'high');
+  const ersatz = api.bildUrl(api.ersatzBildFuer(info.setId, info.nr), 'high');
+  const bild = api.bildUrl(info.bild, 'high') || ersatz;
+  const englisch = !info.bild && Boolean(ersatz);
   const offiziell = Math.max(0, Math.floor(Number(voll?.set?.cardCount?.official) || 0));
   const varianten = angeboteneVarianten(info.verfuegbar, eigene);
   const ausImport = preis?.quelle === 'import';
@@ -120,7 +188,7 @@ function zeichnen() {
   const fokusWahl = fokus ? `[data-variante="${fokus.dataset.variante}"][data-schritt="${fokus.dataset.schritt}"]` : null;
   blatt.innerHTML = huelle(`
     ${bild
-      ? `<div class="blatt-bild"><span>${esc(info.name)}</span><img src="${esc(bild)}" alt="${esc(info.name)}" onerror="this.remove()"></div>`
+      ? `<div class="blatt-bild"><span>${esc(info.name)}</span><img src="${esc(bild)}" alt="${esc(info.name)}" onerror="this.remove()"></div>${englisch ? '<p class="klein mitte">Englisches Bild – ein deutsches liegt für diese Karte nicht vor.</p>' : ''}`
       : `<div class="blatt-bild ohne"><span>Kein Bild vorhanden</span></div>`}
     <h2>${esc(info.name)}</h2>
     <p class="klein"><a href="#/set/${encodeURIComponent(info.setId)}">${esc(info.setName || info.setId)}</a> · Nr. ${esc(info.nr)}${offiziell ? '/' + offiziell : ''}${info.selten ? ' · ' + esc(info.selten) : ''}</p>
@@ -136,7 +204,7 @@ function zeichnen() {
       })
       .join('')}</div>
     ${eigene ? `<p class="blatt-summe">Wert deiner Exemplare: <b>${euro(kartenwert({ ...eigene, preis }))}</b></p>` : ''}
-    ${merkmale.length ? `<h3>Angaben zu einzelnen Exemplaren</h3><ul class="merkmale">${merkmale.map((m) => `<li><b>${VARIANTEN_NAMEN[m.v]}</b> ${esc(merkmalText(m))}</li>`).join('')}</ul>` : ''}
+    ${eigene ? angabenHtml(eigene, merkmale) : ''}
     <h3>${ausImport ? 'Preis' : 'Preise bei Cardmarket'}</h3>
     ${zeilen.length
       ? `<dl class="preise">${zeilen.map(([n, w]) => `<div><dt>${n}</dt><dd>${euro(w)}</dd></div>`).join('')}</dl>
