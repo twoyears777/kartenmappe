@@ -96,7 +96,15 @@ export async function zeigenSet(el, id) {
   let daten;
   let grund = '';
   try {
-    [daten] = await Promise.all([api.set(id), api.setVerzeichnis().catch(() => null)]);
+    // Das Set-Verzeichnis (für englische Ersatzbilder) wird nicht abgewartet; kommt es später, wird neu gezeichnet.
+    if (!Object.keys(api.holeVerzeichnis()).length) {
+      api.setVerzeichnis().then(() => {
+        if (meine !== anfrage || !aktuellesSet) return;
+        gezeichnet = null;
+        aktualisieren();
+      }).catch(() => {});
+    }
+    daten = await api.set(id);
   } catch (fehler) {
     daten = undefined;
     grund = fehlerText(fehler);

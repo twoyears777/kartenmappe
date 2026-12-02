@@ -411,8 +411,8 @@ async function offlinePruefen(seite, bild, kontext) {
   await kontext.unroute(/tcgdex\.net/);
   await seite.evaluate(() => window.dispatchEvent(new Event('online')));
   await seite.waitForFunction(() => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-001']?.preis, null, { timeout: 90000 });
+  // Beim Wechsel zurück zur Suche wird von selbst neu gesucht (kein Tipp auf „Noch einmal“ nötig).
   await seite.click('.tabs [data-tab="suche"]');
-  await seite.click('#nochmal');
   await seite.waitForSelector('#treffer .kachel', { timeout: 30000 });
 }
 
@@ -765,6 +765,9 @@ async function suchePruefen(seite, bild) {
   await seite.fill('#suchfeld', 'Glurak 6/165'); // (die aufgezeichneten Antworten kennen nur diese Schreibweise)
   await seite.waitForFunction(() => document.querySelectorAll('#treffer .kachel').length === 2);
   assert.deepEqual(await trefferIds(), ['ecard1-6', 'sv03.5-006']);
+  await seite.fill('#suchfeld', 'Glurak SWSH050'); // Nummer mit Kürzel, wie sie auf Promo-Karten steht
+  await seite.waitForSelector('.kachel[data-id="swshp-SWSH050"]');
+  assert.deepEqual(await trefferIds(), ['swshp-SWSH050'], 'nur die Karte mit dieser Nummer');
   await seite.fill('#suchfeld', '151 Glurak');
   await seite.waitForFunction(() => document.querySelectorAll('#treffer .kachel').length === 3);
   assert.deepEqual(await trefferIds(), ['sv03.5-006', 'sv03.5-183', 'sv03.5-199']);
@@ -863,6 +866,15 @@ async function ordnungPruefen(seite, bild) {
   assert.equal((await stand(seite)).karten['sv03.5-004'].merkmale.length, 1, 'ungültige Eingabe speichert nichts');
   await seite.fill('#angabe-form [name="kaufpreis"]', '');
   await seite.selectOption('#angabe-form [name="zustand"]', 'PO');
+  // Während des Tippens ändert sich die Sammlung (hier: ein Exemplar einer anderen Ausführung dazu).
+  // Das Blatt wird dabei neu gezeichnet – die Eingaben im Formular müssen stehen bleiben.
+  await seite.fill('#angabe-form [name="notiz"]', 'noch nicht gespeichert');
+  await seite.click('[data-variante="reverse"][data-schritt="1"]');
+  await seite.waitForFunction(() => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-004'].varianten.reverse === 1);
+  assert.equal(await seite.inputValue('#angabe-form [name="notiz"]'), 'noch nicht gespeichert');
+  assert.equal(await seite.inputValue('#angabe-form [name="zustand"]'), 'PO');
+  await seite.fill('#angabe-form [name="notiz"]', '');
+  await seite.click('[data-variante="reverse"][data-schritt="-1"]');
   await bild('angabe-bearbeiten');
   await seite.click('#angabe-form [type="submit"]');
   await seite.waitForSelector('#angabe-form', { state: 'detached' });

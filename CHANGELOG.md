@@ -18,12 +18,12 @@ Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbeh
 - Karten aus dem Handyspiel „Pokémon TCG Pocket“ erscheinen nicht mehr in Suche und Set-Liste. Es gibt sie nicht gedruckt.
 
 **Unter der Haube**
-- 89 Logik-Tests (Suche und Serien gegen aufgezeichnete echte Daten) und 15 Browser-Prüfungen.
+- 91 Logik-Tests (Suche und Serien gegen aufgezeichnete echte Daten) und 15 Browser-Prüfungen.
+- Unabhängige Durchsicht: kein Datenverlust, keine Sicherheitslücke; 11 Mängel (3 mittlere, 8 kleine), alle behoben. Darunter: Kartennamen, deren Wörter auch in Set-Namen stehen („Pikachu & Zekrom“), werden weiter gefunden; Nummern mit Kürzel („TG12/TG30“, „SWSH050“) werden erkannt; Eingaben im Angaben-Formular bleiben stehen, wenn sich die Sammlung im Hintergrund ändert.
 
 **Bekannte Grenzen**
 - Die Kartendatenbank TCGdex war während der Arbeit an dieser Version gestört (abgelaufenes Sicherheitszertifikat). Geprüft wurde deshalb mit aufgezeichneten Antworten; ein Lauf gegen die echte Datenbank steht aus.
 - Die Suche fragt die Kartendatenbank nach dem Namen und grenzt dann selbst ein. Bei sehr häufigen Namen (über 120 Treffer) kann eine Karte fehlen; die App weist darauf hin.
-- Stehen zwei Wörter beide in Set-Namen (etwa ein Pokémon-Name, der auch ein Set bezeichnet), gilt das erste als Kartenname.
 
 ## 0.3.0 – 2. Dezember 2026 – Konto, automatische Sicherung, Abgleich zwischen Geräten
 

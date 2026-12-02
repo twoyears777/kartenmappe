@@ -59,12 +59,21 @@ export function listenzeile(k, opt = {}) {
 export function plusBedienung(behaelter, { beimTipp, beiWahl, variantenVon }) {
   let uhr = null;
   let lang = false;
-  const abbrechen = () => clearTimeout(uhr);
+  let druck = null; // der Knopf, der gerade gedrückt gehalten wird
+  const abbrechen = () => {
+    clearTimeout(uhr);
+    druck = null;
+  };
+  // Finger oder Maus verlässt den Knopf: kein langes Drücken mehr.
+  behaelter.addEventListener('pointermove', (e) => {
+    if (druck && document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-plus]') !== druck) abbrechen();
+  });
   behaelter.addEventListener('pointerdown', (e) => {
     const knopf = e.target.closest('[data-plus]');
     if (!knopf) return;
     lang = false;
     abbrechen();
+    druck = knopf;
     uhr = setTimeout(() => {
       lang = true;
       variantenMenue(knopf, variantenVon(knopf.dataset.plus), (v) => beiWahl(knopf.dataset.plus, v));
@@ -90,7 +99,11 @@ function variantenMenue(knopf, versprechen, beiWahl) {
   const menue = document.createElement('div');
   menue.className = 'variantenmenue';
   menue.setAttribute('role', 'menu');
-  menue.innerHTML = '<span class="klein">Lade …</span>';
+  // Sofort eine Auswahl zeigen (auch ohne Netz benutzbar); sie wird ersetzt, sobald bekannt ist, was es von der Karte gibt.
+  const fuellen = (liste) => {
+    menue.innerHTML = liste.map((v) => `<button type="button" role="menuitem" data-wahl="${v}">+ ${VARIANTEN_NAMEN[v]}</button>`).join('');
+  };
+  fuellen(['normal', 'holo', 'reverse']);
   document.body.append(menue);
   const r = knopf.getBoundingClientRect();
   const platzieren = () => {
@@ -103,7 +116,9 @@ function variantenMenue(knopf, versprechen, beiWahl) {
     menue.remove();
     document.removeEventListener('pointerdown', aussen, true);
     document.removeEventListener('keydown', taste);
+    window.removeEventListener('hashchange', zu);
   };
+  window.addEventListener('hashchange', zu); // Seitenwechsel: das Menü gehört zur verlassenen Ansicht
   const aussen = (e) => {
     if (!menue.contains(e.target)) zu();
   };
@@ -113,17 +128,16 @@ function variantenMenue(knopf, versprechen, beiWahl) {
   // erst nach dem Loslassen auf Tipps außerhalb reagieren
   setTimeout(() => document.addEventListener('pointerdown', aussen, true), 0);
   document.addEventListener('keydown', taste);
+  menue.addEventListener('click', (e) => {
+    const wahl = e.target.closest('[data-wahl]')?.dataset.wahl;
+    if (!wahl) return;
+    zu();
+    beiWahl(wahl);
+  });
   Promise.resolve(versprechen).catch(() => null).then((varianten) => {
-    if (!menue.isConnected) return;
-    const liste = varianten?.length ? varianten : ['normal', 'holo', 'reverse'];
-    menue.innerHTML = liste.map((v) => `<button type="button" role="menuitem" data-wahl="${v}">+ ${VARIANTEN_NAMEN[v]}</button>`).join('');
+    if (!menue.isConnected || !varianten?.length) return;
+    fuellen(varianten);
     platzieren();
-    menue.addEventListener('click', (e) => {
-      const wahl = e.target.closest('[data-wahl]')?.dataset.wahl;
-      if (!wahl) return;
-      zu();
-      beiWahl(wahl);
-    });
   });
 }
 

@@ -73,6 +73,8 @@ export function zeigen(el) {
     if (!e.target.closest('#filter-zurueck')) return;
     Object.assign(filter, { text: '', setId: '', selten: '', nur: '' });
     el.querySelector('#filter').value = '';
+    document.activeElement?.blur?.(); // ein noch fokussiertes Auswahlfeld soll den Neuaufbau nicht verhindern
+    delete el.querySelector('#filterleiste').dataset.kennung;
     liste();
   });
   el.querySelector('#kopf').addEventListener('click', (e) => {

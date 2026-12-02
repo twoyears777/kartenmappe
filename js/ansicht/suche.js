@@ -42,7 +42,8 @@ export function zeigen(el) {
   Promise.all([api.sets(), api.setVerzeichnis()]).then(([liste]) => {
     alleSets = liste;
     gezeichnet = null;
-    if (begriff && Array.isArray(treffer)) suchen(begriff); // mit Set-Wissen noch einmal eingrenzen
+    // Mit Set-Wissen noch einmal suchen – auch wenn die erste Suche noch läuft (sie wusste nichts von Sets).
+    if (begriff.trim()) suchen(begriff);
     else aktualisieren();
   }).catch(() => {});
   aktualisieren();
@@ -79,13 +80,17 @@ async function suchen(text) {
       liste = await nachNummer(anfrage);
       abgeschnitten = false;
     } else {
-      const roh = await api.suche(anfrage.name);
-      abgeschnitten = roh.length >= api.SUCH_GRENZE;
-      liste = trefferEingrenzen(roh, anfrage, setIdAusKartenId, (id) => setVon(id));
-      // Die Aufteilung in Name und Set war vielleicht falsch geraten: dann den ganzen Text als Namen suchen.
-      if (!liste.length && anfrage.setWoerter.length) {
-        const ganz = await api.suche([anfrage.name, ...text.trim().split(/\s+/).filter((t) => anfrage.setWoerter.includes(t.toLowerCase()))].join(' '));
-        liste = trefferEingrenzen(ganz, { ...anfrage, setWoerter: [] }, setIdAusKartenId, (id) => setVon(id));
+      const eingrenzen = (roh, a) => trefferEingrenzen(roh, a, setIdAusKartenId, (id) => setVon(id));
+      // 1. Alle Wörter als Kartenname („Pikachu & Zekrom“) – das gilt immer.
+      const ganz = await api.suche(anfrage.ganzerName);
+      abgeschnitten = ganz.length >= api.SUCH_GRENZE;
+      liste = eingrenzen(ganz, { ...anfrage, setWoerter: [] });
+      // 2. Zusätzlich die Vermutung „ein Teil der Wörter meint das Set“ („Paradoxrift Morpeko“).
+      if (anfrage.setWoerter.length && anfrage.name !== anfrage.ganzerName) {
+        const teil = await api.suche(anfrage.name);
+        abgeschnitten = abgeschnitten || teil.length >= api.SUCH_GRENZE;
+        const schon = new Set(liste.map((k) => k.id));
+        liste = [...liste, ...eingrenzen(teil, anfrage).filter((k) => !schon.has(k.id))];
       }
     }
     if (nr !== laufend) return;

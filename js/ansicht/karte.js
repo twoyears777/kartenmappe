@@ -11,6 +11,7 @@ let geladen = null; // {info, preis, voll}
 let schliessen = () => {};
 let vorherFokus = null;
 let bearbeite = null; // null | 'neu' | Stelle der Angabe, die gerade bearbeitet wird
+let bearbeiteZahl = 0; // Zahl der Angaben, als das Bearbeiten begann (ändert sie sich, stimmt die Stelle nicht mehr)
 
 export function einrichten(beimSchliessen) {
   schliessen = beimSchliessen;
@@ -25,11 +26,15 @@ export function einrichten(beimSchliessen) {
     const angabe = e.target.closest('[data-angabe]');
     if (angabe && geladen) {
       bearbeite = angabe.dataset.angabe === 'neu' ? 'neu' : angabe.dataset.angabe === 'zu' ? null : Number(angabe.dataset.angabe);
+      bearbeiteZahl = holeStand().karten[offeneId]?.merkmale.length || 0;
+      blatt.querySelector('#angabe-form')?.remove(); // Eingaben eines anderen, gerade offenen Formulars nicht übernehmen
       return zeichnen();
     }
     if (e.target.closest('[data-angabe-weg]') && geladen) {
-      merkmalAendern(offeneId, Number(e.target.closest('[data-angabe-weg]').dataset.angabeWeg), null);
+      const stelle = Number(e.target.closest('[data-angabe-weg]').dataset.angabeWeg);
       bearbeite = null;
+      blatt.querySelector('#angabe-form')?.remove();
+      merkmalAendern(offeneId, stelle, null);
       return zeichnen();
     }
     const knopf = e.target.closest('[data-variante]');
@@ -62,6 +67,7 @@ export function einrichten(beimSchliessen) {
     const ok = merkmalAendern(offeneId, bearbeite === 'neu' ? null : bearbeite, daten);
     if (!ok && !leer && JSON.stringify(alt) !== JSON.stringify({ ...alt, ...daten })) return melden('Für diese Ausführung gibt es schon zu jedem Exemplar eine Angabe');
     bearbeite = null;
+    blatt.querySelector('#angabe-form')?.remove(); // gespeichert: die Eingaben nicht ins nächste Formular tragen
     zeichnen();
   });
   document.addEventListener('keydown', (e) => {
@@ -168,8 +174,11 @@ function zeichnen() {
   // Der Preis der eigenen Karte ist der frischeste (z. B. nach „Preise aktualisieren“ bei offenem Blatt).
   const preis = eigene?.preis || geladen.preis;
   const ersatz = api.bildUrl(api.ersatzBildFuer(info.setId, info.nr), 'high');
-  const bild = api.bildUrl(info.bild, 'high') || ersatz;
-  const englisch = !info.bild && Boolean(ersatz);
+  const deutsch = api.bildUrl(info.bild, 'high');
+  const bild = deutsch || ersatz;
+  const englisch = !deutsch && Boolean(ersatz);
+  // Lädt das deutsche Bild nicht, einmal auf das englische ausweichen; lädt auch das nicht, bleibt der Name stehen.
+  const beiFehler = "var e=this.dataset.ersatz;if(e){this.removeAttribute('data-ersatz');this.src=e}else{this.remove()}";
   const offiziell = Math.max(0, Math.floor(Number(voll?.set?.cardCount?.official) || 0));
   const varianten = angeboteneVarianten(info.verfuegbar, eigene);
   const ausImport = preis?.quelle === 'import';
@@ -182,13 +191,20 @@ function zeichnen() {
         ['Reverse Holo (Trend)', varianten.includes('reverse') ? preis?.trendFolie : null],
       ].filter(([, w]) => w);
   const merkmale = eigene?.merkmale || [];
+  // Die Liste der Angaben hat sich von außen geändert (Exemplar weniger, Abgleich): Die gemerkte Stelle stimmt nicht mehr.
+  if (bearbeite !== null && (!eigene || merkmale.length !== bearbeiteZahl || (bearbeite !== 'neu' && !merkmale[bearbeite]))) bearbeite = null;
+  // Das Blatt wird bei jeder Änderung der Sammlung neu gezeichnet (Preise, Abgleich, +/−).
+  // Was gerade im Formular steht, darf dabei nicht verloren gehen.
+  const formAlt = blatt.querySelector('#angabe-form');
+  const getippt = formAlt && bearbeite !== null ? Object.fromEntries([...formAlt.elements].filter((f) => f.name).map((f) => [f.name, f.value])) : null;
+  const imFeld = formAlt?.contains(document.activeElement) ? document.activeElement.name : null;
   const inhaltAlt = blatt.querySelector('.blatt-inhalt');
   const alt = inhaltAlt?.scrollTop || 0;
   const fokus = document.activeElement?.closest?.('[data-variante]');
   const fokusWahl = fokus ? `[data-variante="${fokus.dataset.variante}"][data-schritt="${fokus.dataset.schritt}"]` : null;
   blatt.innerHTML = huelle(`
     ${bild
-      ? `<div class="blatt-bild"><span>${esc(info.name)}</span><img src="${esc(bild)}" alt="${esc(info.name)}" onerror="this.remove()"></div>${englisch ? '<p class="klein mitte">Englisches Bild – ein deutsches liegt für diese Karte nicht vor.</p>' : ''}`
+      ? `<div class="blatt-bild"><span>${esc(info.name)}</span><img src="${esc(bild)}"${deutsch && ersatz ? ` data-ersatz="${esc(ersatz)}"` : ''} alt="${esc(info.name)}" onerror="${beiFehler}"></div>${englisch ? '<p class="klein mitte">Englisches Bild – ein deutsches liegt für diese Karte nicht vor.</p>' : ''}`
       : `<div class="blatt-bild ohne"><span>Kein Bild vorhanden</span></div>`}
     <h2>${esc(info.name)}</h2>
     <p class="klein"><a href="#/set/${encodeURIComponent(info.setId)}">${esc(info.setName || info.setId)}</a> · Nr. ${esc(info.nr)}${offiziell ? '/' + offiziell : ''}${info.selten ? ' · ' + esc(info.selten) : ''}</p>
@@ -213,6 +229,15 @@ function zeichnen() {
            : `${preis.stand ? 'Stand ' + datumKurz(preis.stand) + ' · ' : ''}Preise gelten über alle Sprachen und Zustände hinweg.${preis.produkt ? ` <a href="https://www.cardmarket.com/de/Pokemon/Products?idProduct=${encodeURIComponent(preis.produkt)}" target="_blank" rel="noopener">Bei Cardmarket ansehen</a>` : ''}`}</p>`
       : '<p class="hinweis links">Für diese Karte liegt kein Preis vor.</p>'}
   `);
+  const formNeu = blatt.querySelector('#angabe-form');
+  if (formNeu && getippt) {
+    for (const [name, wert] of Object.entries(getippt)) {
+      const feld = formNeu.elements[name];
+      // Auswahlfelder nur setzen, wenn es den Wert dort (noch) gibt.
+      if (feld && (feld.tagName !== 'SELECT' || [...feld.options].some((o) => o.value === wert))) feld.value = wert;
+    }
+    if (imFeld && formNeu.elements[imFeld]) formNeu.elements[imFeld].focus({ preventScroll: true });
+  }
   blatt.querySelector('.blatt-inhalt').scrollTop = alt;
   const neuFokus = (fokusWahl && blatt.querySelector(fokusWahl + ':not([disabled])')) || (fokusWahl && blatt.querySelector('[data-variante]:not([disabled])'));
   if (neuFokus) neuFokus.focus({ preventScroll: true });
