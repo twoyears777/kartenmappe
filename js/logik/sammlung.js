@@ -69,6 +69,27 @@ function merkmaleKuerzen(karte) {
   });
 }
 
+// Bilder kommen nur von TCGdex. Eine Adresse aus einer fremden Sicherungsdatei würde sonst geladen und auf dem
+// Gerät abgelegt (Bildlager).
+const BILD_HERKUNFT = 'https://assets.tcgdex.net/';
+function bildAdresse(x) {
+  const t = text(x, 300);
+  return t.startsWith(BILD_HERKUNFT) && !/[\s"'<>]/.test(t) ? t : null;
+}
+
+// Preis-Objekt in gültige Form: Zahlenfelder nur als positive Zahl (sonst stünde „NaN €“ im Gesamtwert).
+const PREIS_ZAHLEN = ['trend', 'schnitt30', 'schnitt7', 'ab', 'trendFolie', 'schnitt30Folie'];
+function preisPruefen(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+  const aus = { ...p };
+  for (const f of PREIS_ZAHLEN) {
+    if (!(f in p)) continue;
+    const n = Number(p[f]);
+    aus[f] = p[f] !== null && p[f] !== '' && typeof p[f] !== 'boolean' && Number.isFinite(n) && n > 0 ? n : null;
+  }
+  return PREIS_ZAHLEN.some((f) => aus[f]) ? aus : null;
+}
+
 // Macht aus beliebigen gespeicherten/importierten Daten einen gültigen Stand (auch aus älteren Formaten).
 export function ergaenzen(roh) {
   const stand = leererStand();
@@ -89,12 +110,12 @@ export function ergaenzen(roh) {
       nr: text(k.nr, 20),
       setId: text(k.setId, 40) || setIdAusKartenId(id),
       setName: text(k.setName),
-      bild: k.bild ? text(k.bild, 300) : null,
+      bild: bildAdresse(k.bild),
       selten: text(k.selten, 60),
       verfuegbar: Array.isArray(k.verfuegbar) ? k.verfuegbar.filter((v) => VARIANTEN.includes(v)) : [],
       varianten,
       merkmale: Array.isArray(k.merkmale) ? k.merkmale.map(merkmalPruefen).filter(Boolean) : [],
-      preis: k.preis && typeof k.preis === 'object' && !Array.isArray(k.preis) ? k.preis : null,
+      preis: preisPruefen(k.preis),
       seit,
       geaendert: zeit(k.geaendert) || seit,
     };

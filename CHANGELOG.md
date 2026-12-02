@@ -11,6 +11,11 @@ Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbeh
 - **Voller Gerätespeicher:** Reicht der Platz nicht mehr, gibt die App jetzt notfalls auch die Kopie vom Tagesbeginn auf, damit die Sammlung selbst gespeichert wird. Erst wenn auch das nicht reicht, erscheint der Hinweis.
 - **Behoben:** Eine eigene Karte, die die Kartendatenbank nicht (mehr) kennt, ließ sich im Kartenblatt weder zählen noch entfernen. Jetzt zeigt das Blatt die gespeicherten Daten mit einem Hinweis.
 
+- **Behoben (Durchsicht):** Meldete sich ein Gerät zum ersten Mal am Konto an, nachdem auf einem anderen Gerät Karten gelöscht worden waren, konnten Karten dieses Geräts beim Hochladen oder Zusammenführen verschwinden. Jetzt bleibt beim ersten Mal jede Karte beider Seiten erhalten.
+- **Behoben (Durchsicht):** „Lässt sich zurückholen“ wurde auch dann gemeldet, wenn der frühere Stand wegen vollen Speichers schon weichen musste. Ein ausgeblendeter „Rückgängig“-Knopf war für VoiceOver noch erreichbar und hätte später noch ein Exemplar entfernen können.
+- Sicherungsdateien aus fremder Quelle: Bildadressen werden nur von TCGdex übernommen, unsinnige Preise verworfen (vorher konnte „NaN €“ erscheinen).
+- In großen Sammlungen bleibt die Stelle in der Liste erhalten, wenn sich die Reihenfolge ändert (neue Preise, +/−).
+
 **Barrierefreiheit**
 - Auf iPhone und iPad folgt die Schrift der Einstellung „Textgröße“. Auch bei doppelter Größe steht nichts seitlich über; die Knöpfe zum Filtern brechen um, die Beschriftung der Reiter wächst nur so weit, wie fünf Reiter nebeneinander passen.
 - Bessere Kontraste: Platzhalter fehlender Bilder und der Kartenname im Kartenblatt.
@@ -19,9 +24,15 @@ Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbeh
 - Die Meldung mit „Rückgängig“ bleibt stehen, solange Finger, Maus oder VoiceOver-Fokus darauf sind.
 
 **Unter der Haube**
-- 111 Logik-Tests und 24 Browser-Prüfungen. Neu: große Sammlung mit 3000 Karten (Tempo, schrittweises Zeichnen, voller Speicher in zwei Stufen), Barrierefreiheit hell und dunkel (Namen, Bildtexte, Überschriften, Kontrast, Tippflächen, große Schrift), Diagramm mit dem Finger (waagerecht ablesen, senkrecht scrollen).
+- 113 Logik-Tests und 24 Browser-Prüfungen. Neu: große Sammlung mit 3000 Karten (Tempo, schrittweises Zeichnen, voller Speicher in zwei Stufen), Barrierefreiheit hell und dunkel (Namen, Bildtexte, Überschriften, Kontrast, Tippflächen, große Schrift), Diagramm mit dem Finger (waagerecht ablesen, senkrecht scrollen).
 - Einmalige Prüfung mit axe-core (WCAG 2.2 AA): nach den Korrekturen keine Mängel.
+- Unabhängige Abnahme-Durchsicht des ganzen Codes: keine Sicherheitslücke; 10 Mängel (1 ernster beim ersten Abgleich, 4 mittlere, 5 kleine), alle behoben. Eingabefelder haben wieder mindestens 16 px (sonst vergrößert iOS beim Antippen).
+- Konto-Prüfungen auch gegen den echten Konto-Server bestanden.
 - Lukas' echter Arca-Export (397 Karten) lässt sich vollständig lesen (keine Zeile übersprungen).
+
+**Bekannte Grenzen**
+- Die Kartendatenbank TCGdex ist weiterhin gestört (abgelaufenes Zertifikat). Geprüft wurde mit aufgezeichneten Antworten; der Lauf gegen die echte Datenbank steht aus. Solange die Störung dauert, kann auch die App auf dem iPhone keine Preise und Bilder holen; die Sammlung bleibt mit gespeicherten Daten benutzbar.
+- Die Anpassung an die iOS-Textgröße ließ sich nur nachgestellt prüfen (Chromium kennt die iOS-Schrift nicht).
 
 ## 0.5.0 – 2. Dezember 2026 – Wertentwicklung
 

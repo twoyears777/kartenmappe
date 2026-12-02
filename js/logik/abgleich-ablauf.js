@@ -62,3 +62,17 @@ export function ersteBegegnung(lokal, fern, geraetGehoert, nutzer) {
   if (fingerabdruck(lokal) === fingerabdruck(fern.daten)) return 'gleich';
   return 'fragen';
 }
+
+// Vor dem ersten Abgleich eines Geräts mit einem Konto: Was vor der Anmeldung auf dem Gerät entfernt wurde, darf im
+// Konto nichts löschen – und umgekehrt darf ein Löschvermerk aus dem Konto (etwa „Sammlung löschen“ auf einem anderen
+// Gerät) keine Karte dieses Geräts verschwinden lassen, die beim Zusammenführen ja erhalten bleiben soll.
+// Darum: die Vermerke des Geräts vergessen und betroffene Karten des Geräts als gerade bestätigt stempeln.
+// Rückgabe: der neue Stand (der übergebene bleibt unverändert) oder null, wenn nichts zu tun ist.
+export function vorErsterBegegnung(lokal, fernDaten, jetzt = Date.now()) {
+  const fernEntfernt = fernDaten?.entfernt && typeof fernDaten.entfernt === 'object' ? fernDaten.entfernt : {};
+  const betroffen = Object.keys(lokal.karten).filter((id) => Number(fernEntfernt[id]) >= lokal.karten[id].geaendert);
+  if (!betroffen.length && !Object.keys(lokal.entfernt).length) return null;
+  const neu = { ...lokal, entfernt: {}, karten: { ...lokal.karten } };
+  for (const id of betroffen) neu.karten[id] = { ...lokal.karten[id], geaendert: Math.max(jetzt, Math.floor(Number(fernEntfernt[id])) + 1) };
+  return neu;
+}

@@ -235,3 +235,17 @@ test('ersetzeStand: der neue Stand gilt als Handlung von jetzt und setzt sich be
   assert.deepEqual(ersetzeStand(alt, leererStand(), 1000).karten, {});
   assert.deepEqual(Object.keys(ersetzeStand(alt, null, 1000).entfernt).sort(), ['a-1', 'b-1', 'c-1']);
 });
+
+test('Fremde Sicherungsdatei: Bildadressen nur von TCGdex, unsinnige Preise werden verworfen (Abnahme 0.7.0)', () => {
+  const s = ergaenzen({ karten: {
+    'a-1': { name: 'A', varianten: { normal: 1 }, bild: 'https://boese.example/x', preis: { trend: 'abc', schnitt30: 2 } },
+    'a-2': { name: 'B', varianten: { normal: 1 }, bild: 'https://assets.tcgdex.net/de/sv/sv04/001', preis: { trend: -3, schnitt30: true } },
+    'a-3': { name: 'C', varianten: { normal: 1 }, bild: 'https://assets.tcgdex.net/de/" onerror="x', preis: { trend: '1.5', quelle: 'import' } },
+  } });
+  assert.equal(s.karten['a-1'].bild, null);
+  assert.deepEqual(s.karten['a-1'].preis, { trend: null, schnitt30: 2 });
+  assert.equal(s.karten['a-2'].bild, 'https://assets.tcgdex.net/de/sv/sv04/001');
+  assert.equal(s.karten['a-2'].preis, null, 'kein brauchbarer Preis');
+  assert.equal(s.karten['a-3'].bild, null);
+  assert.deepEqual(s.karten['a-3'].preis, { trend: 1.5, quelle: 'import' });
+});

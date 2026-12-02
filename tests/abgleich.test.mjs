@@ -100,12 +100,12 @@ test('Preise und Stammdaten kommen von der Seite mit den frischeren Angaben, ohn
   const rechner = kopie(handy);
   rechner.karten['a-1'].geaendert = T + 1; // älterer Stand der Mengen …
   rechner.karten['a-1'].varianten = { normal: 1 };
-  aktualisiereKarte(rechner, 'a-1', { bild: 'https://x/a', selten: 'Selten', verfuegbar: ['normal'] }, { trend: 4, stand: '2026-12-02T10:00:00Z' }); // … aber frischer Preis
+  aktualisiereKarte(rechner, 'a-1', { bild: 'https://assets.tcgdex.net/de/x/a', selten: 'Selten', verfuegbar: ['normal'] }, { trend: 4, stand: '2026-12-02T10:00:00Z' }); // … aber frischer Preis
   handy.karten['a-1'].preis = { trend: 9, quelle: 'import', stand: '2026-12-01' };
   const m = zusammenfuehren(handy, rechner, T + 10);
   assert.deepEqual(m.karten['a-1'].varianten, { normal: 2 });
   assert.equal(m.karten['a-1'].preis.trend, 4, 'echter Preis schlägt den aus dem Import');
-  assert.equal(m.karten['a-1'].bild, 'https://x/a');
+  assert.equal(m.karten['a-1'].bild, 'https://assets.tcgdex.net/de/x/a');
   assert.deepEqual(m.karten['a-1'].verfuegbar, ['normal']);
   assert.equal(handy.karten['a-1'].preis.trend, 9, 'die Eingaben bleiben unverändert');
 });

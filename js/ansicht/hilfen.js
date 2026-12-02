@@ -175,6 +175,7 @@ export function melden(text, aktion) {
     knopf.textContent = aktion.text;
     knopf.addEventListener('click', () => {
       el.classList.remove('sichtbar');
+      knopf.remove();
       aktion.tun();
     });
     el.append(knopf);
@@ -183,9 +184,15 @@ export function melden(text, aktion) {
   clearTimeout(meldungZeit);
   // Eine Meldung mit Knopf („Rückgängig“) bleibt stehen, solange der Finger, die Maus oder der Fokus darauf ist
   // (sonst verschwindet sie mit VoiceOver oft, bevor man den Knopf erreicht).
+  // Beim Ausblenden verschwindet der Knopf ganz: Unsichtbar, aber für Tastatur und VoiceOver noch erreichbar, würde
+  // „Rückgängig“ sonst noch Minuten später etwas zurücknehmen.
   const ausblenden = () => {
-    if (aktion && (el.contains(document.activeElement) || el.matches(':hover'))) meldungZeit = setTimeout(ausblenden, 1500);
-    else el.classList.remove('sichtbar');
+    const maus = matchMedia('(hover: hover)').matches && el.matches(':hover'); // nur echte Maus, nicht ein Tipp auf iOS
+    if (aktion && (el.contains(document.activeElement) || maus)) meldungZeit = setTimeout(ausblenden, 1500);
+    else {
+      el.classList.remove('sichtbar');
+      el.querySelector('button')?.remove();
+    }
   };
   meldungZeit = setTimeout(ausblenden, aktion ? 5000 : 2400);
 }

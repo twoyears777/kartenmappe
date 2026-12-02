@@ -84,7 +84,7 @@ test('Voller Speicher: Hilfskopien werden geopfert, damit die Sammlung selbst ge
   vorherMerken(l, 'Test', 5);
   assert.ok(l.getItem(SCHLUESSEL.vorher));
   const ergebnis = schreiben(l, mit(7), '2026-12-01');
-  assert.deepEqual(ergebnis, { ok: true });
+  assert.deepEqual(ergebnis, { ok: true, geopfert: [SCHLUESSEL.vorher] }, 'meldet, dass der Vorher-Stand weichen musste');
   assert.equal(l.getItem(SCHLUESSEL.vorher), null);
   assert.equal(Object.keys(lesen(l).stand.karten).length, 7);
 });
@@ -94,8 +94,9 @@ test('Voller Speicher: notfalls weicht auch die Tagessicherung, die Sammlung sel
   schreiben(l, mit(5), '2026-12-01');
   schreiben(l, mit(5), '2026-12-02'); // legt die Tagessicherung an
   assert.ok(l.getItem(SCHLUESSEL.tag));
-  assert.deepEqual(schreiben(l, mit(8), '2026-12-02'), { ok: true });
+  assert.deepEqual(schreiben(l, mit(8), '2026-12-02'), { ok: true, geopfert: [SCHLUESSEL.tag] });
   assert.equal(l.getItem(SCHLUESSEL.tag), null);
+  assert.equal(l.getItem(SCHLUESSEL.tagDatum), '2026-12-02', 'Datum bleibt: der geänderte Stand wird nicht zur „Tagessicherung“');
   assert.equal(Object.keys(lesen(l).stand.karten).length, 8);
   // Reicht auch das nicht, bleibt der bisherige Stand unangetastet
   const vorher = l.getItem(SCHLUESSEL.stand);

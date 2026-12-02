@@ -6,7 +6,7 @@ import { erstelleWolke } from './daten/wolke.js';
 import { abgleichen, ersteBegegnung } from './logik/abgleich-ablauf.js';
 import { zusammenfuehren } from './logik/abgleich.js';
 import { kennzahlen } from './logik/sammlung.js';
-import { holeStand, holeLager, uebernehmen, uebernehmenMitRueckweg, ersetzen, entferntVergessen, beiAenderung as beiSammlungsAenderung, holeAusloeser } from './zustand.js';
+import { holeStand, holeLager, uebernehmen, uebernehmenMitRueckweg, ersetzen, vorErsterBegegnungVorbereiten, beiAenderung as beiSammlungsAenderung, holeAusloeser } from './zustand.js';
 
 const GEHOERT = 'kartenmappe_geraet_konto'; // zu welchem Konto die Sammlung dieses Geräts gehört
 const NACH_AENDERUNG = 4000;   // so lange nach der letzten Änderung warten, dann sichern
@@ -88,8 +88,8 @@ export function jetztAbgleichen() {
           setze('klaeren');
           return false;
         }
-        // Was vor der Anmeldung auf diesem Gerät entfernt wurde, darf im Konto nichts löschen.
-        entferntVergessen();
+        // Löschvermerke beider Seiten dürfen beim ersten Mal nichts von der anderen Seite löschen.
+        vorErsterBegegnungVorbereiten(fern?.daten);
         gehoertSetzen(sitzung.nutzer);
       }
       await abgleichen(geraet, wolke);
@@ -124,18 +124,16 @@ export function jetztAbgleichen() {
 export async function klaeren(wahl) {
   const sitzung = konto.sitzung();
   if (!sitzung || status.art !== 'klaeren') return false;
-  if (wahl === 'konto') {
-    setze('laeuft');
-    try {
-      const fern = await wolke.holen();
-      uebernehmenMitRueckweg(zusammenfuehren(fern?.daten, null), 'Sammlung aus dem Konto übernommen');
-    } catch (fehler) {
-      setze('klaeren', fehler.message);
-      return false;
-    }
+  setze('laeuft');
+  try {
+    const fern = await wolke.holen();
+    if (wahl === 'konto') uebernehmenMitRueckweg(zusammenfuehren(fern?.daten, null), 'Sammlung aus dem Konto übernommen');
+    // „Zusammenführen“ heißt: jede Karte beider Seiten bleibt. Löschvermerke beider Seiten löschen beim ersten Mal nichts.
+    vorErsterBegegnungVorbereiten(fern?.daten);
+  } catch (fehler) {
+    setze('klaeren', fehler.message);
+    return false;
   }
-  // „Zusammenführen“ heißt: jede Karte beider Seiten bleibt. Frühere Löschungen auf diesem Gerät löschen im Konto nichts.
-  entferntVergessen();
   gehoertSetzen(sitzung.nutzer);
   frage = null;
   status = { ...status, art: 'offen' };

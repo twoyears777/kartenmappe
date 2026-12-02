@@ -45,7 +45,7 @@ export function lesen(speicher) {
 }
 
 // Schreibt die Sammlung. Vor dem ersten Schreiben eines Tages wird der bisherige Stand als Tagessicherung abgelegt.
-// Rückgabe: { ok: true } oder { ok: false, grund: 'voll' | 'gesperrt' }
+// Rückgabe: { ok: true } (bei vollem Speicher mit geopfert: [Schlüssel]) oder { ok: false, grund: 'voll' | 'gesperrt' }
 export function schreiben(speicher, stand, heute) {
   let text;
   try {
@@ -78,11 +78,21 @@ export function schreiben(speicher, stand, heute) {
     if (voll) {
       // Platz schaffen: erst die Hilfskopien opfern, notfalls auch die Tagessicherung. Die Sammlung selbst geht vor
       // einer Kopie von gestern (bleibt die Tagessicherung stehen, wären die heutigen Änderungen verloren).
-      for (const opfer of [[SCHLUESSEL.defekt, SCHLUESSEL.vorher], [SCHLUESSEL.tag, SCHLUESSEL.tagDatum]]) {
-        opfer.forEach((s) => entfernen(speicher, s));
+      // geopfert: was dafür entfernt wurde (der Aufrufer muss z. B. wissen, ob sich ein Eingriff noch zurückholen lässt).
+      const geopfert = [];
+      for (const opfer of [[SCHLUESSEL.defekt, SCHLUESSEL.vorher], [SCHLUESSEL.tag]]) {
+        for (const s of opfer) {
+          if (roh(speicher, s) !== null) geopfert.push(s);
+          entfernen(speicher, s);
+        }
         try {
           speicher.setItem(SCHLUESSEL.stand, text);
-          return { ok: true };
+          // Ohne Tagessicherung bleibt das Datum stehen: sonst würde der schon geänderte Stand beim nächsten
+          // Schreiben als „Stand vom Tagesbeginn“ abgelegt.
+          if (geopfert.includes(SCHLUESSEL.tag)) {
+            try { speicher.setItem(SCHLUESSEL.tagDatum, heute); } catch { /* egal */ }
+          }
+          return { ok: true, geopfert };
         } catch { /* nächste Stufe */ }
       }
       return { ok: false, grund: 'voll' };

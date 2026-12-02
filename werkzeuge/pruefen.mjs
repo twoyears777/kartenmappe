@@ -1211,6 +1211,26 @@ async function grosseSammlung(seite, bild) {
   await seite.waitForFunction(() => document.querySelectorAll('#liste .kachel').length === 1);
   await seite.fill('#filter', '');
   await seite.waitForFunction(() => document.querySelectorAll('#liste .kachel').length === 120);
+  // Neuaufbau mit anderer Reihenfolge (Sortierung „Meiste Exemplare“, dann +): die Stelle in der Liste bleibt
+  await seite.selectOption('[data-filter="sortierung"]', 'anzahl');
+  for (let i = 0; i < 3; i++) {
+    await seite.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await seite.waitForTimeout(80);
+  }
+  await seite.evaluate(() => window.scrollBy(0, -600));
+  const stelle = await seite.evaluate(() => window.scrollY);
+  const tief = await seite.evaluate(() => [...document.querySelectorAll('#liste .kachel')].find((k) => k.getBoundingClientRect().top > 100).dataset.id);
+  await seite.click(`.kachel[data-id="${tief}"] .kachel-bild`);
+  await seite.waitForSelector('.varianten');
+  await seite.click('[data-variante="normal"][data-schritt="1"]');
+  await seite.click('[data-variante="normal"][data-schritt="1"]');
+  await seite.keyboard.press('Escape');
+  await seite.waitForSelector('#blatt', { state: 'hidden' });
+  await seite.waitForTimeout(200);
+  const danach = await seite.evaluate(() => window.scrollY);
+  assert.ok(stelle > 3000 && Math.abs(danach - stelle) < 5, `Scrollstelle ${stelle} → ${danach}`);
+  await seite.selectOption('[data-filter="sortierung"]', 'neu');
+  await seite.evaluate(() => window.scrollTo(0, 0));
   // Listenansicht: ebenfalls schrittweise
   await seite.click('#darstellung');
   assert.equal(await seite.locator('#liste .zeile').count(), 120);
@@ -1224,7 +1244,7 @@ async function grosseSammlung(seite, bild) {
   await seite.waitForFunction((id) => !JSON.parse(localStorage.getItem('kartenmappe_stand')).karten[id], id);
   await seite.click('.blatt-zu');
   await seite.waitForSelector('#blatt', { state: 'hidden' });
-  assert.match(await text(seite, '.kopf-zahlen'), /3999 Karten · 2999 verschiedene/);
+  assert.match(await text(seite, '.kopf-zahlen'), /4001 Karten · 2999 verschiedene/);
   // Voller Speicher. Stufe 1: Die Tagessicherung (Kopie von gestern) weicht, die Änderung selbst wird gespeichert.
   const fuellen = () => seite.evaluate(() => {
     // bis auf das letzte Zeichen füllen: erst große, dann immer kleinere Stücke

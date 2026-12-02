@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abgleichen, ersteBegegnung, fuersKonto } from '../js/logik/abgleich-ablauf.js';
+import { abgleichen, ersteBegegnung, fuersKonto, vorErsterBegegnung } from '../js/logik/abgleich-ablauf.js';
 import { fingerabdruck } from '../js/logik/abgleich.js';
 import { leererStand, setzeAnzahl, ergaenzen } from '../js/logik/sammlung.js';
 
@@ -218,4 +218,39 @@ test('Uhr eines Geräts geht eine Stunde vor: die spätere Eingabe auf dem ander
   await abgleichen(richtig, k, jetzt);
   await abgleichen(vor, k, jetzt);
   assert.equal(vor.stand.karten['a-1'], undefined, 'auch das spätere Entfernen setzt sich durch');
+});
+
+test('Erste Begegnung: Löschvermerke im Konto löschen keine Karten des Geräts (Befund Abnahme 0.7.0)', async () => {
+  // Konto: Sammlung wurde auf einem anderen Gerät gelöscht (Vermerke jünger als die Karten dieses Geräts)
+  const k = konto();
+  const fern = leererStand();
+  setzeAnzahl(fern, { id: 'a-1', name: 'A' }, 'normal', 1, T);
+  setzeAnzahl(fern, { id: 'a-2', name: 'B' }, 'normal', 1, T);
+  setzeAnzahl(fern, { id: 'a-1', name: 'A' }, 'normal', 0, T + 5000);
+  setzeAnzahl(fern, { id: 'a-2', name: 'B' }, 'normal', 0, T + 5000);
+  k.zeile = { daten: kopie(fern), fassung: 3 };
+  // Gerät: dieselben Karten, älter gestempelt, dazu ein eigener Löschvermerk
+  let lokal = leererStand();
+  setzeAnzahl(lokal, { id: 'a-1', name: 'A' }, 'normal', 2, T + 1000);
+  setzeAnzahl(lokal, { id: 'a-2', name: 'B' }, 'normal', 1, T + 1000);
+  setzeAnzahl(lokal, { id: 'b-9', name: 'C' }, 'normal', 1, T + 1000);
+  setzeAnzahl(lokal, { id: 'b-9', name: 'C' }, 'normal', 0, T + 2000);
+  assert.equal(ersteBegegnung(lokal, k.zeile, null, 'lukas'), 'hochladen', 'Konto hat keine Karten');
+  const vorher = kopie(lokal);
+  const neu = vorErsterBegegnung(lokal, k.zeile.daten, T + 9000);
+  assert.deepEqual(lokal, vorher, 'Eingabe bleibt unverändert');
+  assert.deepEqual(neu.entfernt, {}, 'eigene Vermerke vergessen');
+  assert.equal(neu.karten['a-1'].geaendert, T + 9000);
+  lokal = neu;
+  const geraet = { lesen: () => lokal, uebernehmen: (s) => { lokal = s; } };
+  await abgleichen(geraet, k, () => T + 10000);
+  assert.deepEqual(Object.keys(lokal.karten).sort(), ['a-1', 'a-2'], 'alle Karten des Geräts bleiben');
+  assert.equal(lokal.karten['a-1'].varianten.normal, 2);
+  assert.deepEqual(Object.keys(ergaenzen(k.zeile.daten).karten).sort(), ['a-1', 'a-2'], 'und kommen ins Konto');
+  // Nichts zu tun: null
+  assert.equal(vorErsterBegegnung(lokal, k.zeile.daten, T + 11000), null);
+  // Vermerk älter als die Karte: bleibt unangetastet
+  const s = leererStand();
+  setzeAnzahl(s, { id: 'x-1', name: 'X' }, 'normal', 1, T + 50);
+  assert.equal(vorErsterBegegnung(s, { entfernt: { 'x-1': T } }, T + 99), null);
 });

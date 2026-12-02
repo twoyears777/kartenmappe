@@ -1,6 +1,7 @@
 // Zentraler Zustand: Sammlung laden, ändern, speichern, Ansichten benachrichtigen.
 import { merkmalSetzen, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, ersetzeStand } from './logik/sammlung.js';
 import { zusammenfuehren } from './logik/abgleich.js';
+import { vorErsterBegegnung } from './logik/abgleich-ablauf.js';
 import { preisAusApi, verlaufEintragen, datumHeute } from './logik/preise.js';
 import * as speicher from './daten/speicher.js';
 import * as api from './daten/api.js';
@@ -30,11 +31,13 @@ function speicherHolen() {
   }
 }
 
+// Rückgabe: was beim Speichern für Platz geopfert werden musste (Schlüssel), sonst [].
 function sichern() {
   verlaufEintragen(stand, datumHeute());
   const ergebnis = speicher.schreiben(lager, stand, datumHeute());
   speicherProblem = ergebnis.ok ? (lager.fluechtig ? 'gesperrt' : null) : ergebnis.grund;
   melden();
+  return ergebnis.geopfert || [];
 }
 
 // Frisch aus der Kartendatenbank geholte Preise ins Preisgedächtnis (für Gewinner und Verlierer).
@@ -231,8 +234,9 @@ export async function preiseNeuAbrufen(fortschritt) {
 function grosserEingriff(grund, aendern) {
   const gemerkt = speicher.vorherMerken(lager, grund, Date.now());
   aendern();
-  sichern();
-  return gemerkt !== 'fehler';
+  const geopfert = sichern();
+  // Musste der eben gemerkte Stand beim Speichern Platz machen, lässt sich nichts mehr zurückholen.
+  return gemerkt !== 'fehler' && !geopfert.includes(speicher.SCHLUESSEL.vorher) && !speicherProblem;
 }
 
 export function importieren(karten, modus) {
@@ -262,19 +266,21 @@ export const holeAusloeser = () => ausloeser;
 export function uebernehmen(neu, kennung = 'abgleich') {
   stand = ergaenzen(neu);
   ausloeser = kennung;
+  let geopfert;
   try {
-    sichern();
+    geopfert = sichern();
   } finally {
     ausloeser = null;
   }
   vervollstaendigen();
+  return geopfert;
 }
 
 // Wie uebernehmen, hebt aber vorher den jetzigen Stand zum Zurückholen auf (z. B. „Sammlung aus dem Konto nehmen“).
 export function uebernehmenMitRueckweg(neu, grund = AUS_KONTO) {
   const gemerkt = speicher.vorherMerken(lager, grund, Date.now());
-  uebernehmen(neu);
-  return gemerkt !== 'fehler';
+  const geopfert = uebernehmen(neu);
+  return gemerkt !== 'fehler' && !geopfert.includes(speicher.SCHLUESSEL.vorher) && !speicherProblem;
 }
 
 export const AUS_KONTO = 'Sammlung aus dem Konto übernommen';
@@ -296,11 +302,12 @@ export function zurueckholen() {
   return true;
 }
 
-// Vergisst die Vermerke über entfernte Karten. Nötig, bevor ein Gerät zum ersten Mal mit einem Konto abgleicht:
-// Was vor der Anmeldung auf dem Gerät gelöscht wurde, darf im Konto nichts löschen.
-export function entferntVergessen() {
-  if (Object.keys(stand.entfernt).length === 0) return;
-  stand.entfernt = {};
+// Vor dem ersten Abgleich mit einem Konto (Regeln: vorErsterBegegnung in logik/abgleich-ablauf.js).
+// fernDaten: Stand im Konto (oder null).
+export function vorErsterBegegnungVorbereiten(fernDaten) {
+  const neu = vorErsterBegegnung(stand, fernDaten);
+  if (!neu) return;
+  stand = neu;
   ausloeser = 'abgleich';
   try {
     sichern();

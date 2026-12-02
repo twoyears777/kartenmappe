@@ -200,33 +200,45 @@ function liste() {
     });
     return;
   }
+  const erstmals = gezeichnet === ''; // Ansicht frisch geöffnet: oben beginnen
   gezeichnet = reihenfolge;
   beobachter?.disconnect();
+  beobachter = null;
   if (!karten.length) {
     el.innerHTML = '<p class="hinweis">Keine Karte passt zu dieser Auswahl.</p>';
     return;
   }
-  el.innerHTML = '';
   // Große Sammlungen: erst ein Block, weitere, sobald man in ihre Nähe scrollt (alle auf einmal kostet bei
   // 3000 Karten mehrere Sekunden). Die Liste bleibt dieselbe, nur das Zeichnen ist verteilt.
-  const elemente = (von) => karten.slice(von, von + BLOCK).map((k) => (darstellung === 'raster'
-    ? kachel(k, { anzahl: anzahl(k), zeile: zeile(k) })
-    : listenzeile(k, { anzahl: anzahl(k), zeile: `${esc(k.setName)} · Nr. ${esc(k.nr)} · ${varianten(k)}`, rechts: `<b>${k.preis ? euro(kartenwert(k, preisbasis())) : '–'}</b>` }))).join('');
+  // Beim Zeichnen wird jede Karte frisch nachgeschlagen: Ein Abgleich kann den Stand inzwischen ersetzt haben.
+  const elemente = (von) => karten.slice(von, von + BLOCK).map((alt) => {
+    const k = holeStand().karten[alt.id] || alt;
+    return darstellung === 'raster'
+      ? kachel(k, { anzahl: anzahl(k), zeile: zeile(k) })
+      : listenzeile(k, { anzahl: anzahl(k), zeile: `${esc(k.setName)} · Nr. ${esc(k.nr)} · ${varianten(k)}`, rechts: `<b>${k.preis ? euro(kartenwert(k, preisbasis())) : '–'}</b>` });
+  }).join('');
+  // Neu aufgebaut wird auch, wenn sich nur die Reihenfolge ändert (neue Preise, +/−). Wer weit unten war,
+  // soll dort bleiben: so viele Blöcke zeichnen, dass die alte Stelle wieder erreicht ist.
+  const altY = erstmals ? 0 : window.scrollY;
+  el.innerHTML = '';
   let gezeigt = 0;
-  const weiter = () => {
-    if (gezeichnet !== reihenfolge || !el.isConnected) return beobachter?.disconnect();
-    el.querySelector('.weitere')?.remove();
-    el.insertAdjacentHTML('beforeend', elemente(gezeigt));
-    gezeigt = Math.min(karten.length, gezeigt + BLOCK);
-    if (gezeigt >= karten.length) return beobachter?.disconnect();
-    el.insertAdjacentHTML('beforeend', `<p class="weitere klein mitte">${karten.length - gezeigt} weitere Karten …</p>`);
-    beobachter?.observe(el.querySelector('.weitere'));
-  };
-  beobachter = 'IntersectionObserver' in window
+  const eigener = 'IntersectionObserver' in window
     ? new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && weiter(), { rootMargin: '1200px 0px' })
     : null;
+  beobachter = eigener;
+  function weiter() {
+    if (gezeichnet !== reihenfolge || !el.isConnected) return eigener?.disconnect();
+    el.querySelector(':scope > .weitere')?.remove();
+    el.insertAdjacentHTML('beforeend', elemente(gezeigt));
+    gezeigt = Math.min(karten.length, gezeigt + BLOCK);
+    if (gezeigt >= karten.length) return eigener?.disconnect();
+    el.insertAdjacentHTML('beforeend', `<p class="weitere klein mitte">${karten.length - gezeigt} weitere Karten …</p>`);
+    eigener?.observe(el.querySelector(':scope > .weitere'));
+  }
   weiter();
-  if (!beobachter) while (gezeigt < karten.length) weiter(); // sehr alter Browser: alles auf einmal
+  if (!eigener) while (gezeigt < karten.length) weiter(); // sehr alter Browser: alles auf einmal
+  while (gezeigt < karten.length && el.getBoundingClientRect().bottom + window.scrollY < altY + window.innerHeight) weiter();
+  if (altY && window.scrollY !== altY) window.scrollTo(0, altY);
 }
 
 async function aktualisierenStarten(vonHand) {
