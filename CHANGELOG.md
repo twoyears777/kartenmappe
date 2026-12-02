@@ -2,6 +2,27 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.7.0 – 2. Dezember 2026 – Feinschliff und Abnahme
+
+0.6.0 (Wunschliste, Tauschliste) ist auf Wunsch von Lukas entfallen.
+
+**Stabilität**
+- **Große Sammlungen bleiben flott:** Die Sammlung zeichnet zuerst 120 Karten und den Rest beim Scrollen. Mit 3000 Karten öffnet sie sich in rund 0,3 s statt 3 s (gemessen mit vierfach gebremstem Prozessor). Mit Lukas' Größe (rund 400 Karten) brauchen alle Ansichten unter 0,25 s.
+- **Voller Gerätespeicher:** Reicht der Platz nicht mehr, gibt die App jetzt notfalls auch die Kopie vom Tagesbeginn auf, damit die Sammlung selbst gespeichert wird. Erst wenn auch das nicht reicht, erscheint der Hinweis.
+- **Behoben:** Eine eigene Karte, die die Kartendatenbank nicht (mehr) kennt, ließ sich im Kartenblatt weder zählen noch entfernen. Jetzt zeigt das Blatt die gespeicherten Daten mit einem Hinweis.
+
+**Barrierefreiheit**
+- Auf iPhone und iPad folgt die Schrift der Einstellung „Textgröße“. Auch bei doppelter Größe steht nichts seitlich über; die Knöpfe zum Filtern brechen um, die Beschriftung der Reiter wächst nur so weit, wie fünf Reiter nebeneinander passen.
+- Bessere Kontraste: Platzhalter fehlender Bilder und der Kartenname im Kartenblatt.
+- Die Sammlung hat eine Hauptüberschrift (für VoiceOver).
+- Ist das Kartenblatt offen, sind Seite und Reiter dahinter für Tastatur und VoiceOver gesperrt, wie bei einem Dialog.
+- Die Meldung mit „Rückgängig“ bleibt stehen, solange Finger, Maus oder VoiceOver-Fokus darauf sind.
+
+**Unter der Haube**
+- 111 Logik-Tests und 24 Browser-Prüfungen. Neu: große Sammlung mit 3000 Karten (Tempo, schrittweises Zeichnen, voller Speicher in zwei Stufen), Barrierefreiheit hell und dunkel (Namen, Bildtexte, Überschriften, Kontrast, Tippflächen, große Schrift), Diagramm mit dem Finger (waagerecht ablesen, senkrecht scrollen).
+- Einmalige Prüfung mit axe-core (WCAG 2.2 AA): nach den Korrekturen keine Mängel.
+- Lukas' echter Arca-Export (397 Karten) lässt sich vollständig lesen (keine Zeile übersprungen).
+
 ## 0.5.0 – 2. Dezember 2026 – Wertentwicklung
 
 **Neu**
