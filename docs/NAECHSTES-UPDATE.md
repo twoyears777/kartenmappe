@@ -26,6 +26,8 @@ Status: **wartet** (auf TCGdex und auf Rückmeldungen von Lukas). 0.7.2 („Ande
 
 - Kennt die Kartendatenbank eine Karte nicht (Antwort 404), merkt sich `vervollstaendigen()` in `js/zustand.js` die eingetragenen Ausführungen als „verfügbar“. Seit 0.7.2 lässt sich trotzdem alles wählen; prüfen, ob das Merken anders gelöst werden sollte.
 
+- Bildschirmfoto von Lukas (2.12.2026, 23:40): DLR 001 frisch von TCGdex geladen (kein Hinweis „gespeicherte Daten“), trotzdem nur „Normal“ und kein Reverse-Preis. Die laufende TCGdex-API liefert also noch nicht die Ausführungen, die seit 15.11. in `tcgdex/cards-database` stehen. Beim Live-Lauf `variants` und `variants_detailed` von `me06-001` ansehen. Vorschlag für 0.7.3: Bei gewöhnlichen Karten (Häufig, Nicht so häufig, Selten) aus Karmesin & Purpur und Mega-Entwicklung Reverse immer mit anbieten, wenn TCGdex nur „Normal“ meldet.
+
 ## Wünsche
 
 - Suche nach Set-Kürzel („dlr24“) – erledigt in 0.7.1.
