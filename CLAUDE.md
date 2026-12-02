@@ -38,3 +38,5 @@ Zweig `vX.Y.Z` → bauen → `npm test` und `npm run pruefen` fehlerfrei (vor de
 - Suche (`js/logik/suche.js`): Die Kartendatenbank wird nur nach dem Namen gefragt, Nummer und Set grenzt die App selbst ein. Serien werden aus der Bild-Adresse oder der Set-Kennung abgeleitet (`serieVonSet`); neue Serien in `SERIEN` nachtragen. Pocket-Sets (Handyspiel) werden ausgeblendet.
 - Ersatzbilder: `https://assets.tcgdex.net/en/<serie>/<set>/<nummer>`; Kacheln wechseln per `onerror` vom deutschen aufs englische Bild.
 - TCGdex-Störung am 2.12.2026 (Zertifikat von `api.tcgdex.net` abgelaufen): Wenn `LIVE=1` scheitert, zuerst `curl -v https://api.tcgdex.net/v2/de/sets` prüfen, bevor in der App gesucht wird.
+- Cloud-Umgebung: Für dieses Repo gibt es die Umgebung „kartenmappe“ (erlaubt `api.tcgdex.net`, `assets.tcgdex.net`, `tcgdex.dev` und den Konto-Server). Neue Sitzungen dort starten, sonst scheitern `LIVE=1` und `LIVE_KONTO=1` am Netzwerk.
+- Neue Sitzung? Zuerst `docs/NAECHSTES-UPDATE.md` lesen: Dort stehen der Plan fürs nächste Update, offene Nacharbeiten und was Lukas noch auf dem iPhone ausprobieren wollte.
