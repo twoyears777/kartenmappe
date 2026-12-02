@@ -89,6 +89,20 @@ test('Voller Speicher: Hilfskopien werden geopfert, damit die Sammlung selbst ge
   assert.equal(Object.keys(lesen(l).stand.karten).length, 7);
 });
 
+test('Voller Speicher: notfalls weicht auch die Tagessicherung, die Sammlung selbst geht vor', () => {
+  const l = lager(2100);
+  schreiben(l, mit(5), '2026-12-01');
+  schreiben(l, mit(5), '2026-12-02'); // legt die Tagessicherung an
+  assert.ok(l.getItem(SCHLUESSEL.tag));
+  assert.deepEqual(schreiben(l, mit(8), '2026-12-02'), { ok: true });
+  assert.equal(l.getItem(SCHLUESSEL.tag), null);
+  assert.equal(Object.keys(lesen(l).stand.karten).length, 8);
+  // Reicht auch das nicht, bleibt der bisherige Stand unangetastet
+  const vorher = l.getItem(SCHLUESSEL.stand);
+  assert.deepEqual(schreiben(l, mit(40), '2026-12-02'), { ok: false, grund: 'voll' });
+  assert.equal(l.getItem(SCHLUESSEL.stand), vorher);
+});
+
 test('Speicher, der gar nicht schreiben lässt, wird als gesperrt gemeldet', () => {
   const l = { getItem: () => null, setItem: () => { throw new Error('SecurityError'); }, removeItem: () => {} };
   assert.deepEqual(schreiben(l, mit(1), '2026-12-02'), { ok: false, grund: 'gesperrt' });

@@ -19,6 +19,8 @@ let wurzel = null;
 let sortierung = merk('kartenmappe_sortierung') || 'neu';
 let darstellung = merk('kartenmappe_darstellung') === 'liste' ? 'liste' : 'raster';
 const filter = { text: '', setId: '', selten: '', nur: '' };
+const BLOCK = 120; // so viele Karten werden auf einmal gezeichnet (durch 2, 3, 4 und 5 teilbar: volle Reihen)
+let beobachter = null; // meldet, wenn das Ende der gezeichneten Karten in Sicht kommt
 let gezeichnet = ''; // Reihenfolge der gezeigten Karten, um unnötiges Neuzeichnen zu vermeiden
 const AUTO_ALTER = 20 * 60 * 60 * 1000; // Preise älter als 20 Stunden werden beim Öffnen von selbst erneuert
 
@@ -182,10 +184,10 @@ function liste() {
   const reihenfolge = darstellung + '#' + karten.map((k) => k.id + (k.bild ? '+' : '-')).join('|');
   if (reihenfolge === gezeichnet && karten.length) {
     // Gleiche Karten in gleicher Reihenfolge: nur Zahlen und Preise anpassen (kein Flackern der Bilder).
-    const elemente = el.children;
+    const elemente = el.querySelectorAll(':scope > [data-id]');
     karten.forEach((k, i) => {
       const e = elemente[i];
-      if (!e) return;
+      if (!e) return; // noch nicht gezeichnet (großer Bestand): bekommt beim Zeichnen die aktuellen Werte
       if (darstellung === 'raster') {
         const marke = e.querySelector('.marke');
         if (marke) marke.textContent = anzahl(k) + '×';
@@ -199,11 +201,32 @@ function liste() {
     return;
   }
   gezeichnet = reihenfolge;
-  el.innerHTML = karten.length
-    ? karten.map((k) => (darstellung === 'raster'
-        ? kachel(k, { anzahl: anzahl(k), zeile: zeile(k) })
-        : listenzeile(k, { anzahl: anzahl(k), zeile: `${esc(k.setName)} · Nr. ${esc(k.nr)} · ${varianten(k)}`, rechts: `<b>${k.preis ? euro(kartenwert(k, preisbasis())) : '–'}</b>` }))).join('')
-    : '<p class="hinweis">Keine Karte passt zu dieser Auswahl.</p>';
+  beobachter?.disconnect();
+  if (!karten.length) {
+    el.innerHTML = '<p class="hinweis">Keine Karte passt zu dieser Auswahl.</p>';
+    return;
+  }
+  el.innerHTML = '';
+  // Große Sammlungen: erst ein Block, weitere, sobald man in ihre Nähe scrollt (alle auf einmal kostet bei
+  // 3000 Karten mehrere Sekunden). Die Liste bleibt dieselbe, nur das Zeichnen ist verteilt.
+  const elemente = (von) => karten.slice(von, von + BLOCK).map((k) => (darstellung === 'raster'
+    ? kachel(k, { anzahl: anzahl(k), zeile: zeile(k) })
+    : listenzeile(k, { anzahl: anzahl(k), zeile: `${esc(k.setName)} · Nr. ${esc(k.nr)} · ${varianten(k)}`, rechts: `<b>${k.preis ? euro(kartenwert(k, preisbasis())) : '–'}</b>` }))).join('');
+  let gezeigt = 0;
+  const weiter = () => {
+    if (gezeichnet !== reihenfolge || !el.isConnected) return beobachter?.disconnect();
+    el.querySelector('.weitere')?.remove();
+    el.insertAdjacentHTML('beforeend', elemente(gezeigt));
+    gezeigt = Math.min(karten.length, gezeigt + BLOCK);
+    if (gezeigt >= karten.length) return beobachter?.disconnect();
+    el.insertAdjacentHTML('beforeend', `<p class="weitere klein mitte">${karten.length - gezeigt} weitere Karten …</p>`);
+    beobachter?.observe(el.querySelector('.weitere'));
+  };
+  beobachter = 'IntersectionObserver' in window
+    ? new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && weiter(), { rootMargin: '1200px 0px' })
+    : null;
+  weiter();
+  if (!beobachter) while (gezeigt < karten.length) weiter(); // sehr alter Browser: alles auf einmal
 }
 
 async function aktualisierenStarten(vonHand) {

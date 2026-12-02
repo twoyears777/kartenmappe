@@ -110,7 +110,9 @@ export async function zeigen(id) {
   if (offeneId !== id) return;
   if (!voll) {
     // Ohne Verbindung lässt sich eine eigene Karte trotzdem ansehen und zählen – mit den gespeicherten Daten.
-    if (bekannt && voll === undefined) {
+    // Ebenso eine eigene Karte, die die Kartendatenbank nicht (mehr) kennt: Sie muss sich zählen und entfernen lassen.
+    if (bekannt) {
+      if (voll === null) grund = 'Diese Karte gibt es in der Kartendatenbank nicht (mehr).';
       geladen = { info: { ...bekannt }, preis: bekannt.preis, voll: null, offline: grund };
       return zeichnen();
     }

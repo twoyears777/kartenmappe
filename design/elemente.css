@@ -300,3 +300,4 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; backgr
 #w-kopf .wahl button { padding: 0 12px; }
 .kopf-aenderung.steigt { color: var(--gut); }
 .kopf-aenderung.faellt { color: var(--schlecht); }
+.raster > .weitere, .zeilen > .weitere { grid-column: 1 / -1; margin: 12px 0; }

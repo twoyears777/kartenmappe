@@ -1164,6 +1164,86 @@ async function ansichtWaehrendAbruf(seite, bild, kontext) {
   await kontext.unroute(/api\.tcgdex\.net\/v2\/de\/cards\//, langsam);
 }
 
+// ---------- 18. Große Sammlung: Tempo, schrittweises Zeichnen, Karte ohne Eintrag in der Datenbank, voller Speicher ----------
+// Lukas' Sammlung hat rund 400 verschiedene Karten; geprüft wird mit 3000, damit noch Luft ist.
+async function grosseSammlung(seite, bild) {
+  const sets = JSON.parse(await readFile('tests/muster/api/sets.json', 'utf8')).slice(90, 150);
+  const karten = {};
+  for (let i = 0; i < 3000; i++) {
+    const s = sets[i % sets.length];
+    const nr = String(Math.floor(i / sets.length) + 1).padStart(3, '0');
+    const id = `${s.id}-${nr}`;
+    karten[id] = { id, name: (i === 2999 ? 'Zuletzt' : ['Glurak', 'Pikachu', 'Evoli', 'Mewtu', 'Bisasam'][i % 5]) + ' ' + i, nr, setId: s.id, setName: s.name,
+      bild: `https://assets.tcgdex.net/de/sv/${s.id}/${nr}`, selten: 'Häufig', verfuegbar: ['normal', 'reverse'], varianten: { normal: 1 + (i % 3 === 0) },
+      merkmale: [], preis: { trend: (i % 50) / 10 + 0.02, schnitt30: 0.1 }, seit: 1e12 + i, geaendert: 1e12 + i };
+  }
+  const verlauf = Array.from({ length: 730 }, (_, t) => ({ datum: datumVon(tagNrHeute() - 729 + t), wert: 1000 + t, karten: 3000 }));
+  await seite.goto(URL_APP + '#/mehr');
+  await seite.evaluate((t) => localStorage.setItem('kartenmappe_stand', t), JSON.stringify({ version: 2, karten, entfernt: {}, verlauf, preiseStand: Date.now() }));
+  await seite.reload();
+  await seite.waitForSelector('.tabs');
+  // Zeit bis zur fertig gezeichneten Ansicht (ohne Drosselung; dient als Wächter gegen grobe Verschlechterungen)
+  const messen = (hash, wahl) => seite.evaluate(async ([hash, wahl]) => {
+    const t = performance.now();
+    location.hash = hash;
+    while (!document.querySelector(wahl)) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return performance.now() - t;
+  }, [hash, wahl]);
+  const zeiten = { sammlung: await messen('#/sammlung', '#liste .kachel'), wert: await messen('#/wert', '#w-sets .setwert'), sets: await messen('#/sets', '.setzeile') };
+  zeiten.sammlung2 = await messen('#/sammlung', '#liste .kachel');
+  console.log('     Zeiten bei 3000 Karten (ms):', Object.entries(zeiten).map(([k, v]) => `${k} ${Math.round(v)}`).join(', '));
+  for (const [k, v] of Object.entries(zeiten)) assert.ok(v < 1500, `${k} braucht ${Math.round(v)} ms`);
+  // Nur der erste Block ist gezeichnet; beim Scrollen kommen die übrigen dazu, bis alle da sind
+  assert.equal(await seite.locator('#liste .kachel').count(), 120);
+  assert.match(await text(seite, '.weitere'), /2880 weitere Karten/);
+  assert.match(await text(seite, '.kopf-zahlen'), /4000 Karten · 3000 verschiedene/);
+  await bild('gross');
+  for (let i = 0; i < 60 && await seite.locator('.weitere').count(); i++) {
+    await seite.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await seite.waitForTimeout(60);
+  }
+  assert.equal(await seite.locator('#liste .kachel').count(), 3000, 'nach dem Scrollen sind alle Karten gezeichnet');
+  assert.equal(await seite.locator('#liste .kachel[data-id]').last().locator('.kachel-name').innerText(), 'Glurak 0', 'Reihenfolge stimmt (Neueste zuerst)');
+  // Der Filter findet auch Karten, die noch nicht gezeichnet waren
+  await seite.evaluate(() => window.scrollTo(0, 0));
+  await seite.fill('#filter', 'Zuletzt');
+  await seite.waitForFunction(() => document.querySelectorAll('#liste .kachel').length === 1);
+  await seite.fill('#filter', '');
+  await seite.waitForFunction(() => document.querySelectorAll('#liste .kachel').length === 120);
+  // Listenansicht: ebenfalls schrittweise
+  await seite.click('#darstellung');
+  assert.equal(await seite.locator('#liste .zeile').count(), 120);
+  await seite.click('#darstellung');
+  // Eine eigene Karte, die die Kartendatenbank nicht kennt (404): lässt sich trotzdem zählen und entfernen
+  const id = Object.keys(karten)[2999];
+  await seite.goto(URL_APP + '#/sammlung/karte/' + id);
+  await seite.waitForSelector('.varianten');
+  assert.match(await text(seite, '.blatt-inhalt'), /gibt es in der Kartendatenbank nicht[\s\S]*gespeicherten Daten/);
+  await seite.click('[data-variante="normal"][data-schritt="-1"]');
+  await seite.waitForFunction((id) => !JSON.parse(localStorage.getItem('kartenmappe_stand')).karten[id], id);
+  await seite.click('.blatt-zu');
+  await seite.waitForSelector('#blatt', { state: 'hidden' });
+  assert.match(await text(seite, '.kopf-zahlen'), /3999 Karten · 2999 verschiedene/);
+  // Voller Speicher: Der Browser nimmt nichts mehr an. Die App sagt es deutlich, statt still Änderungen zu verlieren.
+  await seite.evaluate(() => {
+    // bis auf das letzte Zeichen füllen: erst große, dann immer kleinere Stücke
+    let nr = 0;
+    for (let groesse = 1 << 20; groesse >= 1; groesse >>= 1) {
+      try { for (;;) localStorage.setItem('fueller' + nr++, 'x'.repeat(groesse)); } catch { /* voll für diese Größe */ }
+    }
+    window.fuellerZahl = nr;
+  });
+  await seite.goto(URL_APP + '#/sammlung/karte/' + Object.keys(karten)[0]);
+  await seite.waitForSelector('.varianten');
+  await seite.click('[data-variante="reverse"][data-schritt="1"]'); // neue Ausführung: der Stand wird länger
+  await seite.click('.blatt-zu');
+  await seite.waitForSelector('#banner', { timeout: 5000 });
+  assert.match(await text(seite, '#banner'), /Speicher des Browsers ist voll/);
+  await bild('gross-voll');
+  await seite.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('fueller')) localStorage.removeItem(k); });
+}
+
 await pruefung('Rundgang', rundgang);
 await pruefung('Rundgang dunkel', rundgang, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Rundgang breit', rundgang, { viewport: { width: 1100, height: 800 } });
@@ -1182,6 +1262,7 @@ await pruefung('Wertentwicklung dunkel', wertPruefen, { ...HANDY, colorScheme: '
 await pruefung('Wertentwicklung breit', wertPruefen, { viewport: { width: 1100, height: 800 } });
 await pruefung('Bilder bei Störung', eigeneBilder, { ...HANDY, serviceWorkers: 'allow' });
 await pruefung('Wert: Ansichtswechsel während Preisabruf', ansichtWaehrendAbruf);
+await pruefung('Große Sammlung', grosseSammlung);
 await pruefung('Konto: zwei Geräte', kontoZweiGeraete);
 await pruefung('Konto: erste Begegnung', kontoBegegnung);
 if (process.env.ARCA_DATEI && LIVE) await pruefung('Echter Export', echterExport);

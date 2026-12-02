@@ -76,15 +76,16 @@ export function schreiben(speicher, stand, heute) {
   } catch (fehler) {
     const voll = fehler && (fehler.name === 'QuotaExceededError' || fehler.code === 22 || /quota/i.test(String(fehler.message)));
     if (voll) {
-      // Platz schaffen und es genau einmal erneut versuchen.
-      entfernen(speicher, SCHLUESSEL.defekt);
-      entfernen(speicher, SCHLUESSEL.vorher);
-      try {
-        speicher.setItem(SCHLUESSEL.stand, text);
-        return { ok: true };
-      } catch {
-        return { ok: false, grund: 'voll' };
+      // Platz schaffen: erst die Hilfskopien opfern, notfalls auch die Tagessicherung. Die Sammlung selbst geht vor
+      // einer Kopie von gestern (bleibt die Tagessicherung stehen, wären die heutigen Änderungen verloren).
+      for (const opfer of [[SCHLUESSEL.defekt, SCHLUESSEL.vorher], [SCHLUESSEL.tag, SCHLUESSEL.tagDatum]]) {
+        opfer.forEach((s) => entfernen(speicher, s));
+        try {
+          speicher.setItem(SCHLUESSEL.stand, text);
+          return { ok: true };
+        } catch { /* nächste Stufe */ }
       }
+      return { ok: false, grund: 'voll' };
     }
     return { ok: false, grund: 'gesperrt' };
   }
