@@ -89,8 +89,16 @@ test('Angebotene Varianten: was es gibt plus was man hat', () => {
   const s = leererStand();
   setzeAnzahl(s, bisasam, 'holo', 1);
   assert.deepEqual(angeboteneVarianten(['normal', 'reverse'], s.karten[bisasam.id]), ['normal', 'holo', 'reverse']);
-  assert.deepEqual(angeboteneVarianten([], undefined), ['normal']);
-  assert.deepEqual(angeboteneVarianten(undefined, undefined), ['normal']);
+  assert.deepEqual(angeboteneVarianten(['holo'], undefined), ['holo'], 'bekannt: nur was es gibt');
+  // Unbekannt (Kartendatenbank gestört, Karte nur per schnellem „+“ eingetragen): Holo muss wählbar sein.
+  assert.deepEqual(angeboteneVarianten([], undefined), ['normal', 'holo', 'reverse']);
+  assert.deepEqual(angeboteneVarianten(undefined, undefined), ['normal', 'holo', 'reverse']);
+  const schnell = leererStand();
+  setzeAnzahl(schnell, { id: 'me06-010', name: 'Testkarte', verfuegbar: [] }, 'normal', 1);
+  assert.deepEqual(angeboteneVarianten(schnell.karten['me06-010'].verfuegbar, schnell.karten['me06-010']), ['normal', 'holo', 'reverse']);
+  const alt = leererStand();
+  setzeAnzahl(alt, { id: 'base1-4', name: 'Glurak', verfuegbar: [] }, 'firstEdition', 1);
+  assert.deepEqual(angeboteneVarianten([], alt.karten['base1-4']), ['normal', 'holo', 'reverse', 'firstEdition'], 'Vorhandenes bleibt sichtbar');
 });
 
 test('Merkmale: nur gültige Angaben, nie mehr als Exemplare', () => {
@@ -184,6 +192,11 @@ test('Geratene Variante wird beim Bestätigen umgebucht, wenn es sie von der Kar
   assert.deepEqual(s.karten['sv03.5-006'].varianten, { holo: 2 });
   assert.equal(s.karten['sv03.5-006'].geraten, undefined);
   assert.deepEqual(unvollstaendige(s), []);
+  // Seltene Karte (Holo und Reverse, kein Normal, z. B. Delta-Herrschaft „Rare“): wird zu Holo
+  setzeAnzahl(s, { id: 'me06-020', name: 'Rare' }, 'normal', 1);
+  s.karten['me06-020'].geraten = 'normal';
+  aktualisiereKarte(s, 'me06-020', { verfuegbar: ['holo', 'reverse'] });
+  assert.deepEqual(s.karten['me06-020'].varianten, { holo: 1 });
 
   // Variante gibt es: nichts umbuchen. Bewusst gewählte Varianten (ohne „geraten“) bleiben immer unangetastet.
   setzeAnzahl(s, { id: 'a-1', name: 'A' }, 'normal', 1);

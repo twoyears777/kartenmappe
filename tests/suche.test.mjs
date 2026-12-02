@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { anfrageZerlegen, trefferEingrenzen, nummerGleich, setsMitGesamt, serieVonSet, nachSerien, istPocket, ersatzBild } from '../js/logik/suche.js';
+import { anfrageZerlegen, trefferEingrenzen, nummerGleich, setsMitGesamt, setsMitKuerzel, kartenMitNummer, kuerzelAusSetDatei, serieVonSet, nachSerien, istPocket, ersatzBild } from '../js/logik/suche.js';
+import { SET_KUERZEL } from '../js/daten/kuerzel.js';
 import { setIdAusKartenId } from '../js/logik/sammlung.js';
 
 // Echte (aufgezeichnete) Daten der Kartendatenbank
@@ -108,4 +109,100 @@ test('Ersatzbild (englisch)', () => {
   assert.equal(ersatzBild('weitere', 'x', '1'), null);
   assert.equal(ersatzBild('sv', '', '1'), null);
   assert.equal(ersatzBild(undefined, 'sv04', '1'), null);
+});
+
+// ---------- Set-Kürzel („DLR 024“) ----------
+// So sieht das Verzeichnis in der App aus (js/daten/api.js): Set-Liste plus Kürzel aus der Tabelle.
+const mitKuerzel = sets.map((x) => ({ id: x.id, name: x.name, offiziell: x.cardCount?.official, kuerzel: SET_KUERZEL[x.id] || '', pocket: istPocket(x) }));
+const zk = (text) => anfrageZerlegen(text, mitKuerzel);
+const setVonK = (id) => mitKuerzel.find((x) => x.id === id);
+const eingrenzenK = (text, liste = glurak) => trefferEingrenzen(liste, zk(text), setIdAusKartenId, setVonK).map((k) => k.id);
+
+test('Kürzel-Tabelle: neue Sets und bekannte Kürzel', () => {
+  assert.equal(SET_KUERZEL.me06, 'DLR', 'Delta-Herrschaft');
+  assert.equal(SET_KUERZEL.sv04, 'PAR');
+  assert.equal(SET_KUERZEL['sv03.5'], 'MEW');
+  assert.ok(Object.values(SET_KUERZEL).every((k) => typeof k === 'string' && k.trim() === k && k.length >= 2));
+  // Jedes gedruckte Set der Mega-Entwicklung und von Karmesin & Purpur hat ein Kürzel
+  const ohne = sets.filter((x) => /^(me|sv)\d/.test(x.id) && !SET_KUERZEL[x.id]).map((x) => x.id);
+  assert.deepEqual(ohne, []);
+});
+
+test('Kürzel direkt vor der Nummer: „dlr24“, „DLR024/103“', () => {
+  assert.deepEqual(zk('dlr24'), { name: '', ganzerName: '', nummer: '24', gesamt: 0, setWoerter: [], nummerGanz: 'dlr24', kuerzel: 'dlr', kuerzelSuche: 'dlr' });
+  const a = zk('DLR024/103');
+  assert.deepEqual([a.nummer, a.gesamt, a.kuerzel, a.kuerzelSuche], ['024', 103, 'dlr', 'dlr']);
+  const b = zk('Furnifraß dlr24');
+  assert.deepEqual([b.name, b.nummer, b.kuerzel, b.setWoerter], ['Furnifraß', '24', 'dlr', []]);
+  assert.equal(zk('Glurak  PAR054 ').kuerzel, 'par', 'Groß-/Kleinschreibung und Leerzeichen egal');
+});
+
+test('Kürzel als eigenes Wort: „DLR 24“, „Furnifraß DLR 24“', () => {
+  const a = zk('DLR 24');
+  assert.deepEqual([a.name, a.nummer, a.kuerzelSuche, a.kuerzel], ['DLR', '24', 'dlr', undefined], 'ohne anderen Namen bleibt es auch Name');
+  const b = zk('Furnifraß DLR 24');
+  assert.deepEqual([b.name, b.ganzerName, b.nummer, b.setWoerter, b.kuerzelSuche], ['Furnifraß', 'Furnifraß DLR', '24', ['dlr'], 'dlr']);
+  const c = zk('24/103 dlr Furnifraß');
+  assert.deepEqual([c.name, c.nummer, c.gesamt, c.setWoerter], ['Furnifraß', '24', 103, ['dlr']]);
+});
+
+test('Kürzel stören keine Namen und keine Kartennummern', () => {
+  // ohne Nummer ist ein Kürzel kein Set: „Mew“ ist ein Pokémon
+  assert.deepEqual(zk('Mew'), z('Mew'));
+  assert.deepEqual(zk('Mew ex'), z('Mew ex'));
+  // „ex“ ist das Kürzel von Expedition, gehört hier aber zum Namen
+  assert.deepEqual(zk('Glurak ex 6'), z('Glurak ex 6'));
+  assert.deepEqual(zk('Glurak ex 006/165'), z('Glurak ex 006/165'));
+  // Zwei Buchstaben vor der Zahl sind Kartennummern (Glitzer-Tresor „SV49“, Promos „DP01“, „XY01“)
+  for (const t of ['Glurak SV49', 'Glurak DP01', 'Glurak XY121', 'Glurak TG12/TG30', 'GG01/GG70', 'Glurak SWSH050', 'Glurak HGSS01', 'Glurak RC1/RC32']) {
+    assert.deepEqual(zk(t), z(t), t);
+  }
+  assert.deepEqual(zk('Porygon2'), z('Porygon2'));
+  assert.deepEqual(zk('Paradoxrift Morpeko'), z('Paradoxrift Morpeko'));
+  // „Mew 151“: Nummer 151 – und „Mew“ könnte das Set 151 (Kürzel MEW) meinen; beides wird gesucht
+  const m = zk('Mew 151');
+  assert.deepEqual([m.name, m.nummer, m.kuerzelSuche, m.setWoerter], ['Mew', '151', 'mew', []]);
+  // Pocket-Sets (Handyspiel) zählen nicht
+  assert.equal(anfrageZerlegen('abc12', [{ id: 'A9', name: 'Test', kuerzel: 'ABC', pocket: true }]).kuerzel, undefined);
+});
+
+test('Treffer eingrenzen mit Kürzel (echte Daten)', () => {
+  assert.deepEqual(eingrenzenK('Glurak obf125'), ['sv03-125'], 'Obsidianflammen 125');
+  assert.deepEqual(eingrenzenK('Glurak MEW6'), ['sv03.5-006']);
+  // Kürzel als eigenes Wort ist nur eine Vermutung: Die erste Suche (ganzer Name) grenzt ohne Set-Wörter ein …
+  assert.deepEqual(trefferEingrenzen(glurak, { ...zk('Glurak mew 006'), setWoerter: [] }, setIdAusKartenId, setVonK).map((k) => k.id), eingrenzenK('Glurak 006'));
+  // … die zweite (nur der Name, „Kürzel meint das Set“) nur auf Karten aus 151
+  const vermutet = trefferEingrenzen(glurak, zk('Glurak mew 6'), setIdAusKartenId, setVonK);
+  assert.deepEqual(vermutet.map((k) => k.id), ['sv03.5-006']);
+  assert.deepEqual(eingrenzenK('Glurak OBF125/197'), ['sv03-125'], 'mit passender Gesamtzahl');
+  assert.deepEqual(eingrenzenK('Glurak OBF125/165'), [], 'falsche Gesamtzahl');
+  assert.deepEqual(eingrenzenK('Glurak par125'), [], 'falsches Set');
+  // Ohne Kürzel im Verzeichnis (Set-Liste noch nicht geladen) bleibt „obf125“ eine Kartennummer: kein Absturz, kein Treffer
+  assert.deepEqual(trefferEingrenzen(glurak, z('Glurak obf125'), setIdAusKartenId, setVon), []);
+});
+
+test('Karten über Kürzel und Nummer aus einem Set holen', async () => {
+  const sv04 = JSON.parse(await readFile(new URL('./muster/api/sets_sv04.json', import.meta.url), 'utf8'));
+  assert.deepEqual(setsMitKuerzel(mitKuerzel, 'par'), ['sv04']);
+  assert.deepEqual(setsMitKuerzel(mitKuerzel, 'PAR'), ['sv04']);
+  assert.deepEqual(setsMitKuerzel(mitKuerzel, 'dlr'), ['me06']);
+  assert.deepEqual(setsMitKuerzel(mitKuerzel, ''), []);
+  assert.deepEqual(setsMitKuerzel(mitKuerzel, 'xyz'), []);
+  assert.deepEqual(setsMitKuerzel([{ id: 'A1', kuerzel: 'PAR', pocket: true }], 'par'), [], 'ohne Pocket');
+  assert.deepEqual(kartenMitNummer(sv04, '1').map((k) => k.id), ['sv04-001']);
+  assert.deepEqual(kartenMitNummer(sv04, '001', 182).map((k) => k.id), ['sv04-001']);
+  assert.deepEqual(kartenMitNummer(sv04, '001', 165), [], 'falsche Gesamtzahl');
+  assert.deepEqual(kartenMitNummer(sv04, '9999'), []);
+  assert.deepEqual(kartenMitNummer(null, '1'), []);
+  assert.deepEqual(kartenMitNummer({}, '1'), []);
+  assert.deepEqual(kartenMitNummer(sv04, ''), []);
+});
+
+test('Kürzel aus einer Set-Datei des TCGdex-Archivs lesen', () => {
+  const datei = `const set: Set = {\n\tid: "me06",\n\tname: { en: "Delta Reign", de: 'Delta-Herrschaft' },\n\tserie: serie,\n\tabbreviations: {\n\t\tofficial: "DLR"\n\t},\n\tthirdParty: { cardmarket: 6704 }\n}`;
+  assert.deepEqual(kuerzelAusSetDatei(datei), { id: 'me06', kuerzel: 'DLR' });
+  assert.deepEqual(kuerzelAusSetDatei(`\tid: 'xyp',\n\tabbreviations: { official: 'XYP', fr: "XYP" }`), { id: 'xyp', kuerzel: 'XYP' });
+  assert.deepEqual(kuerzelAusSetDatei(`\tid: "base1",\n\tabbreviations: {\n\t\tfr: "BAS"\n\t},`), null, 'nur französisches Kürzel');
+  assert.equal(kuerzelAusSetDatei(`\tid: "pop1",\n\tname: {}`), null);
+  assert.equal(kuerzelAusSetDatei(''), null);
 });

@@ -2,6 +2,17 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.7.1 – 2. Dezember 2026 – Suche nach Set-Kürzel, Holo-Auswahl
+
+Wünsche von Lukas.
+
+- **Suche nach Set-Kürzel:** Karten lassen sich so suchen, wie sie unten links auf der Karte stehen: „DLR 024“, „dlr24“, „DLR 024/103“ oder mit Namen „Furnifraß DLR 24“ (DLR = Delta-Herrschaft). Das Kürzel funktioniert für alle 188 Sets, die eins haben. Liegt das Set schon im Cache, klappt das auch ohne Verbindung. Kurze Kürzel wie „SV“ oder „DP“ direkt vor der Zahl bleiben Kartennummern (Glitzer-Tresor, Promos), und „ex“ in „Glurak ex 6“ gehört weiter zum Namen.
+- **Behoben: Holo ließ sich nicht wählen,** wenn die App nicht wusste, welche Ausführungen es von einer Karte gibt – z. B. bei Karten, die per „+“ eingetragen wurden, während die Kartendatenbank nicht erreichbar war (TCGdex ist seit dem 2.12. gestört). Das Kartenblatt bot dann nur „Normal“ an. Jetzt stehen in diesem Fall Normal, Holo und Reverse zur Wahl. Sobald die Kartendatenbank wieder antwortet, zeigt es nur noch die Ausführungen, die es wirklich gibt, und per „+“ als „Normal“ eingetragene Karten, die es gar nicht als Normal gibt (ex-, Illustrations- und Rare-Karten), wandern von selbst zu „Holo“ (wie schon bisher). Die Daten von TCGdex zu Delta-Herrschaft sind richtig (Holo bei allen Rare-, ex- und Illustrationskarten).
+
+**Unter der Haube**
+- 120 Logik-Tests; Browser-Prüfungen für die Kürzel-Suche (mit und ohne Verbindung) und die Ausführungen ohne Verbindung.
+- Der Lauf gegen die echte Kartendatenbank (`LIVE=1`) war nicht möglich, weil das Zertifikat von `api.tcgdex.net` weiter abgelaufen ist. Geprüft wurde mit den aufgezeichneten Antworten.
+
 ## 0.7.0 – 2. Dezember 2026 – Feinschliff und Abnahme
 
 0.6.0 (Wunschliste, Tauschliste) ist auf Wunsch von Lukas entfallen.

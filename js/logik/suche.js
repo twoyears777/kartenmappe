@@ -15,6 +15,17 @@ const nummerKern = (n) => norm(n).replace(/^([a-z]*)0+(?=\d)/, '$1');
 // ganzerName enthält alle Wörter außer der Nummer in der getippten Reihenfolge: Die Aufteilung in Name und Set ist
 // nur eine Vermutung („Pikachu & Zekrom“ ist ein Kartenname, obwohl „Pikachu“ auch in einem Set-Namen steht).
 // Wer sucht, sollte deshalb immer auch mit ganzerName suchen.
+//
+// Set-Kürzel (sets[].kuerzel, z. B. „DLR“ für Delta-Herrschaft), wie sie unten links auf der Karte stehen:
+//   „dlr24“, „DLR024/103“ → nummer „24“ bzw. „024“, kuerzel „dlr“, nummerGanz „dlr24“ (falls es doch eine Kartennummer
+//                           mit Buchstaben ist), kuerzelSuche „dlr“
+//   „DLR 24“, „Furnifraß DLR 24“ → wie ein Set-Wort (setWoerter [„dlr“]), dazu kuerzelSuche „dlr“
+// Kürzel zählen nur zusammen mit einer Nummer (auf der Karte stehen sie immer zusammen), sonst wäre „Mew“ ein Set,
+// und nur ab drei Zeichen, sonst wäre „ex“ in „Glurak ex 6“ das Set Expedition.
+// Direkt vor der Zahl nur Kürzel aus drei oder mehr Buchstaben: „SV49“ oder „DP01“ sind Kartennummern.
+// kuerzel, nummerGanz und kuerzelSuche gibt es nur, wenn ein Kürzel erkannt wurde.
+const kuerzelVon = (sets) => new Set(sets.filter((s) => s.kuerzel && !s.pocket).map((s) => norm(s.kuerzel)));
+const KUERZEL_NUMMER = /^([a-z]{3,5})(\d+[a-z]?)$/;
 const NUMMER = /^(?:\d+[A-Za-z]?|[A-Za-z]{1,5}\d+[A-Za-z]?)$/;
 const BRUCH = /^(\d+[A-Za-z]?|[A-Za-z]{1,5}\d+[A-Za-z]?)\/([A-Za-z]{0,5})(\d+)$/;
 export function anfrageZerlegen(text, sets = []) {
@@ -22,6 +33,7 @@ export function anfrageZerlegen(text, sets = []) {
   const aus = { name: '', ganzerName: '', nummer: '', gesamt: 0, setWoerter: [] };
   const setWorte = new Set();
   for (const s of sets) for (const w of norm(s.name).split(/[^a-z0-9]+/)) if (w.length >= 3) setWorte.add(w);
+  const kuerzel = kuerzelVon(sets);
   // Welche Teile sind die Nummer? Ein Bruch („006/165“) gewinnt, sonst die letzte Nummer.
   let nummerStelle = teile.findIndex((t) => BRUCH.test(t));
   if (nummerStelle < 0) nummerStelle = teile.findLastIndex((t) => NUMMER.test(t));
@@ -34,10 +46,20 @@ export function anfrageZerlegen(text, sets = []) {
       aus.nummer = bruch ? bruch[1] : teil;
       // Gesamtzahl nur bei reiner Zahl vergleichbar („165“); bei „TG30“ sagt sie nichts über die Größe des Sets.
       aus.gesamt = bruch && !bruch[2] ? Number(bruch[3]) : 0;
+      const mitKuerzel = KUERZEL_NUMMER.exec(norm(aus.nummer));
+      if (mitKuerzel && kuerzel.has(mitKuerzel[1])) {
+        aus.nummerGanz = aus.nummer;
+        aus.nummer = aus.nummer.slice(mitKuerzel[1].length);
+        aus.kuerzel = aus.kuerzelSuche = mitKuerzel[1];
+      }
       return;
     }
     alleWorte.push(teil);
-    if (norm(teil).length >= 4 && [...setWorte].some((w) => w.startsWith(norm(teil)))) kandidaten.push(teil);
+    const n = norm(teil);
+    if (nummerStelle >= 0 && n.length >= 3 && kuerzel.has(n) && !aus.kuerzelSuche) {
+      aus.kuerzelSuche = n;
+      kandidaten.push(teil);
+    } else if (n.length >= 4 && [...setWorte].some((w) => w.startsWith(n))) kandidaten.push(teil);
     else namensteile.push(teil);
   });
   // Set-Wörter grenzen nur ein, wenn daneben ein Name zum Suchen übrig bleibt. Bleibt kein anderes Wort als Name,
@@ -50,20 +72,48 @@ export function anfrageZerlegen(text, sets = []) {
   return aus;
 }
 
-// Grenzt Treffer der Namenssuche ein. setVon(id) → { name, offiziell } oder undefined.
+// Liest Kennung und offizielles Kürzel aus einer Set-Datei des TCGdex-Datenarchivs (für werkzeuge/kuerzel-holen.mjs).
+// Rückgabe: { id, kuerzel } oder null, wenn die Datei kein Kürzel nennt.
+export function kuerzelAusSetDatei(text) {
+  const id = /^\s*id:\s*["']([^"']+)["']/m.exec(text)?.[1];
+  const block = /abbreviations:\s*\{([^}]*)\}/.exec(text)?.[1] || '';
+  const kuerzel = /official:\s*["']([^"']+)["']/.exec(block)?.[1]?.trim();
+  return id && kuerzel ? { id, kuerzel } : null;
+}
+// Grenzt Treffer der Namenssuche ein. setVon(id) → { name, offiziell, kuerzel } oder undefined.
 export function trefferEingrenzen(liste, anfrage, setIdVon, setVon) {
   return liste.filter((k) => {
     const set = setVon(setIdVon(k.id)) || {};
     const setName = norm(set.name);
-    if (anfrage.setWoerter.length && !anfrage.setWoerter.every((w) => setName.split(/[^a-z0-9]+/).some((x) => x.startsWith(w)))) return false;
+    const setKuerzel = norm(set.kuerzel);
+    // Ein Set-Wort passt auf den Anfang eines Worts im Set-Namen oder genau auf das Kürzel des Sets.
+    const passtWort = (w) => w === setKuerzel || setName.split(/[^a-z0-9]+/).some((x) => x.startsWith(w));
+    if (anfrage.setWoerter.length && !anfrage.setWoerter.every(passtWort)) return false;
     if (anfrage.nummer) {
-      const passtNummer = nummerGleich(k.localId, anfrage.nummer);
+      // „DLR24“: Nummer 24 in einem Set mit Kürzel DLR – oder doch eine Kartennummer „DLR24“.
+      const passtNummer = anfrage.kuerzel
+        ? (setKuerzel === anfrage.kuerzel && nummerGleich(k.localId, anfrage.nummer)) || nummerGleich(k.localId, anfrage.nummerGanz)
+        : nummerGleich(k.localId, anfrage.nummer);
       if (anfrage.gesamt) return passtNummer && (!set.offiziell || set.offiziell === anfrage.gesamt);
       // Zahl ohne „/Gesamt“: Kartennummer oder Teil des Set-Namens („151“)
       return passtNummer || setName.split(/[^a-z0-9]+/).includes(norm(anfrage.nummer));
     }
     return true;
   });
+}
+
+// Sets mit einem Kürzel („dlr“, ohne Pocket). sets: [{id, kuerzel, pocket}]. Rückgabe: Ids.
+export function setsMitKuerzel(sets, kuerzel) {
+  const k = norm(kuerzel);
+  return k ? sets.filter((s) => !s.pocket && norm(s.kuerzel) === k).map((s) => s.id) : [];
+}
+
+// Karten eines Sets, die zu Nummer und ggf. Gesamtzahl passen. set: {cards[], cardCount}.
+export function kartenMitNummer(set, nummer, gesamt = 0) {
+  if (!set || !nummer) return [];
+  const offiziell = set.cardCount?.official;
+  if (gesamt && offiziell && offiziell !== gesamt) return [];
+  return (set.cards || []).filter((k) => nummerGleich(k.localId, nummer));
 }
 
 // Sets, die zur Angabe „Nummer/Gesamt“ passen (für die Suche ganz ohne Namen): Ids der Sets mit dieser Kartenzahl.

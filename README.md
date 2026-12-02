@@ -20,6 +20,9 @@ Live: https://twoyears777.github.io/kartenmappe/
 
 ## Grenzen und Bedienung
 
+- Suche: deutscher Kartenname, optional mit Nummer („Glurak 006“, „006/165“) oder Set („Paradoxrift Morpeko“), oder Set-Kürzel und Nummer wie unten links auf der Karte („DLR 024“, „dlr24“, „Furnifraß DLR 24“). Die Kürzel stehen in `js/daten/kuerzel.js` (erzeugt mit `werkzeuge/kuerzel-holen.mjs` aus dem Datenarchiv von TCGdex); Kürzel ganz neuer Sets holt die App aus dem einzelnen Set nach.
+- Welche Ausführungen (Normal, Holo, Reverse) es von einer Karte gibt, sagt die Kartendatenbank. Ist das (noch) nicht bekannt, etwa ohne Verbindung, bietet das Kartenblatt alle drei an.
+
 - Getestet mit 3000 verschiedenen Karten (Lukas' Sammlung: rund 400). Die Sammlung wird in Blöcken zu 120 Karten gezeichnet, weitere beim Scrollen.
 - Eine Karte braucht im Gerätespeicher etwa 0,5 KB; der Browser erlaubt pro Seite rund 5 MB, darin liegen die Sammlung und eine Tagessicherung. Wird es eng, opfert die App zuerst die Hilfskopien, dann die Tagessicherung; erst danach erscheint der Hinweis, dass nicht mehr gespeichert werden kann.
 - Barrierefreiheit: Bedienelemente haben Namen für VoiceOver, Kontraste nach WCAG AA (hell und dunkel), auf iPhone und iPad folgt die Schrift der Einstellung „Textgröße“. `npm run pruefen` prüft das bei jedem Lauf mit.

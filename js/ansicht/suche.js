@@ -1,8 +1,9 @@
-// Kartensuche: nach Name, zusätzlich eingrenzbar durch Nummer („Glurak 006“, „006/165“) und Set („Paradoxrift Morpeko“).
+// Kartensuche: nach Name, zusätzlich eingrenzbar durch Nummer („Glurak 006“, „006/165“) und Set („Paradoxrift Morpeko“),
+// oder nach Set-Kürzel und Nummer wie auf der Karte („DLR 024“, „dlr24“).
 import * as api from '../daten/api.js';
 import { holeStand, schnellHinzu, hinzuMitVariante, einsWeniger } from '../zustand.js';
 import { anzahl, setIdAusKartenId } from '../logik/sammlung.js';
-import { anfrageZerlegen, trefferEingrenzen, setsMitGesamt, nummerGleich } from '../logik/suche.js';
+import { anfrageZerlegen, trefferEingrenzen, setsMitGesamt, setsMitKuerzel, kartenMitNummer, nummerGleich } from '../logik/suche.js';
 import { esc, kachel, melden, entprellen, kachelnAbgleichen, fehlerText, plusBedienung } from './hilfen.js';
 
 let wurzel = null;
@@ -45,9 +46,21 @@ export function zeigen(el) {
     // Mit Set-Wissen noch einmal suchen – auch wenn die erste Suche noch läuft (sie wusste nichts von Sets).
     if (begriff.trim()) suchen(begriff);
     else aktualisieren();
+    // Kürzel ganz neuer Sets (noch nicht in der Tabelle): nachladen und dann noch einmal suchen.
+    return api.kuerzelNachladen().then((neu) => {
+      if (neu && begriff.trim() && wurzel?.isConnected) suchen(begriff);
+    });
   }).catch(() => {});
   aktualisieren();
   if (!begriff) feld.focus();
+}
+
+// Karten zu Set-Kürzel und Nummer („DLR 024“): höchstens vier Sets mit diesem Kürzel.
+async function nachKuerzel(anfrage) {
+  const ids = setsMitKuerzel(Object.values(api.holeVerzeichnis()), anfrage.kuerzelSuche).slice(0, 4);
+  const sets = await Promise.all(ids.map((id) => api.set(id).catch(() => null)));
+  if (ids.length && sets.every((s) => !s)) throw new api.ApiFehler('offline', 'Keine Verbindung zur Kartendatenbank.');
+  return sets.flatMap((s) => kartenMitNummer(s, anfrage.nummer, anfrage.gesamt));
 }
 
 // Karten eines Sets mit bestimmter Nummer (für die Suche „006/165“ ohne Namen).
@@ -63,34 +76,52 @@ async function suchen(text) {
   const nr = ++laufend;
   const ziel = wurzel?.querySelector('#treffer');
   if (!ziel) return; // die Suche wurde inzwischen verlassen
-  const anfrage = anfrageZerlegen(text, alleSets);
+  const verzeichnis = Object.values(api.holeVerzeichnis());
+  const anfrage = anfrageZerlegen(text, verzeichnis.length ? verzeichnis : alleSets);
   if (anfrage.name.trim().length < 2 && !anfrage.nummer) {
     treffer = null;
     return aktualisieren();
   }
   ziel.innerHTML = '<p class="hinweis">Suche …</p>';
   try {
-    let liste;
+    let liste = [];
+    abgeschnitten = false;
+    // Set-Kürzel mit Nummer („DLR 024“): die Karte direkt aus dem Set. Ohne Verbindung zählt das nur als Fehler,
+    // wenn sonst nichts gesucht wird.
+    let kuerzelFehler = null;
+    if (anfrage.kuerzelSuche) liste = await nachKuerzel(anfrage).catch((f) => { kuerzelFehler = f; return []; });
     if (anfrage.name.trim().length < 2) {
-      // nur eine Nummer: mit „/Gesamt“ lässt sich das Set bestimmen, sonst wäre die Auswahl riesig
-      if (!anfrage.gesamt) {
-        treffer = 'nurNummer';
-        return aktualisieren();
+      if (kuerzelFehler) throw kuerzelFehler;
+      if (!anfrage.kuerzelSuche) {
+        // nur eine Nummer: mit „/Gesamt“ lässt sich das Set bestimmen, sonst wäre die Auswahl riesig
+        if (!anfrage.gesamt) {
+          if (nr !== laufend) return;
+          treffer = 'nurNummer';
+          return aktualisieren();
+        }
+        liste = await nachNummer(anfrage);
       }
-      liste = await nachNummer(anfrage);
-      abgeschnitten = false;
     } else {
+      const vorab = liste;
       const eingrenzen = (roh, a) => trefferEingrenzen(roh, a, setIdAusKartenId, (id) => setVon(id));
-      // 1. Alle Wörter als Kartenname („Pikachu & Zekrom“) – das gilt immer.
-      const ganz = await api.suche(anfrage.ganzerName);
-      abgeschnitten = ganz.length >= api.SUCH_GRENZE;
-      liste = eingrenzen(ganz, { ...anfrage, setWoerter: [] });
-      // 2. Zusätzlich die Vermutung „ein Teil der Wörter meint das Set“ („Paradoxrift Morpeko“).
-      if (anfrage.setWoerter.length && anfrage.name !== anfrage.ganzerName) {
-        const teil = await api.suche(anfrage.name);
-        abgeschnitten = abgeschnitten || teil.length >= api.SUCH_GRENZE;
-        const schon = new Set(liste.map((k) => k.id));
-        liste = [...liste, ...eingrenzen(teil, anfrage).filter((k) => !schon.has(k.id))];
+      try {
+        // 1. Alle Wörter als Kartenname („Pikachu & Zekrom“) – das gilt immer.
+        const ganz = await api.suche(anfrage.ganzerName);
+        abgeschnitten = ganz.length >= api.SUCH_GRENZE;
+        liste = eingrenzen(ganz, { ...anfrage, setWoerter: [] });
+        const bekannt = new Set(liste.map((k) => k.id));
+        liste = [...vorab.filter((k) => !bekannt.has(k.id)), ...liste];
+        // 2. Zusätzlich die Vermutung „ein Teil der Wörter meint das Set“ („Paradoxrift Morpeko“).
+        if (anfrage.setWoerter.length && anfrage.name !== anfrage.ganzerName) {
+          const teil = await api.suche(anfrage.name);
+          abgeschnitten = abgeschnitten || teil.length >= api.SUCH_GRENZE;
+          const schon = new Set(liste.map((k) => k.id));
+          liste = [...liste, ...eingrenzen(teil, anfrage).filter((k) => !schon.has(k.id))];
+        }
+      } catch (fehler) {
+        // Die Namenssuche scheitert, über Kürzel und Nummer wurde aber schon etwas gefunden (Set aus dem Cache).
+        if (!vorab.length) throw fehler;
+        liste = vorab;
       }
     }
     if (nr !== laufend) return;
@@ -131,9 +162,9 @@ function setKnoepfe() {
 function zeichnen(el) {
   setKnoepfe();
   if (treffer === null) {
-    el.innerHTML = '<p class="hinweis">Tippe mindestens zwei Buchstaben des deutschen Kartennamens.<br>Zum Eingrenzen: Nummer dazu („Glurak 006“ oder „006/165“) oder Set („Paradoxrift Morpeko“).</p>';
+    el.innerHTML = '<p class="hinweis">Tippe mindestens zwei Buchstaben des deutschen Kartennamens.<br>Zum Eingrenzen: Nummer dazu („Glurak 006“ oder „006/165“) oder Set („Paradoxrift Morpeko“).<br>Oder Set-Kürzel und Nummer wie unten links auf der Karte („DLR 024“).</p>';
   } else if (treffer === 'nurNummer') {
-    el.innerHTML = '<p class="hinweis">Eine Nummer allein passt auf sehr viele Karten. Schreib den Namen dazu („Glurak 006“) oder die Nummer so, wie sie auf der Karte steht („006/165“).</p>';
+    el.innerHTML = '<p class="hinweis">Eine Nummer allein passt auf sehr viele Karten. Schreib den Namen dazu („Glurak 006“), die Nummer so, wie sie auf der Karte steht („006/165“), oder das Set-Kürzel davor („DLR 024“).</p>';
   } else if (treffer === 'fehler') {
     el.innerHTML = `<p class="hinweis">${esc(fehlerGrund)}</p><p class="mitte"><button class="knopf zweit" id="nochmal">Noch einmal versuchen</button></p>`;
     el.querySelector('#nochmal').addEventListener('click', () => suchen(begriff));

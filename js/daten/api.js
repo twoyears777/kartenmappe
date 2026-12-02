@@ -1,6 +1,7 @@
 // Zugriff auf TCGdex (https://tcgdex.dev) – frei, ohne Schlüssel, deutsche Kartendaten.
 import { setIdAusKartenId } from '../logik/sammlung.js';
 import { serieVonSet, istPocket, ersatzBild } from '../logik/suche.js';
+import { SET_KUERZEL } from './kuerzel.js';
 
 const BASIS = 'https://api.tcgdex.net/v2/de';
 const TAG = 24 * 60 * 60 * 1000;
@@ -107,15 +108,48 @@ export async function sets() {
   return Array.isArray(liste) ? [...liste].reverse() : [];
 }
 
-// Nachschlagewerk aller Sets: { [id]: { id, name, offiziell, gesamt, serie } }. Bleibt nach dem ersten Laden im Speicher.
+// Nachschlagewerk aller Sets: { [id]: { id, name, offiziell, gesamt, serie, pocket, kuerzel } }. Bleibt nach dem ersten
+// Laden im Speicher. kuerzel („DLR“) steht nicht in der Set-Liste: Es kommt aus der festen Tabelle js/daten/kuerzel.js
+// oder, für neuere Sets, aus dem einzelnen Set (siehe kuerzelNachladen).
 let verzeichnis = null;
 export async function setVerzeichnis() {
   if (verzeichnis) return verzeichnis;
   const liste = await sets();
   const aus = {};
-  for (const s of liste) aus[s.id] = { id: s.id, name: s.name, offiziell: s.cardCount?.official || 0, gesamt: s.cardCount?.total || 0, serie: serieVonSet(s), pocket: istPocket(s) };
+  for (const s of liste) {
+    aus[s.id] = {
+      id: s.id, name: s.name, offiziell: s.cardCount?.official || 0, gesamt: s.cardCount?.total || 0, serie: serieVonSet(s), pocket: istPocket(s),
+      kuerzel: SET_KUERZEL[s.id] || '',
+    };
+  }
   if (liste.length) verzeichnis = aus;
   return aus;
+}
+
+// Sets, die neuer sind als die Kürzel-Tabelle, bringen ihr Kürzel erst im einzelnen Set mit. Holt es für höchstens
+// drei solcher Sets (Cache: ein Tag, wie beim Öffnen eines Sets). Ältere Sets ohne Kürzel werden nicht abgefragt.
+// Rückgabe: true, wenn ein Kürzel dazugekommen ist.
+export async function kuerzelNachladen() {
+  await setVerzeichnis();
+  if (!verzeichnis) return false;
+  const neuere = [];
+  for (const s of await sets()) {
+    if (SET_KUERZEL[s.id]) break; // ab hier kennt die Tabelle die Sets
+    if (!istPocket(s) && !verzeichnis[s.id]?.kuerzel) neuere.push(s.id);
+  }
+  let neu = false;
+  for (const id of neuere.slice(0, 3)) {
+    try {
+      const k = (await set(id))?.abbreviation?.official;
+      if (k && verzeichnis[id] && !verzeichnis[id].kuerzel) {
+        verzeichnis[id].kuerzel = String(k);
+        neu = true;
+      }
+    } catch {
+      // ohne Verbindung bleibt es bei der Tabelle
+    }
+  }
+  return neu;
 }
 export const holeVerzeichnis = () => verzeichnis || {};
 

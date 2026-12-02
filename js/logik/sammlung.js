@@ -162,9 +162,13 @@ export function standardVariante(verfuegbar) {
 }
 
 // Varianten, die im Kartenblatt angeboten werden: was es von der Karte gibt plus alles, was man schon hat.
+// Ist (noch) nicht bekannt, was es gibt (Kartendatenbank nicht erreichbar, Karte per schnellem „+“ oder aus einem
+// Import eingetragen und noch nicht nachgeladen), werden Normal, Holo und Reverse angeboten – sonst ließe sich
+// eine Holo-Karte nur als „Normal“ eintragen.
+const UNBEKANNT = ['normal', 'holo', 'reverse'];
 export function angeboteneVarianten(verfuegbar, karte) {
-  const liste = VARIANTEN.filter((v) => verfuegbar?.includes(v) || karte?.varianten[v] > 0);
-  return liste.length ? liste : ['normal'];
+  const bekannt = Array.isArray(verfuegbar) && verfuegbar.length ? verfuegbar : UNBEKANNT;
+  return VARIANTEN.filter((v) => bekannt.includes(v) || karte?.varianten[v] > 0);
 }
 
 function neueKarte(info, jetzt) {

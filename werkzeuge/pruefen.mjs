@@ -398,6 +398,11 @@ async function offlinePruefen(seite, bild, kontext) {
   // Eintragen geht auch ohne Netz, der Preis kommt später
   await seite.click('[data-plus="sv03.5-001"]');
   await seite.waitForSelector('.kachel[data-id="sv03.5-001"] .marke');
+  // Ohne Netz ist unbekannt, welche Ausführungen es gibt: Normal, Holo und Reverse stehen zur Wahl
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-001');
+  await seite.waitForSelector('.varianten', { timeout: 30000 });
+  assert.deepEqual(await seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante)), ['normal', 'holo', 'reverse']);
+  await seite.click('.blatt-zu');
   // Eigene Karte lässt sich mit gespeicherten Daten öffnen und zählen
   await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-025');
   await seite.waitForSelector('.varianten', { timeout: 30000 });
@@ -412,6 +417,13 @@ async function offlinePruefen(seite, bild, kontext) {
   await seite.waitForSelector('#nochmal', { timeout: 30000 });
   assert.match(await text(seite, '#treffer'), /nicht erreichbar/);
   await bild('offline-suche');
+  // Kürzel und Nummer: Das Set liegt im Cache, die Karte wird auch ohne Netz gefunden
+  await seite.fill('#suchfeld', 'MEW 25');
+  await seite.waitForSelector('#treffer .kachel[data-id="sv03.5-025"]', { timeout: 30000 });
+  // Ein nie geladenes Set (Paradoxrift) ohne Netz: verständlicher Fehler
+  await seite.fill('#suchfeld', 'par1');
+  await seite.waitForSelector('#nochmal', { timeout: 30000 });
+  assert.match(await text(seite, '#treffer'), /nicht erreichbar/);
   // Preise aktualisieren: bricht ab, alte Preise bleiben
   await seite.click('.tabs [data-tab="sammlung"]');
   await seite.waitForSelector('#aktualisieren:not([disabled])', { timeout: 60000 });
@@ -794,6 +806,16 @@ async function suchePruefen(seite, bild) {
   await seite.waitForFunction(() => /Nummer allein/.test(document.querySelector('#treffer').textContent));
   await seite.fill('#suchfeld', 'Glurak 999/999');
   await seite.waitForFunction(() => /Keine Karte/.test(document.querySelector('#treffer').textContent));
+  // Set-Kürzel und Nummer, wie unten links auf der Karte („MEW 025/165“ = 151, „PAR 001“ = Paradoxrift)
+  for (const [eingabe, erwartet] of [['mew25', ['sv03.5-025']], ['MEW 025/165', ['sv03.5-025']], ['par1', ['sv04-001']], ['PAR 001', ['sv04-001']], ['Glurak mew6', ['sv03.5-006']]]) {
+    await seite.fill('#suchfeld', eingabe);
+    await warteBis(seite, (ids) => [...document.querySelectorAll('#treffer .kachel')].map((e) => e.dataset.id).sort().join() === ids.join(), erwartet, 20000, eingabe);
+    if (eingabe === 'mew25') await bild('suche-kuerzel');
+  }
+  await seite.fill('#suchfeld', 'MEW 025/182'); // falsche Gesamtzahl
+  await seite.waitForFunction(() => /Keine Karte/.test(document.querySelector('#treffer').textContent));
+  await seite.fill('#suchfeld', 'xyz25'); // unbekanntes Kürzel: bleibt eine Nummer
+  await seite.waitForFunction(() => /Nummer allein/.test(document.querySelector('#treffer').textContent));
   // Lange drücken: Ausführung wählen (Bisasam gibt es als Normal und Reverse Holo)
   await seite.goto(URL_APP + '#/set/sv03.5');
   await seite.waitForSelector('#setkarten .kachel');
