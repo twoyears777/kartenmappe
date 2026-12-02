@@ -2,9 +2,10 @@
 import * as api from '../daten/api.js';
 import { holeStand, preiseAktualisieren, preiseLaufenGerade } from '../zustand.js';
 import { anzahl, kennzahlen, VARIANTEN, VARIANTEN_NAMEN } from '../logik/sammlung.js';
-import { gesamtwert, kartenwert, veraenderung, ohnePreis } from '../logik/preise.js';
+import { gesamtwert, kartenwert, veraenderung, ohnePreis, verlaufsWert, BASEN } from '../logik/preise.js';
+import { preisbasis } from '../daten/einstellungen.js';
 import { filtern, filterAuswahl, auswertung } from '../logik/filter.js';
-import { esc, euro, kachel, listenzeile, melden, datumKurz } from './hilfen.js';
+import { esc, euro, kachel, listenzeile, melden, datumKurz, preisStandHtml } from './hilfen.js';
 
 const merk = (schluessel, wert) => {
   try {
@@ -23,7 +24,7 @@ const AUTO_ALTER = 20 * 60 * 60 * 1000; // Preise älter als 20 Stunden werden b
 
 const SORTIERUNGEN = {
   neu: ['Neueste zuerst', (a, b) => b.seit - a.seit || a.id.localeCompare(b.id)],
-  wert: ['Höchster Wert', (a, b) => kartenwert(b) - kartenwert(a) || a.name.localeCompare(b.name, 'de')],
+  wert: ['Höchster Wert', (a, b) => kartenwert(b, preisbasis()) - kartenwert(a, preisbasis()) || a.name.localeCompare(b.name, 'de')],
   name: ['Name', (a, b) => a.name.localeCompare(b.name, 'de') || a.id.localeCompare(b.id)],
   set: ['Set und Nummer', (a, b) => a.setName.localeCompare(b.setName, 'de') || a.nr.localeCompare(b.nr, 'de', { numeric: true })],
   anzahl: ['Meiste Exemplare', (a, b) => anzahl(b) - anzahl(a) || a.name.localeCompare(b.name, 'de')],
@@ -105,24 +106,26 @@ export function aktualisieren() {
 function kopf() {
   const stand = holeStand();
   const { stueck, verschiedene } = kennzahlen(stand);
-  const aenderung = veraenderung(stand);
+  const basis = preisbasis();
+  const aenderung = veraenderung(stand, basis);
   const fehlend = ohnePreis(stand);
   const laeuft = preiseLaufenGerade();
   const el = wurzel.querySelector('#kopf');
   el.innerHTML = `<p class="kopf-titel">Wert deiner Sammlung</p>
-    <p class="kopf-wert">${euro(gesamtwert(stand))}</p>
+    <p class="kopf-wert">${euro(gesamtwert(stand, basis))}</p>
     ${aenderung && aenderung.differenz !== 0
       ? `<p class="kopf-aenderung ${aenderung.differenz > 0 ? 'plus' : 'minus'}">${aenderung.differenz > 0 ? '+' : '−'}${euro(Math.abs(aenderung.differenz))} seit ${datumKurz(aenderung.datum)}</p>`
       : ''}
-    ${verlaufsBild(stand.verlauf)}
+    ${verlaufsBild(stand.verlauf, basis)}
     <p class="kopf-zahlen">${stueck} ${stueck === 1 ? 'Karte' : 'Karten'} · ${verschiedene} verschiedene${fehlend ? ` · ${fehlend} ohne Preis` : ''}</p>
     <button class="knopf zweit" id="aktualisieren"${laeuft ? ' disabled' : ''}>${laeuft ? 'Lade Preise …' : 'Preise aktualisieren'}</button>
-    <p class="klein">${stand.preiseStand ? `Preise zuletzt aktualisiert am ${datumKurz(stand.preiseStand)} · ` : ''}Quelle: Cardmarket-Trend</p>`;
+    ${preisStandHtml(stand.preiseStand)}
+    <p class="klein">Quelle: ${esc(BASEN[basis])} bei Cardmarket · <a href="#/wert">Wertentwicklung ansehen</a></p>`;
 }
 
-function verlaufsBild(verlauf) {
-  if (verlauf.length < 2) return '';
-  const punkte = verlauf.slice(-90);
+function verlaufsBild(verlauf, basis) {
+  const punkte = verlauf.filter((p) => verlaufsWert(p, basis) !== null).slice(-90).map((p) => ({ datum: p.datum, wert: verlaufsWert(p, basis) }));
+  if (punkte.length < 2) return '';
   const werte = punkte.map((p) => p.wert);
   const min = Math.min(...werte);
   const max = Math.max(...werte);
@@ -134,12 +137,12 @@ function verlaufsBild(verlauf) {
     H - 4 - ((p.wert - min) / spanne) * (H - 8),
   ]);
   const linie = koord.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
-  return `<svg class="verlauf" viewBox="0 0 ${B} ${H}" preserveAspectRatio="none" role="img" aria-label="Wertverlauf seit ${datumKurz(punkte[0].datum)}">
-    <path d="${linie} L${B} ${H} L0 ${H} Z" class="verlauf-flaeche"/><path d="${linie}" class="verlauf-linie"/></svg>`;
+  return `<a href="#/wert" class="verlauf-link" aria-label="Wertverlauf seit ${datumKurz(punkte[0].datum)} – Wertentwicklung ansehen"><svg class="verlauf" viewBox="0 0 ${B} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <path d="${linie} L${B} ${H} L0 ${H} Z" class="verlauf-flaeche"/><path d="${linie}" class="verlauf-linie"/></svg></a>`;
 }
 
 // Der Preis steht vorn, damit er bei langen Set-Namen nie abgeschnitten wird.
-const zeile = (k) => `<b>${k.preis ? euro(kartenwert(k)) : 'kein Preis'}</b> · ${esc(k.setName)}`;
+const zeile = (k) => `<b>${k.preis ? euro(kartenwert(k, preisbasis())) : 'kein Preis'}</b> · ${esc(k.setName)}`;
 const varianten = (k) => VARIANTEN.filter((v) => k.varianten[v]).map((v) => `${k.varianten[v]}× ${VARIANTEN_NAMEN[v]}`).join(', ');
 
 // Die Auswahlfelder zeigen nur, was in der Sammlung vorkommt; gewählte Werte bleiben erhalten.
@@ -167,7 +170,7 @@ function liste() {
   filterleiste(alle);
   const karten = filtern(alle, filter).sort(SORTIERUNGEN[sortierung]?.[1] || SORTIERUNGEN.neu[1]);
   const gefiltert = karten.length !== alle.length;
-  const a = auswertung(karten);
+  const a = auswertung(karten, preisbasis());
   wurzel.querySelector('#auswahl').innerHTML = gefiltert
     ? `Auswahl: ${a.stueck} ${a.stueck === 1 ? 'Karte' : 'Karten'} (${a.verschiedene} verschiedene) · ${euro(a.wert)}${a.doppelte ? ` · ${a.doppelte} doppelt` : ''} · <button class="textknopf" id="filter-zurueck">Filter zurücksetzen</button>`
     : (a.doppelte ? `${a.doppelte} Exemplare hast du doppelt.` : '');
@@ -190,7 +193,7 @@ function liste() {
         if (text) text.innerHTML = zeile(k);
       } else {
         e.querySelector('.kachel-zeile').innerHTML = `${esc(k.setName)} · Nr. ${esc(k.nr)} · ${varianten(k)}`;
-        e.querySelector('.zeile-rechts').innerHTML = `<b>${k.preis ? euro(kartenwert(k)) : '–'}</b><span class="klein">${anzahl(k)}×</span>`;
+        e.querySelector('.zeile-rechts').innerHTML = `<b>${k.preis ? euro(kartenwert(k, preisbasis())) : '–'}</b><span class="klein">${anzahl(k)}×</span>`;
       }
     });
     return;
@@ -199,7 +202,7 @@ function liste() {
   el.innerHTML = karten.length
     ? karten.map((k) => (darstellung === 'raster'
         ? kachel(k, { anzahl: anzahl(k), zeile: zeile(k) })
-        : listenzeile(k, { anzahl: anzahl(k), zeile: `${esc(k.setName)} · Nr. ${esc(k.nr)} · ${varianten(k)}`, rechts: `<b>${k.preis ? euro(kartenwert(k)) : '–'}</b>` }))).join('')
+        : listenzeile(k, { anzahl: anzahl(k), zeile: `${esc(k.setName)} · Nr. ${esc(k.nr)} · ${varianten(k)}`, rechts: `<b>${k.preis ? euro(kartenwert(k, preisbasis())) : '–'}</b>` }))).join('')
     : '<p class="hinweis">Keine Karte passt zu dieser Auswahl.</p>';
 }
 

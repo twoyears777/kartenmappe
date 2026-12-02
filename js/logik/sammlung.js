@@ -3,7 +3,7 @@
 // Aufbau des Stands (Format 2):
 //   karten:   { [id]: Karte }           – nur Karten mit mindestens einem Exemplar
 //   entfernt: { [id]: Zeitstempel }     – wann eine Karte ganz entfernt wurde (für den Abgleich zwischen Geräten)
-//   verlauf:  [{ datum, wert, karten }] – ein Eintrag pro Tag
+//   verlauf:  [{ datum, wert, schnitt?, karten }] – ein Eintrag pro Tag (wert: Trend, schnitt: Ø 30 Tage, seit 0.5.0)
 // Karte: { id, name, nr, setId, setName, bild, selten, verfuegbar[], varianten{variante: anzahl},
 //          merkmale[], preis, seit, geaendert, geraten? }
 // geraten: Variante, die ein schnelles „+“ ohne Kenntnis der Karte angenommen hat (wird beim Nachladen bestätigt).
@@ -111,7 +111,10 @@ export function ergaenzen(roh) {
     const jeTag = new Map();
     for (const e of roh.verlauf) {
       if (!e || !istDatum(e.datum) || !Number.isFinite(Number(e.wert))) continue;
-      jeTag.set(e.datum, { datum: e.datum, wert: Number(e.wert), karten: Math.max(0, Math.floor(Number(e.karten) || 0)) });
+      const eintrag = { datum: e.datum, wert: Number(e.wert), karten: Math.max(0, Math.floor(Number(e.karten) || 0)) };
+      // schnitt: Wert nach 30-Tage-Schnitt (seit 0.5.0; ältere Einträge haben ihn nicht)
+      if (e.schnitt !== undefined && e.schnitt !== null && Number.isFinite(Number(e.schnitt))) eintrag.schnitt = Number(e.schnitt);
+      jeTag.set(e.datum, eintrag);
     }
     stand.verlauf = [...jeTag.values()].sort((a, b) => a.datum.localeCompare(b.datum));
   }

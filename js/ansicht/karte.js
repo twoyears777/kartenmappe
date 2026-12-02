@@ -3,6 +3,7 @@ import * as api from '../daten/api.js';
 import { holeStand, anzahlSetzen, karteNachgeladen, merkmalAendern } from '../zustand.js';
 import { VARIANTEN_NAMEN, ZUSTAENDE, angeboteneVarianten, freieVarianten } from '../logik/sammlung.js';
 import { preisAusApi, stueckpreis, kartenwert } from '../logik/preise.js';
+import { preisbasis } from '../daten/einstellungen.js';
 import { esc, euro, datumKurz, fehlerText, melden } from './hilfen.js';
 
 let blatt = null;
@@ -173,12 +174,14 @@ function zeichnen() {
   const eigene = holeStand().karten[info.id];
   // Der Preis der eigenen Karte ist der frischeste (z. B. nach „Preise aktualisieren“ bei offenem Blatt).
   const preis = eigene?.preis || geladen.preis;
-  const ersatz = api.bildUrl(api.ersatzBildFuer(info.setId, info.nr), 'high');
+  const ersatzId = api.ersatzBildFuer(info.setId, info.nr);
   const deutsch = api.bildUrl(info.bild, 'high');
-  const bild = deutsch || ersatz;
-  const englisch = !deutsch && Boolean(ersatz);
-  // Lädt das deutsche Bild nicht, einmal auf das englische ausweichen; lädt auch das nicht, bleibt der Name stehen.
-  const beiFehler = "var e=this.dataset.ersatz;if(e){this.removeAttribute('data-ersatz');this.src=e}else{this.remove()}";
+  // Reihenfolge: großes deutsches Bild, kleines deutsches (liegt für eigene Karten auf dem Gerät, hilft also auch
+  // bei gestörter Kartendatenbank), dann dasselbe auf Englisch. Lädt nichts davon, bleibt der Name stehen.
+  const kette = [deutsch, api.bildUrl(info.bild, 'low'), api.bildUrl(ersatzId, 'high'), api.bildUrl(ersatzId, 'low')].filter(Boolean);
+  const bild = kette[0];
+  const englisch = !deutsch && kette.length > 0;
+  const beiFehler = "var e=(this.dataset.ersatz||'').split(' ').filter(Boolean);if(e.length){this.dataset.ersatz=e.slice(1).join(' ');this.src=e[0]}else{this.remove()}";
   const offiziell = Math.max(0, Math.floor(Number(voll?.set?.cardCount?.official) || 0));
   const varianten = angeboteneVarianten(info.verfuegbar, eigene);
   const ausImport = preis?.quelle === 'import';
@@ -204,7 +207,7 @@ function zeichnen() {
   const fokusWahl = fokus ? `[data-variante="${fokus.dataset.variante}"][data-schritt="${fokus.dataset.schritt}"]` : null;
   blatt.innerHTML = huelle(`
     ${bild
-      ? `<div class="blatt-bild"><span>${esc(info.name)}</span><img src="${esc(bild)}"${deutsch && ersatz ? ` data-ersatz="${esc(ersatz)}"` : ''} alt="${esc(info.name)}" onerror="${beiFehler}"></div>${englisch ? '<p class="klein mitte">Englisches Bild – ein deutsches liegt für diese Karte nicht vor.</p>' : ''}`
+      ? `<div class="blatt-bild"><span>${esc(info.name)}</span><img src="${esc(bild)}"${kette.length > 1 ? ` data-ersatz="${esc(kette.slice(1).join(' '))}"` : ''} alt="${esc(info.name)}" onerror="${beiFehler}"></div>${englisch ? '<p class="klein mitte">Englisches Bild – ein deutsches liegt für diese Karte nicht vor.</p>' : ''}`
       : `<div class="blatt-bild ohne"><span>Kein Bild vorhanden</span></div>`}
     <h2>${esc(info.name)}</h2>
     <p class="klein"><a href="#/set/${encodeURIComponent(info.setId)}">${esc(info.setName || info.setId)}</a> · Nr. ${esc(info.nr)}${offiziell ? '/' + offiziell : ''}${info.selten ? ' · ' + esc(info.selten) : ''}</p>
@@ -213,13 +216,13 @@ function zeichnen() {
     <div class="varianten">${varianten
       .map((v) => {
         const n = eigene?.varianten[v] || 0;
-        const p = stueckpreis(preis, v);
+        const p = stueckpreis(preis, v, preisbasis());
         return `<div class="variante"><span><b>${VARIANTEN_NAMEN[v]}</b><span class="klein">${p ? euro(p) + ' je Stück' : 'kein Preis'}</span></span>
           <span class="zaehler"><button data-variante="${v}" data-schritt="-1" aria-label="${VARIANTEN_NAMEN[v]} weniger"${n ? '' : ' disabled'}>−</button>
           <output aria-label="Anzahl ${VARIANTEN_NAMEN[v]}">${n}</output><button data-variante="${v}" data-schritt="1" aria-label="${VARIANTEN_NAMEN[v]} mehr"${n >= 999 ? ' disabled' : ''}>+</button></span></div>`;
       })
       .join('')}</div>
-    ${eigene ? `<p class="blatt-summe">Wert deiner Exemplare: <b>${euro(kartenwert({ ...eigene, preis }))}</b></p>` : ''}
+    ${eigene ? `<p class="blatt-summe">Wert deiner Exemplare: <b>${euro(kartenwert({ ...eigene, preis }, preisbasis()))}</b></p>` : ''}
     ${eigene ? angabenHtml(eigene, merkmale) : ''}
     <h3>${ausImport ? 'Preis' : 'Preise bei Cardmarket'}</h3>
     ${zeilen.length

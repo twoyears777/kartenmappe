@@ -8,6 +8,19 @@ export const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (z) => ESC[z]);
 const euroFormat = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 export const euro = (n) => (n === null || n === undefined ? '–' : euroFormat.format(n));
 
+// Betrag mit Vorzeichen: „+1,20 €“ / „−1,20 €“
+export const euroDiff = (n) => (n > 0 ? '+' : n < 0 ? '−' : '±') + euroFormat.format(Math.abs(n));
+export const prozentDiff = (p) => (p === null || p === undefined ? '' : (p > 0 ? '+' : p < 0 ? '−' : '±') + Math.abs(p).toLocaleString('de-DE', { maximumFractionDigits: p !== 0 && Math.abs(p) < 10 ? 1 : 0 }) + ' %');
+
+// Wie alt sind die Preise? Ab drei Tagen als Hinweis hervorgehoben (z. B. bei einer Störung der Kartendatenbank).
+export function preisStandHtml(preiseStand, jetzt = Date.now()) {
+  if (!preiseStand) return '';
+  const tage = Math.max(0, Math.floor((jetzt - preiseStand) / 86400000));
+  const wann = tage === 0 ? 'heute' : tage === 1 ? 'gestern' : `vor ${tage} Tagen`;
+  if (tage < 3) return `<p class="klein" id="preisalter">Preise vom ${datumKurz(preiseStand)} (${wann})</p>`;
+  return `<p class="preis-alt" id="preisalter"><b>Preise vom ${datumKurz(preiseStand)}, also ${wann}.</b> Neue Preise kamen seitdem nicht an. Werte und Bilder deiner Karten bleiben trotzdem nutzbar; tippe auf „Preise aktualisieren“, um es erneut zu versuchen.</p>`;
+}
+
 export function datumKurz(iso) {
   if (!iso) return '';
   const d = new Date(iso);

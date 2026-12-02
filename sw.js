@@ -2,9 +2,11 @@
 // App-Dateien: beim Einrichten vorab in den Cache (damit die App schon nach dem ersten Öffnen ohne Internet startet),
 //              danach „Netz zuerst“ (Updates kommen sofort an, ohne Netz hilft der Cache).
 // Kartenbilder: „Cache zuerst“ (ändern sich nie, sparen Daten); gemerkt werden nur erfolgreich geladene Bilder.
-const APP = 'kartenmappe-app-v4';
+//              Gesucht wird auch im Lager der eigenen Karten, das die App selbst füllt.
+const APP = 'kartenmappe-app-v5';
 const BILDER = 'kartenmappe-bilder-v2';
 const MAX_BILDER = 1500;
+const EIGENE = 'kartenmappe-eigene-bilder-v1'; // Bilder der eigenen Karten (js/daten/bildlager.js), wird nicht verdrängt
 
 // Alle Dateien der App. tests/aufbau.test.mjs prüft, dass diese Liste vollständig ist.
 const GRUNDAUSSTATTUNG = [
@@ -28,18 +30,24 @@ const GRUNDAUSSTATTUNG = [
   'js/ansicht/sammlung.js',
   'js/ansicht/sets.js',
   'js/ansicht/suche.js',
+  'js/ansicht/wert.js',
   'js/daten/api.js',
+  'js/daten/bildlager.js',
+  'js/daten/einstellungen.js',
   'js/daten/konfig.js',
   'js/daten/konto.js',
+  'js/daten/preisgedaechtnis.js',
   'js/daten/speicher.js',
   'js/daten/wolke.js',
   'js/logik/abgleich-ablauf.js',
   'js/logik/abgleich.js',
+  'js/logik/bildplan.js',
   'js/logik/filter.js',
   'js/logik/import.js',
   'js/logik/preise.js',
   'js/logik/sammlung.js',
   'js/logik/suche.js',
+  'js/logik/wertentwicklung.js',
 ];
 
 self.addEventListener('install', (e) => {
@@ -54,7 +62,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((namen) => Promise.all(namen.filter((n) => n.startsWith('kartenmappe-') && n !== APP && n !== BILDER).map((n) => caches.delete(n))))
+      .then((namen) => Promise.all(namen.filter((n) => n.startsWith('kartenmappe-') && ![APP, BILDER, EIGENE].includes(n)).map((n) => caches.delete(n))))
       .then(() => self.clients.claim()),
   );
 });
@@ -87,7 +95,7 @@ async function appDatei(anfrage) {
 
 async function bild(anfrage) {
   const cache = await caches.open(BILDER);
-  const alt = await cache.match(anfrage.url);
+  const alt = (await cache.match(anfrage.url)) || (await (await caches.open(EIGENE)).match(anfrage.url));
   if (alt) return alt;
   // Mit CORS laden (der Bildserver erlaubt das): nur so ist erkennbar, ob wirklich ein Bild kam.
   // Fehlerantworten (404, 429, 5xx) werden nicht gemerkt, sonst bliebe ein Bild dauerhaft kaputt.

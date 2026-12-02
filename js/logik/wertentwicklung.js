@@ -1,0 +1,222 @@
+// Wertentwicklung: Preisgedächtnis je Karte, Gewinner und Verlierer, Einsatz und Gewinn, Diagramm-Hilfen.
+// Reine Logik ohne Browser (in tests/ geprüft).
+//
+// Preisgedächtnis: je Karte eine Liste von Punkten [tag, trend, trendFolie, schnitt30, schnitt30Folie].
+//   tag: Tage seit 1.1.1970 (Kalendertag, keine Uhrzeit)   Preise: in Cent, 0 = unbekannt
+// Gleichbleibende Preise werden nicht täglich wiederholt: Eine Strecke gleicher Preise besteht nur aus ihrem ersten
+// und letzten Tag. Älter als 90 Tage bleibt je Woche ein Punkt, älter als zwei Jahre wird vergessen.
+// So bleibt das Gedächtnis auch bei tausend Karten klein.
+import { anzahl } from './sammlung.js';
+import { stueckpreis, kartenwert, runden, verlaufsWert } from './preise.js';
+
+const TAG_MS = 24 * 60 * 60 * 1000;
+export const TAEGLICH = 90;
+export const HOECHSTENS = 730;
+
+export function tagNr(datum) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(datum));
+  if (!m) return null;
+  return Math.round(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / TAG_MS);
+}
+
+export function tagDatum(nr) {
+  return new Date(nr * TAG_MS).toISOString().slice(0, 10);
+}
+
+const cent = (x) => (Number.isFinite(x) && x > 0 ? Math.round(x * 100) : 0);
+const euroAus = (c) => (c > 0 ? c / 100 : null);
+
+// Die vier Werte eines Preises, die das Gedächtnis aufhebt; null, wenn es nichts aufzuheben gibt
+// (kein Preis oder nur ein Wert aus einer anderen App).
+export function werteAusPreis(preis) {
+  if (!preis || typeof preis !== 'object' || preis.quelle === 'import') return null;
+  const w = [cent(preis.trend), cent(preis.trendFolie), cent(preis.schnitt30), cent(preis.schnitt30Folie)];
+  return w.some((x) => x > 0) ? w : null;
+}
+
+export function preisAusPunkt(p) {
+  return { trend: euroAus(p[1]), trendFolie: euroAus(p[2]), schnitt30: euroAus(p[3]), schnitt30Folie: euroAus(p[4]) };
+}
+
+const gleich = (p, w) => p[1] === w[0] && p[2] === w[1] && p[3] === w[2] && p[4] === w[3];
+
+// Ist das eine gültige Punktliste? Unbrauchbares (aus einem beschädigten Speicher) wird verworfen.
+export function punktePruefen(roh) {
+  if (!Array.isArray(roh)) return [];
+  const aus = roh.filter((p) => Array.isArray(p) && p.length === 5 && p.every((x) => Number.isInteger(x) && x >= 0) && p.slice(1).some((x) => x > 0));
+  aus.sort((a, b) => a[0] - b[0]);
+  return aus.filter((p, i) => i === 0 || p[0] !== aus[i - 1][0]);
+}
+
+// Trägt die Preise eines Tages ein. Gibt eine neue Liste zurück (die alte bleibt unverändert).
+// Ein Tag, der vor dem letzten Punkt liegt (Uhr zurückgestellt), ändert nichts.
+export function punktEintragen(punkte, tag, werte) {
+  if (!werte || !Number.isInteger(tag)) return punkte;
+  const liste = punkte.map((p) => [...p]);
+  const letzter = liste[liste.length - 1];
+  if (letzter && tag < letzter[0]) return punkte;
+  if (letzter && letzter[0] === tag) {
+    liste[liste.length - 1] = [tag, ...werte];
+    // Wird der heutige Punkt dadurch gleich dem davor, sind die beiden eine Strecke.
+    const davor = liste[liste.length - 2];
+    const vorDavor = liste[liste.length - 3];
+    if (davor && vorDavor && gleich(davor, werte) && gleich(vorDavor, werte)) liste.splice(liste.length - 2, 1);
+  } else if (letzter && gleich(letzter, werte) && liste.length >= 2 && gleich(liste[liste.length - 2], werte)) {
+    letzter[0] = tag; // Strecke gleicher Preise verlängern
+  } else {
+    liste.push([tag, ...werte]);
+  }
+  return ausduennen(liste, tag);
+}
+
+// Älter als 90 Tage: je Kalenderwoche nur der letzte Punkt. Älter als zwei Jahre: weg.
+export function ausduennen(punkte, heute) {
+  const grenze = heute - TAEGLICH;
+  const aus = [];
+  for (let i = 0; i < punkte.length; i++) {
+    const p = punkte[i];
+    if (p[0] < heute - HOECHSTENS) continue;
+    if (p[0] < grenze) {
+      const naechster = punkte[i + 1];
+      if (naechster && naechster[0] < grenze && Math.floor(naechster[0] / 7) === Math.floor(p[0] / 7)) continue;
+    }
+    aus.push(p);
+  }
+  return aus.length === punkte.length ? punkte : aus;
+}
+
+// Der Punkt, der an einem Tag galt (letzter Punkt an oder vor dem Tag), sonst null.
+export function punktAm(punkte, tag) {
+  let treffer = null;
+  for (const p of punkte) {
+    if (p[0] > tag) break;
+    treffer = p;
+  }
+  return treffer;
+}
+
+// Wert der eigenen Exemplare einer Karte mit den Preisen eines Punkts (Anzahl wie heute).
+const wertMit = (karte, punkt, basis) => kartenwert({ varianten: karte.varianten, preis: preisAusPunkt(punkt) }, basis);
+
+// Wertänderung je Karte. zeitraum: 'abruf' (letzter gegen vorletzten Preisabruf) oder eine Zahl von Tagen.
+// gedaechtnis: Map oder Objekt { id: punkte }. Rückgabe: [{ id, karte, vorher, jetzt, differenz, prozent, seit }]
+// Karten ohne Vergleichswert fehlen; Änderungen unter einem Cent zählen nicht.
+export function veraenderungen(stand, gedaechtnis, { zeitraum = 'abruf', heute, basis = 'trend' } = {}) {
+  const holen = (id) => (gedaechtnis instanceof Map ? gedaechtnis.get(id) : gedaechtnis?.[id]) || [];
+  const aus = [];
+  for (const karte of Object.values(stand.karten)) {
+    const punkte = holen(karte.id);
+    if (punkte.length < 2) continue;
+    const letzter = punkte[punkte.length - 1];
+    let frueher;
+    if (zeitraum === 'abruf') frueher = punkte[punkte.length - 2];
+    else frueher = punktAm(punkte, heute - zeitraum);
+    if (!frueher || frueher === letzter) continue;
+    const vorher = wertMit(karte, frueher, basis);
+    const jetzt = wertMit(karte, letzter, basis);
+    const differenz = runden(jetzt - vorher);
+    if (Math.abs(differenz) < 0.01) continue;
+    aus.push({ id: karte.id, karte, vorher, jetzt, differenz, prozent: vorher > 0 ? runden((differenz / vorher) * 100) : null, seit: tagDatum(frueher[0]) });
+  }
+  return aus;
+}
+
+// Größte Gewinner (absteigend) und Verlierer (stärkster Verlust zuerst), je höchstens n.
+export function gewinnerVerlierer(liste, n = 5) {
+  const nachGewinn = [...liste].sort((a, b) => b.differenz - a.differenz || a.id.localeCompare(b.id));
+  return {
+    gewinner: nachGewinn.filter((e) => e.differenz > 0).slice(0, n),
+    verlierer: nachGewinn.filter((e) => e.differenz < 0).reverse().slice(0, n),
+  };
+}
+
+// Einsatz und Gewinn: nur Exemplare mit eingetragenem Kaufpreis.
+// Rückgabe: { einsatz, wert, gewinn, prozent, exemplare, ohneWert, exemplareGesamt }
+//   ohneWert: Exemplare mit Kaufpreis, für die es heute keinen Preis gibt (zählen beim Wert mit 0)
+export function einsatzUndGewinn(stand, basis = 'trend') {
+  let einsatz = 0;
+  let wert = 0;
+  let exemplare = 0;
+  let ohneWert = 0;
+  let exemplareGesamt = 0;
+  for (const karte of Object.values(stand.karten)) {
+    exemplareGesamt += anzahl(karte);
+    for (const m of karte.merkmale) {
+      if (m.kaufpreis === undefined) continue;
+      exemplare += 1;
+      einsatz += m.kaufpreis;
+      const p = stueckpreis(karte.preis, m.v, basis);
+      if (p === null) ohneWert += 1;
+      else wert += p;
+    }
+  }
+  einsatz = runden(einsatz);
+  wert = runden(wert);
+  const gewinn = runden(wert - einsatz);
+  return { einsatz, wert, gewinn, prozent: einsatz > 0 ? runden((gewinn / einsatz) * 100) : null, exemplare, ohneWert, exemplareGesamt };
+}
+
+// Die wertvollsten Karten (nach dem Wert aller eigenen Exemplare).
+export function wertvollste(stand, basis = 'trend', n = 10) {
+  return Object.values(stand.karten)
+    .map((karte) => ({ karte, wert: kartenwert(karte, basis) }))
+    .filter((e) => e.wert > 0)
+    .sort((a, b) => b.wert - a.wert || a.karte.name.localeCompare(b.karte.name, 'de'))
+    .slice(0, n);
+}
+
+// Wert je Set, absteigend: [{ setId, setName, wert, karten, anteil }] (anteil am Gesamtwert, 0–1).
+export function setsNachWert(stand, basis = 'trend') {
+  const sets = new Map();
+  let gesamt = 0;
+  for (const k of Object.values(stand.karten)) {
+    const s = sets.get(k.setId) || { setId: k.setId, setName: '', wert: 0, karten: 0 };
+    if (!s.setName && k.setName) s.setName = k.setName;
+    const w = kartenwert(k, basis);
+    s.wert += w;
+    s.karten += 1;
+    gesamt += w;
+    sets.set(k.setId, s);
+  }
+  return [...sets.values()]
+    .map((s) => ({ ...s, setName: s.setName || s.setId, wert: runden(s.wert), anteil: gesamt > 0 ? s.wert / gesamt : 0 }))
+    .sort((a, b) => b.wert - a.wert || a.setName.localeCompare(b.setName, 'de'));
+}
+
+// Punkte des Wertverlaufs für einen Zeitraum (tage: Zahl oder 'alles'): [{ datum, wert, karten }]
+export function verlaufImZeitraum(verlauf, tage, heuteDatum, basis = 'trend') {
+  const heute = tagNr(heuteDatum);
+  return verlauf
+    .filter((e) => tage === 'alles' || tagNr(e.datum) >= heute - tage)
+    .map((e) => ({ datum: e.datum, wert: verlaufsWert(e, basis), karten: e.karten }))
+    .filter((e) => e.wert !== null);
+}
+
+// Gut lesbare Teilstriche für eine Achse von min bis max (etwa n Stück). Rückgabe: { von, bis, schritte[] }
+export function achse(min, max, n = 4) {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return { von: 0, bis: 1, schritte: [0, 1] };
+  if (max < min) [min, max] = [max, min];
+  const positiv = min >= 0;
+  if (max === min) {
+    const rand = Math.max(1, Math.abs(max) * 0.1);
+    min -= rand;
+    max += rand;
+  }
+  const roh = (max - min) / Math.max(1, n);
+  const stufe = 10 ** Math.floor(Math.log10(roh));
+  const schritt = [1, 2, 2.5, 5, 10].map((f) => f * stufe).find((s) => s >= roh) || 10 * stufe;
+  const von = Math.floor(min / schritt) * schritt;
+  const bis = Math.ceil(max / schritt) * schritt;
+  const schritte = [];
+  for (let x = von; x <= bis + schritt / 2; x += schritt) schritte.push(runden(x));
+  // Werte bleiben positiv: kein Teilstrich unter 0, wenn alle Werte ≥ 0 sind.
+  while (positiv && schritte[0] < 0) schritte.shift();
+  return { von: schritte[0], bis: schritte[schritte.length - 1], schritte };
+}
+
+// Wie alt sind die Preise? Ganze Tage seit dem letzten erfolgreichen Abruf, null wenn nie abgerufen.
+export function preisAlterTage(preiseStand, jetzt = Date.now()) {
+  if (!preiseStand) return null;
+  return Math.max(0, Math.floor((jetzt - preiseStand) / TAG_MS));
+}
+

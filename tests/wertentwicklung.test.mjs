@@ -1,0 +1,210 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { leererStand, setzeAnzahl, merkmalSetzen } from '../js/logik/sammlung.js';
+import { verlaufEintragen } from '../js/logik/preise.js';
+import {
+  tagNr, tagDatum, werteAusPreis, preisAusPunkt, punktePruefen, punktEintragen, ausduennen, punktAm,
+  veraenderungen, gewinnerVerlierer, einsatzUndGewinn, wertvollste, setsNachWert, verlaufImZeitraum, achse, preisAlterTage,
+} from '../js/logik/wertentwicklung.js';
+import { bildPlan } from '../js/logik/bildplan.js';
+
+const T = tagNr('2026-12-02');
+
+test('Tagesnummern: hin und zurück, auch über Schaltjahr und Zeitumstellung', () => {
+  assert.equal(tagDatum(tagNr('2024-02-29')), '2024-02-29');
+  assert.equal(tagNr('2026-03-30') - tagNr('2026-03-29'), 1);
+  assert.equal(tagNr('2026-10-26') - tagNr('2026-10-25'), 1);
+  assert.equal(tagNr('kaputt'), null);
+});
+
+test('werteAusPreis: Cent-Werte, nichts bei fehlendem Preis oder Wert aus anderer App', () => {
+  assert.deepEqual(werteAusPreis({ trend: 7.53, trendFolie: null, schnitt30: 7.94, schnitt30Folie: 12.1 }), [753, 0, 794, 1210]);
+  assert.equal(werteAusPreis(null), null);
+  assert.equal(werteAusPreis({ trend: 4, quelle: 'import' }), null);
+  assert.equal(werteAusPreis({ trend: null, schnitt30: 0 }), null);
+  assert.deepEqual(preisAusPunkt([T, 753, 0, 794, 0]), { trend: 7.53, trendFolie: null, schnitt30: 7.94, schnitt30Folie: null });
+});
+
+test('punktEintragen: gleiche Preise bilden eine Strecke aus erstem und letztem Tag', () => {
+  let p = [];
+  p = punktEintragen(p, T, [100, 0, 100, 0]);
+  p = punktEintragen(p, T + 1, [100, 0, 100, 0]);
+  assert.equal(p.length, 2);
+  p = punktEintragen(p, T + 2, [100, 0, 100, 0]);
+  p = punktEintragen(p, T + 5, [100, 0, 100, 0]);
+  assert.deepEqual(p.map((x) => x[0]), [T, T + 5], 'Strecke wird verlängert, nicht verlängert gespeichert');
+  p = punktEintragen(p, T + 6, [120, 0, 105, 0]);
+  assert.deepEqual(p.map((x) => x[0]), [T, T + 5, T + 6]);
+  // Zweiter Abruf am selben Tag ersetzt den Punkt
+  p = punktEintragen(p, T + 6, [130, 0, 106, 0]);
+  assert.equal(p.length, 3);
+  assert.equal(p[2][1], 130);
+  // Uhr zurückgestellt: nichts ändern
+  const vorher = p;
+  assert.equal(punktEintragen(p, T + 3, [1, 1, 1, 1]), vorher);
+  // ohne Werte: nichts ändern
+  assert.equal(punktEintragen(p, T + 7, null), vorher);
+});
+
+test('punktEintragen verändert die übergebene Liste nicht', () => {
+  const alt = [[T, 100, 0, 0, 0], [T + 1, 100, 0, 0, 0]];
+  const kopie = JSON.stringify(alt);
+  punktEintragen(alt, T + 2, [100, 0, 0, 0]);
+  assert.equal(JSON.stringify(alt), kopie);
+});
+
+test('ausduennen: täglich für 90 Tage, danach ein Punkt je Woche, nach zwei Jahren weg', () => {
+  const punkte = [];
+  for (let t = T - 800; t <= T; t++) punkte.push([t, 100 + (t % 50), 0, 0, 0]);
+  const aus = ausduennen(punkte, T);
+  assert.ok(aus.every((p) => p[0] >= T - 730), 'nichts älter als zwei Jahre');
+  const juenger = aus.filter((p) => p[0] >= T - 90);
+  assert.equal(juenger.length, 91, 'die letzten 90 Tage bleiben täglich');
+  const aelter = aus.filter((p) => p[0] < T - 90);
+  const wochen = new Set(aelter.map((p) => Math.floor(p[0] / 7)));
+  assert.equal(aelter.length, wochen.size, 'davor ein Punkt je Woche');
+  assert.ok(aus.length < 200, 'bleibt klein: ' + aus.length);
+  // Zwei Jahre täglich abgerufen, über punktEintragen
+  let p = [];
+  for (let t = T - 800; t <= T; t++) p = punktEintragen(p, t, [100 + (t % 50), 0, 0, 0]);
+  assert.ok(p.length < 200);
+});
+
+test('punktePruefen verwirft Unbrauchbares und sortiert', () => {
+  assert.deepEqual(punktePruefen('x'), []);
+  assert.deepEqual(punktePruefen([[T + 1, 2, 0, 0, 0], [T, 1, 0, 0, 0], [T, 9, 0, 0, 0], [T, 0, 0, 0, 0], ['a', 1, 1, 1, 1], [T, -1, 0, 0, 0], [T, 1.5, 0, 0, 0], null]),
+    [[T, 1, 0, 0, 0], [T + 1, 2, 0, 0, 0]]);
+});
+
+test('punktAm findet den Punkt, der an einem Tag galt', () => {
+  const p = [[T, 1, 0, 0, 0], [T + 10, 2, 0, 0, 0]];
+  assert.equal(punktAm(p, T - 1), null);
+  assert.equal(punktAm(p, T + 5)[1], 1);
+  assert.equal(punktAm(p, T + 10)[1], 2);
+});
+
+function beispiel() {
+  const s = leererStand();
+  setzeAnzahl(s, { id: 'a-1', name: 'Glurak', setId: 'a', setName: 'Set A', preis: { trend: 50, schnitt30: 40 } }, 'normal', 2);
+  setzeAnzahl(s, { id: 'b-1', name: 'Evoli', setId: 'b', setName: 'Set B', preis: { trend: 2, trendFolie: 6 } }, 'reverse', 1);
+  setzeAnzahl(s, { id: 'c-1', name: 'Pikachu', setId: 'a', setName: 'Set A', preis: { trend: 10 } }, 'normal', 1);
+  setzeAnzahl(s, { id: 'd-1', name: 'Ohne', setId: 'b', setName: 'Set B' }, 'normal', 3);
+  return s;
+}
+
+test('veraenderungen: seit dem letzten Abruf und über 30 Tage, mit heutiger Anzahl und Reverse-Preis', () => {
+  const s = beispiel();
+  const g = new Map([
+    ['a-1', [[T - 40, 4000, 0, 3500, 0], [T - 1, 4500, 0, 3800, 0], [T, 5000, 0, 4000, 0]]],
+    ['b-1', [[T - 1, 200, 800, 0, 0], [T, 200, 600, 0, 0]]],
+    ['c-1', [[T, 1000, 0, 0, 0]]], // nur ein Punkt: kein Vergleich
+    ['x-1', [[T - 1, 1, 0, 0, 0], [T, 2, 0, 0, 0]]], // nicht in der Sammlung
+  ]);
+  const abruf = veraenderungen(s, g, { zeitraum: 'abruf', heute: T });
+  const a = abruf.find((e) => e.id === 'a-1');
+  assert.equal(a.differenz, 10); // 2 × (50 − 45)
+  assert.equal(a.prozent, 11.11);
+  assert.equal(abruf.find((e) => e.id === 'b-1').differenz, -2); // Reverse: 8 → 6
+  assert.equal(abruf.length, 2);
+  const monat = veraenderungen(s, g, { zeitraum: 30, heute: T });
+  assert.equal(monat.find((e) => e.id === 'a-1').differenz, 20, 'Vergleich mit dem Punkt, der vor 30 Tagen galt');
+  assert.equal(monat.find((e) => e.id === 'b-1'), undefined, 'kein Punkt vor 30 Tagen: kein Vergleich');
+  // Basis 30-Tage-Schnitt
+  assert.equal(veraenderungen(s, g, { zeitraum: 'abruf', heute: T, basis: 'schnitt30' }).find((e) => e.id === 'a-1').differenz, 4);
+  // Gedächtnis als einfaches Objekt und leer
+  assert.equal(veraenderungen(s, Object.fromEntries(g), { heute: T }).length, 2);
+  assert.deepEqual(veraenderungen(s, new Map(), { heute: T }), []);
+  assert.deepEqual(veraenderungen(s, null, { heute: T }), []);
+});
+
+test('gewinnerVerlierer sortiert und begrenzt', () => {
+  const l = [{ id: 'a', differenz: 1 }, { id: 'b', differenz: -5 }, { id: 'c', differenz: 3 }, { id: 'd', differenz: -1 }, { id: 'e', differenz: 2 }];
+  const { gewinner, verlierer } = gewinnerVerlierer(l, 2);
+  assert.deepEqual(gewinner.map((e) => e.id), ['c', 'e']);
+  assert.deepEqual(verlierer.map((e) => e.id), ['b', 'd']);
+  assert.deepEqual(gewinnerVerlierer([]), { gewinner: [], verlierer: [] });
+});
+
+test('einsatzUndGewinn rechnet nur Exemplare mit Kaufpreis', () => {
+  const s = beispiel();
+  assert.deepEqual(einsatzUndGewinn(s), { einsatz: 0, wert: 0, gewinn: 0, prozent: null, exemplare: 0, ohneWert: 0, exemplareGesamt: 7 });
+  merkmalSetzen(s, 'a-1', null, { v: 'normal', kaufpreis: 30 });
+  merkmalSetzen(s, 'b-1', null, { v: 'reverse', kaufpreis: 1.5 });
+  merkmalSetzen(s, 'd-1', null, { v: 'normal', kaufpreis: 4 });
+  merkmalSetzen(s, 'c-1', null, { v: 'normal', zustand: 'NM' }); // ohne Kaufpreis
+  const e = einsatzUndGewinn(s);
+  assert.equal(e.einsatz, 35.5);
+  assert.equal(e.wert, 56); // 50 + 6 (Reverse), „Ohne“ hat keinen Preis
+  assert.equal(e.gewinn, 20.5);
+  assert.equal(e.prozent, 57.75);
+  assert.equal(e.exemplare, 3);
+  assert.equal(e.ohneWert, 1);
+  assert.equal(einsatzUndGewinn(s, 'schnitt30').wert, 46);
+  // Kaufpreis 0 (geschenkt) zählt als Einsatz 0 – Prozent nicht berechenbar
+  const s2 = beispiel();
+  merkmalSetzen(s2, 'c-1', null, { v: 'normal', kaufpreis: 0 });
+  assert.equal(einsatzUndGewinn(s2).prozent, null);
+  assert.equal(einsatzUndGewinn(s2).gewinn, 10);
+});
+
+test('wertvollste und Wert je Set', () => {
+  const s = beispiel();
+  assert.deepEqual(wertvollste(s).map((e) => [e.karte.id, e.wert]), [['a-1', 100], ['c-1', 10], ['b-1', 6]]);
+  assert.equal(wertvollste(s, 'trend', 1).length, 1);
+  const sets = setsNachWert(s);
+  assert.deepEqual(sets.map((x) => [x.setId, x.wert, x.karten]), [['a', 110, 2], ['b', 6, 2]]);
+  assert.ok(Math.abs(sets[0].anteil + sets[1].anteil - 1) < 1e-9);
+  assert.deepEqual(setsNachWert(leererStand()), []);
+});
+
+test('verlaufImZeitraum: Zeitraum und Basis; alte Einträge ohne Schnitt fehlen bei Basis Ø 30 Tage', () => {
+  const v = [
+    { datum: '2025-11-01', wert: 5, karten: 1 },
+    { datum: '2026-11-01', wert: 10, karten: 2 },
+    { datum: '2026-11-25', wert: 12, schnitt: 11, karten: 2 },
+    { datum: '2026-12-02', wert: 14, schnitt: 12, karten: 3 },
+  ];
+  assert.equal(verlaufImZeitraum(v, 'alles', '2026-12-02').length, 4);
+  assert.deepEqual(verlaufImZeitraum(v, 30, '2026-12-02').map((e) => e.datum), ['2026-11-25', '2026-12-02']);
+  assert.deepEqual(verlaufImZeitraum(v, 31, '2026-12-02').map((e) => e.datum), ['2026-11-01', '2026-11-25', '2026-12-02']);
+  assert.deepEqual(verlaufImZeitraum(v, 365, '2026-12-02', 'schnitt30').map((e) => e.wert), [11, 12]);
+  assert.deepEqual(verlaufImZeitraum([], 30, '2026-12-02'), []);
+});
+
+test('verlaufEintragen hält beide Basen fest, ergaenzen behält sie', async () => {
+  const { ergaenzen } = await import('../js/logik/sammlung.js');
+  const s = beispiel();
+  verlaufEintragen(s, '2026-12-02');
+  assert.deepEqual(s.verlauf[0], { datum: '2026-12-02', wert: 116, schnitt: 96, karten: 7 });
+  const roh = { karten: {}, verlauf: [{ datum: '2026-12-01', wert: 3, karten: 1 }, { datum: '2026-12-02', wert: 4, schnitt: 'x', karten: 1 }, { datum: '2026-12-03', wert: 4, schnitt: 2, karten: 1 }] };
+  assert.deepEqual(ergaenzen(roh).verlauf, [{ datum: '2026-12-01', wert: 3, karten: 1 }, { datum: '2026-12-02', wert: 4, karten: 1 }, { datum: '2026-12-03', wert: 4, schnitt: 2, karten: 1 }]);
+});
+
+test('achse: runde Teilstriche, auch bei gleichen Werten und nie unter null', () => {
+  assert.deepEqual(achse(103, 187, 4), { von: 100, bis: 200, schritte: [100, 125, 150, 175, 200] });
+  const g = achse(50, 50);
+  assert.ok(g.von < 50 && g.bis > 50);
+  const n = achse(0.4, 3);
+  assert.ok(n.von >= 0);
+  assert.ok(achse(0, 0).von >= 0);
+  assert.deepEqual(achse(NaN, 4), { von: 0, bis: 1, schritte: [0, 1] });
+  const k = achse(1234.56, 1240.1);
+  assert.ok(k.schritte.length >= 2 && k.schritte.length <= 8);
+});
+
+test('preisAlterTage', () => {
+  const jetzt = Date.UTC(2026, 11, 5, 12);
+  assert.equal(preisAlterTage(0, jetzt), null);
+  assert.equal(preisAlterTage(jetzt - 3.5 * 864e5, jetzt), 3);
+  assert.equal(preisAlterTage(jetzt + 1000, jetzt), 0, 'Zeit in der Zukunft: 0');
+});
+
+test('bildPlan: vorhandene behalten, fehlende laden (mit Ausweichbild), fremde entfernen, Grenze je Lauf', () => {
+  const kandidaten = [['de/a', 'en/a'], ['de/b', 'en/b'], [null, 'en/c'], ['de/d', null], []];
+  const vorhanden = new Set(['en/a', 'de/alt']);
+  const plan = bildPlan(kandidaten, vorhanden, new Set(['de/b']), 40);
+  assert.deepEqual(plan.laden, [['en/b'], ['en/c'], ['de/d']]);
+  assert.deepEqual(plan.weg, ['de/alt']);
+  assert.equal(bildPlan(kandidaten, new Set(), new Set(), 2).laden.length, 2);
+  assert.deepEqual(bildPlan([['x']], new Set(), new Set(['x'])).laden, [], 'Fehlgeschlagenes nicht erneut');
+});

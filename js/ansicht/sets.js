@@ -4,6 +4,7 @@ import { holeStand, schnellHinzu, hinzuMitVariante, einsWeniger } from '../zusta
 import { anzahl, fortschrittJeSet } from '../logik/sammlung.js';
 import { nachSerien, istPocket } from '../logik/suche.js';
 import { wertJeSet } from '../logik/filter.js';
+import { preisbasis } from '../daten/einstellungen.js';
 import { esc, euro, kachel, melden, datumKurz, kachelnAbgleichen, fehlerText, plusBedienung } from './hilfen.js';
 
 let wurzel = null;
@@ -70,7 +71,7 @@ function uebersicht() {
   if (!el || !alleSets) return;
   const stand = holeStand();
   const habe = fortschrittJeSet(stand);
-  const wert = wertJeSet(stand);
+  const wert = wertJeSet(stand, preisbasis());
   const q = filter.trim().toLowerCase();
   const passend = alleSets.filter((s) => !q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q));
   const anteil = (s) => habe[s.id] / (zahl(s.cardCount?.total) || 1);
@@ -153,7 +154,7 @@ function einzelnesSet() {
   const karten = stand.karten;
   const alle = aktuellesSet.cards || [];
   const habe = alle.filter((c) => karten[c.id]).length;
-  const wert = wertJeSet(stand)[aktuellesSet.id] || 0;
+  const wert = wertJeSet(stand, preisbasis())[aktuellesSet.id] || 0;
   wurzel.querySelector('#setstand').innerHTML = `${balken(habe, alle.length)}
     <p class="kopf-zahlen">${habe} von ${alle.length} Karten${alle.length ? ` · ${Math.floor((habe / alle.length) * 100)} %` : ''}${habe ? ` · Wert deiner Karten: <b>${euro(wert)}</b>` : ''}</p>`;
   for (const b of wurzel.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === setFilter));

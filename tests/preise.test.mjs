@@ -44,7 +44,7 @@ test('Verlauf: ein Eintrag pro Tag, gleicher Tag wird überschrieben', () => {
   assert.equal(veraenderung(s), null);
   setzeAnzahl(s, { id: 'a-1' }, 'normal', 2);
   verlaufEintragen(s, '2026-12-01');
-  assert.deepEqual(s.verlauf, [{ datum: '2026-12-01', wert: 20, karten: 2 }]);
+  assert.deepEqual(s.verlauf, [{ datum: '2026-12-01', wert: 20, schnitt: 20, karten: 2 }]); // ohne 30-Tage-Schnitt gilt der Trend
   s.karten['a-1'].preis.trend = 12.5;
   verlaufEintragen(s, '2026-12-02');
   assert.equal(s.verlauf.length, 2);

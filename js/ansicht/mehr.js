@@ -7,6 +7,11 @@ import { esc, melden, datumKurz } from './hilfen.js';
 import { fehlerProtokoll, geladeneVersion } from '../wache.js';
 import * as kontoBereich from './konto.js';
 import { holeStatus } from '../abgleich-dienst.js';
+import { groesse as gedaechtnisGroesse } from '../daten/preisgedaechtnis.js';
+import { anzahl as bilderImLager } from '../daten/bildlager.js';
+import { preisbasis } from '../daten/einstellungen.js';
+
+let lagerZahl = null; // Bilder der eigenen Karten auf dem Gerät (wird beim Öffnen ermittelt)
 
 let wurzel = null;
 let vorschau = null; // { karten, bericht, dateiname }
@@ -15,6 +20,11 @@ export function zeigen(el) {
   wurzel = el;
   vorschau = null;
   zeichnen();
+  bilderImLager().then((n) => {
+    lagerZahl = n;
+    const pre = wurzel?.isConnected && wurzel.querySelector('#diagnose');
+    if (pre) pre.textContent = diagnose();
+  });
 }
 
 function zeichnen() {
@@ -149,7 +159,8 @@ function diagnose() {
     `Karten: ${stueck} (${verschiedene} verschiedene), Verlaufstage: ${stand.verlauf.length}`,
     `Speicher: ${Math.round(speicherBelegung() / 1024)} KB, Start: ${startZustand}, Problem: ${holeSpeicherProblem() || 'keins'}`,
     `Konto: ${holeStatus().art}${holeStatus().text ? ' (' + holeStatus().text + ')' : ''}`,
-    `Preise zuletzt: ${stand.preiseStand ? new Date(stand.preiseStand).toISOString() : 'nie'}`,
+    `Preise zuletzt: ${stand.preiseStand ? new Date(stand.preiseStand).toISOString() : 'nie'}, Basis: ${preisbasis()}`,
+    `Preisgedächtnis: ${gedaechtnisGroesse().karten} Karten, ${gedaechtnisGroesse().punkte} Punkte · Bilder auf dem Gerät: ${lagerZahl ?? '?'}`,
     `Als App installiert: ${matchMedia('(display-mode: standalone)').matches || navigator.standalone === true ? 'ja' : 'nein'}, online: ${navigator.onLine}`,
     `Gerät: ${navigator.userAgent}`,
     `Fehler seit dem Öffnen: ${fehler.length ? '\n' + fehler.join('\n') : 'keine'}`,

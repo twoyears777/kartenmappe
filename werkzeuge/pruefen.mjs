@@ -113,7 +113,7 @@ async function pruefung(name, ablauf, optionen = HANDY) {
         await r.fulfill({ status: 404, contentType: 'application/json', headers: CORS, body: '{"fehler":"kein Muster für ' + pfad + '"}' });
       }
     });
-    await kontext.route(/^https:\/\/assets\.tcgdex\.net\//, (r) => r.fulfill({ path: 'icons/icon-192.png', contentType: 'image/png' }));
+    await kontext.route(/^https:\/\/assets\.tcgdex\.net\//, (r) => r.fulfill({ path: 'icons/icon-192.png', contentType: 'image/png', headers: CORS }));
     if (!KONTO_ECHT) await kontext.route(KONTO_SERVER, kontoServer);
   }
   const seite = await kontext.newPage();
@@ -142,7 +142,7 @@ async function pruefung(name, ablauf, optionen = HANDY) {
           await r.fulfill({ status: 404, contentType: 'application/json', headers: CORS, body: '{}' });
         }
       });
-      await k.route(/^https:\/\/assets\.tcgdex\.net\//, (r) => r.fulfill({ path: 'icons/icon-192.png', contentType: 'image/png' }));
+      await k.route(/^https:\/\/assets\.tcgdex\.net\//, (r) => r.fulfill({ path: 'icons/icon-192.png', contentType: 'image/png', headers: CORS }));
       if (!KONTO_ECHT) await k.route(KONTO_SERVER, kontoServer);
     }
     const s2 = await k.newPage();
@@ -169,6 +169,17 @@ async function pruefung(name, ablauf, optionen = HANDY) {
 }
 
 const stand = (seite) => seite.evaluate(() => JSON.parse(localStorage.getItem('kartenmappe_stand')));
+// Wartet, bis eine (auch asynchrone) Bedingung im Browser wahr ist. Achtung: page.waitForFunction wartet bei
+// async-Funktionen nicht, weil schon das Versprechen als „wahr“ gilt.
+async function warteBis(seite, bedingung, arg, zeit = 20000, was = 'Bedingung') {
+  const ende = Date.now() + zeit;
+  for (;;) {
+    if (await seite.evaluate(bedingung, arg).catch(() => false)) return;
+    if (Date.now() > ende) throw new Error('Zeitüberschreitung beim Warten auf: ' + was);
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+const SW_APP_CACHE = (await readFile('sw.js', 'utf8')).match(/const APP = '([^']+)'/)[1];
 const text = (seite, wahl) => seite.locator(wahl).first().innerText();
 const dialoge = (seite, annehmen = true) => seite.on('dialog', (d) => (annehmen ? d.accept() : d.dismiss()));
 
@@ -454,7 +465,7 @@ async function offlineStart(seite, bild, kontext) {
   await seite.waitForSelector('#liste .kachel');
   // Schon nach dem allerersten Öffnen muss die App ohne Internet starten (wichtig direkt nach „Zum Home-Bildschirm“).
   await seite.evaluate(() => navigator.serviceWorker.ready);
-  await seite.waitForFunction(async () => (await (await caches.open('kartenmappe-app-v4')).keys()).length >= 20, null, { timeout: 20000 });
+  await warteBis(seite, async (name) => (await caches.has(name)) && (await (await caches.open(name)).keys()).length >= 30, SW_APP_CACHE, 20000, 'App-Dateien im Cache');
   await kontext.setOffline(true);
   await seite.reload();
   await seite.waitForSelector('#liste .kachel', { timeout: 20000 });
@@ -940,6 +951,188 @@ async function echterExport(seite, bild) {
   assert.equal(await seite.locator('#liste .kachel').count(), karten.length);
 }
 
+// ---------- 15. Wertentwicklung: Diagramm, Gewinner und Verlierer, Einsatz, Preisbasis, alte Preise ----------
+const TAG_MS = 86400000;
+const tagNrHeute = () => { const d = new Date(); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / TAG_MS); };
+const datumVon = (nr) => new Date(nr * TAG_MS).toISOString().slice(0, 10);
+function wertStand() {
+  const T = tagNrHeute();
+  const karte = (id, name, setId, setName, nr, varianten, preis, extra = {}) => ({ id, name, setId, setName, nr, varianten, verfuegbar: Object.keys(varianten), bild: `https://assets.tcgdex.net/de/sv/${setId}/${nr}`, seit: 1, geaendert: 1, preis, ...extra });
+  const verlauf = [];
+  for (let t = T - 399; t <= T; t++) {
+    const e = { datum: datumVon(t), wert: Math.round((5.5 + 0.8 * Math.sin(t / 23) + (t - T + 400) / 130) * 100) / 100, karten: 4 + Math.floor((t - T + 400) / 100) };
+    if (t > T - 10) e.schnitt = Math.round(e.wert * 90) / 100;
+    verlauf.push(e);
+  }
+  return {
+    version: 2,
+    karten: {
+      'sv03.5-006': karte('sv03.5-006', 'Glurak-ex', 'sv03.5', '151', '006', { holo: 1 }, { trend: 7.53, schnitt30: 7.94, stand: '2026-12-01' }, { merkmale: [{ v: 'holo', kaufpreis: 5, zustand: 'NM' }] }),
+      'sv03.5-001': karte('sv03.5-001', 'Bisasam', 'sv03.5', '151', '001', { normal: 2, reverse: 1 }, { trend: 0.1, trendFolie: 0.5, schnitt30: 0.12, schnitt30Folie: 0.6 }),
+      'sv03.5-004': karte('sv03.5-004', 'Glumanda', 'sv03.5', '151', '004', { normal: 1 }, { trend: 0.2, schnitt30: 0.25 }),
+      'sv03.5-007': karte('sv03.5-007', 'Schiggy', 'sv03.5', '151', '007', { normal: 1 }, { trend: 0.15 }),
+      'sv03.5-025': karte('sv03.5-025', 'Pikachu', 'sv03.5', '151', '025', { normal: 1 }, { trend: 0.3, schnitt30: 0.28 }),
+      'sv04-001': karte('sv04-001', 'Gehweiher', 'sv04', 'Paradoxrift', '001', { normal: 1 }, { trend: 0.03 }),
+    },
+    entfernt: {},
+    verlauf,
+    preiseStand: Date.now() - 5 * TAG_MS,
+  };
+}
+// Schreibt Punkte direkt ins Preisgedächtnis (wie es eine frühere Sitzung hinterlassen hätte).
+const gedaechtnisSchreiben = (seite, eintraege) => seite.evaluate((eintraege) => new Promise((fertig, fehler) => {
+  const a = indexedDB.open('kartenmappe-preise', 1);
+  a.onupgradeneeded = () => a.result.createObjectStore('karten');
+  a.onerror = () => fehler(a.error);
+  a.onsuccess = () => {
+    const t = a.result.transaction('karten', 'readwrite');
+    for (const [id, punkte] of Object.entries(eintraege)) t.objectStore('karten').put(punkte, id);
+    t.oncomplete = () => { a.result.close(); fertig(); };
+  };
+}), eintraege);
+const gedaechtnisLesen = (seite) => seite.evaluate(() => new Promise((fertig) => {
+  const a = indexedDB.open('kartenmappe-preise', 1);
+  a.onsuccess = () => {
+    const aus = {};
+    const z = a.result.transaction('karten').objectStore('karten').openCursor();
+    z.onsuccess = () => { if (!z.result) { a.result.close(); return fertig(aus); } aus[z.result.key] = z.result.value; z.result.continue(); };
+  };
+}));
+
+// Die Tabelle wird beim Öffnen gebaut (das toggle-Ereignis kommt verzögert): auf die erwartete Zeilenzahl warten.
+const tabellenZeilen = (seite, n) => seite.waitForFunction((n) => document.querySelectorAll('#w-tabelle tbody tr').length === n, n, { timeout: 5000 })
+  .catch(async () => assert.fail(`Tabelle: erwartet ${n} Zeilen, da sind ${await seite.locator('#w-tabelle tbody tr').count()}`));
+async function wertPruefen(seite, bild, kontext) {
+  const T = tagNrHeute();
+  await seite.goto(URL_APP + '#/wert');
+  await seite.waitForSelector('.leer');
+  await seite.evaluate((s) => localStorage.setItem('kartenmappe_stand', JSON.stringify(s)), wertStand());
+  await gedaechtnisSchreiben(seite, {
+    'sv03.5-006': [[T - 40, 500, 0, 600, 0], [T - 1, 700, 0, 750, 0]],
+    'sv04-001': [[T - 1, 10, 0, 0, 0]],
+    'sv03.5-004': 'kaputt', // beschädigter Eintrag: wird verworfen, nichts stürzt ab
+    'sv03.5-025': [[1, 2]],
+  });
+  await seite.reload();
+  await seite.waitForSelector('#w-kopf .kopf-wert');
+  // Preise sind fünf Tage alt: deutlicher Hinweis, Werte trotzdem da
+  assert.match(await text(seite, '.preis-alt'), /vor 5 Tagen/);
+  assert.match(await text(seite, '#w-kopf .kopf-wert'), /\d,\d\d\s€/);
+  // Gewinner und Verlierer seit dem letzten Abruf: Glurak 7,00 → 7,53, Gehweiher 0,10 → 0,03
+  await seite.waitForSelector('#w-bewegung .zeile');
+  const bewegung = await text(seite, '#w-bewegung');
+  assert.match(bewegung, /Gestiegen[\s\S]*Glurak-ex[\s\S]*\+0,53\s€/);
+  assert.match(bewegung, /Gefallen[\s\S]*Gehweiher[\s\S]*−0,07\s€/);
+  await seite.click('[data-bewegung="30"]');
+  assert.match(await text(seite, '#w-bewegung'), /Glurak-ex[\s\S]*\+2,53\s€/, 'über 30 Tage: Vergleich mit dem Preis von vor 40 Tagen');
+  assert.doesNotMatch(await text(seite, '#w-bewegung'), /Gehweiher/, 'ohne Preis vor 30 Tagen kein Vergleich');
+  // Diagramm: Zeitraum wählen, Werte als Tabelle, Werte ablesen
+  await seite.click('[data-zeitraum="30"]');
+  await seite.click('#w-tabelle summary');
+  await tabellenZeilen(seite, 31);
+  await seite.click('[data-zeitraum="alles"]');
+  await tabellenZeilen(seite, 400);
+  await seite.click('[data-zeitraum="90"]');
+  await tabellenZeilen(seite, 91);
+  await seite.click('#w-tabelle summary');
+  const svg = seite.locator('#diagramm svg');
+  const box = await svg.boundingBox();
+  assert.ok(box.width <= seite.viewportSize().width - 32 + 1, 'Diagramm passt in die Breite');
+  await seite.mouse.click(box.x + box.width * 0.6, box.y + box.height / 2);
+  await seite.waitForSelector('.ablesen:not([hidden])');
+  assert.match(await text(seite, '.ablesen'), /\d,\d\d\s€[\s\S]*Karten/);
+  await bild('wert-ablesen');
+  await svg.focus();
+  await seite.keyboard.press('ArrowRight');
+  await seite.keyboard.press('Escape');
+  await seite.waitForSelector('.ablesen', { state: 'hidden' });
+  // Einsatz und Gewinn: ein Exemplar mit Kaufpreis 5 €
+  const einsatz = await text(seite, '#w-einsatz');
+  assert.match(einsatz, /Bezahlt\s*5,00\s€/);
+  assert.match(einsatz, /Heute wert\s*7,53\s€/);
+  assert.match(einsatz, /\+2,53\s€/);
+  assert.match(einsatz, /1 von 8 Exemplaren/);
+  // Wertvollste Karten und Wert je Set
+  assert.equal(await seite.locator('#w-top .zeile').count(), 6);
+  assert.match(await text(seite, '#w-top .zeile'), /Glurak-ex/);
+  assert.equal(await seite.locator('#w-sets .setwert').count(), 2);
+  assert.match(await text(seite, '#w-sets .setwert'), /151/);
+  await bild('wert');
+  await seite.evaluate(() => document.querySelector('#w-einsatz').scrollIntoView());
+  await bild('wert-mitte');
+  await seite.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await bild('wert-unten');
+  // Preisbasis 30-Tage-Schnitt: gilt in der ganzen App und bleibt nach dem Neuladen
+  const vorher = await text(seite, '#w-kopf .kopf-wert');
+  await seite.selectOption('#preisbasis', 'schnitt30');
+  await seite.waitForFunction(() => document.querySelector('#w-kopf .kopf-titel').textContent.includes('Ø 30 Tage'));
+  assert.notEqual(await text(seite, '#w-kopf .kopf-wert'), vorher);
+  assert.match(await text(seite, '#w-einsatz'), /Heute wert\s*7,94\s€/);
+  await seite.reload();
+  await seite.waitForSelector('#w-kopf .kopf-wert');
+  assert.match(await text(seite, '#w-kopf .kopf-titel'), /Ø 30 Tage/);
+  await seite.click('[data-zeitraum="alles"]');
+  await seite.click('#w-tabelle summary');
+  await tabellenZeilen(seite, 10);
+  // Kartendatenbank gestört: Preise lassen sich nicht holen, alles bleibt benutzbar
+  const gestoert = (r) => r.abort('failed');
+  await kontext.route(/^https:\/\/api\.tcgdex\.net\//, gestoert);
+  await seite.click('#wert-aktualisieren');
+  await seite.waitForSelector('.meldung', { timeout: 60000 });
+  assert.match(await text(seite, '.meldung'), /nicht erreichbar/);
+  assert.match(await text(seite, '.preis-alt'), /vor 5 Tagen/);
+  await seite.click('#w-top .zeile');
+  await seite.waitForSelector('.varianten', { timeout: 30000 });
+  assert.match(await text(seite, '.blatt-inhalt'), /gespeicherten Daten/);
+  assert.match(await text(seite, '.variante'), /7,94\s€ je Stück/, 'Kartenblatt rechnet mit der gewählten Basis');
+  await seite.click('.blatt-zu');
+  await kontext.unroute(/^https:\/\/api\.tcgdex\.net\//, gestoert); // nur die Störung entfernen, nicht die Muster
+  // Sammlung: zeigt die Basis; der automatische Abruf holt frische Preise und füttert das Gedächtnis
+  await seite.click('.tabs [data-tab="sammlung"]');
+  await seite.waitForSelector('#kopf');
+  assert.match(await text(seite, '#kopf'), /Ø 30 Tage/);
+  await seite.waitForFunction(() => Date.now() - JSON.parse(localStorage.getItem('kartenmappe_stand')).preiseStand < 60000, null, { timeout: 60000 });
+  await seite.waitForSelector('#preisalter:not(.preis-alt)');
+  await seite.waitForTimeout(500); // dem Schreiben ins Gedächtnis Zeit geben
+  const g = await gedaechtnisLesen(seite);
+  for (const id of ['sv03.5-006', 'sv03.5-001', 'sv03.5-004', 'sv03.5-007', 'sv03.5-025', 'sv04-001']) {
+    assert.ok(Array.isArray(g[id]) && g[id].at(-1)[0] === T, `Gedächtnis hat heutigen Preis für ${id}`);
+  }
+  assert.deepEqual(g['sv03.5-006'].slice(0, 2), [[T - 40, 500, 0, 600, 0], [T - 1, 700, 0, 750, 0]], 'frühere Punkte bleiben');
+  // Kleiner Verlauf in der Sammlung führt zur Wertentwicklung
+  await seite.click('.verlauf-link');
+  await seite.waitForSelector('#w-kopf');
+  assert.equal(await seite.locator('.tabs [aria-current]').getAttribute('data-tab'), 'wert');
+}
+
+// ---------- 16. Bilder der eigenen Karten bleiben auch ohne Kartendatenbank ----------
+async function eigeneBilder(seite, bild, kontext) {
+  await seite.goto(URL_APP + '#/wert');
+  await seite.waitForSelector('.leer');
+  const s = wertStand();
+  s.preiseStand = Date.now(); // kein automatischer Preisabruf
+  await seite.evaluate((s) => localStorage.setItem('kartenmappe_stand', JSON.stringify(s)), s);
+  await seite.reload();
+  await seite.evaluate(() => navigator.serviceWorker.ready);
+  await warteBis(seite, async () => (await (await caches.open('kartenmappe-eigene-bilder-v1')).keys()).length === 6, null, 40000, 'sechs Bilder im Lager der eigenen Karten');
+  const adressen = await seite.evaluate(async () => (await (await caches.open('kartenmappe-eigene-bilder-v1')).keys()).map((a) => a.url).sort());
+  assert.ok(adressen.every((u) => /^https:\/\/assets\.tcgdex\.net\/de\/sv\/sv0[34](\.5)?\/\d{3}\/low\.webp$/.test(u)), adressen.join(', '));
+  // Allgemeinen Bilder-Cache leeren und die Kartendatenbank „ausfallen“ lassen: Die eigenen Bilder kommen aus dem Lager.
+  await seite.evaluate(async () => { for (const n of await caches.keys()) if (n.startsWith('kartenmappe-bilder')) await caches.delete(n); });
+  const gestoert = (r) => r.abort('failed');
+  await kontext.route(/^https:\/\/(api|assets)\.tcgdex\.net\//, gestoert);
+  await seite.goto(URL_APP + '#/sammlung');
+  await seite.reload();
+  await seite.waitForSelector('#liste .kachel');
+  await seite.waitForFunction(() => [...document.querySelectorAll('#liste .kachel img')].length === 6 && [...document.querySelectorAll('#liste .kachel img')].every((b) => b.complete && b.naturalWidth > 0), null, { timeout: 15000 });
+  // Kartenblatt: großes Bild fehlt, das kleine aus dem Lager springt ein
+  await seite.click('.kachel[data-id="sv03.5-006"] .kachel-bild');
+  await seite.waitForSelector('.varianten', { timeout: 30000 });
+  await seite.waitForFunction(() => { const b = document.querySelector('.blatt-bild img'); return b && b.complete && b.naturalWidth > 0 && b.src.endsWith('/low.webp'); }, null, { timeout: 15000 });
+  await bild('stoerung-kartenblatt');
+  await kontext.unroute(/^https:\/\/(api|assets)\.tcgdex\.net\//, gestoert);
+}
+
 await pruefung('Rundgang', rundgang);
 await pruefung('Rundgang dunkel', rundgang, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Rundgang breit', rundgang, { viewport: { width: 1100, height: 800 } });
@@ -953,6 +1146,10 @@ await pruefung('Start ohne Internet', offlineStart, { ...HANDY, serviceWorkers: 
 await pruefung('Import während Preisabruf', importWaehrendPreislauf);
 await pruefung('Suche und Ausführung', suchePruefen);
 await pruefung('Ordnung in der Sammlung', ordnungPruefen);
+await pruefung('Wertentwicklung', wertPruefen);
+await pruefung('Wertentwicklung dunkel', wertPruefen, { ...HANDY, colorScheme: 'dark' });
+await pruefung('Wertentwicklung breit', wertPruefen, { viewport: { width: 1100, height: 800 } });
+await pruefung('Bilder bei Störung', eigeneBilder, { ...HANDY, serviceWorkers: 'allow' });
 await pruefung('Konto: zwei Geräte', kontoZweiGeraete);
 await pruefung('Konto: erste Begegnung', kontoBegegnung);
 if (process.env.ARCA_DATEI && LIVE) await pruefung('Echter Export', echterExport);

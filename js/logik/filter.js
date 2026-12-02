@@ -34,7 +34,7 @@ export function filterAuswahl(karten) {
 }
 
 // Zusammenfassung einer gefilterten Auswahl: Stück, Wert und wie viele Exemplare „übrig“ sind (über das erste hinaus).
-export function auswertung(karten) {
+export function auswertung(karten, basis = 'trend') {
   let stueck = 0;
   let wert = 0;
   let doppelte = 0;
@@ -42,14 +42,14 @@ export function auswertung(karten) {
     const n = anzahl(k);
     stueck += n;
     doppelte += Math.max(0, n - 1);
-    wert += kartenwert(k);
+    wert += kartenwert(k, basis);
   }
   return { verschiedene: karten.length, stueck, doppelte, wert: runden(wert) };
 }
 
 // Wert der vorhandenen Karten je Set: { setId: wert }
-export function wertJeSet(stand) {
+export function wertJeSet(stand, basis = 'trend') {
   const aus = {};
-  for (const k of Object.values(stand.karten)) aus[k.setId] = runden((aus[k.setId] || 0) + kartenwert(k));
+  for (const k of Object.values(stand.karten)) aus[k.setId] = runden((aus[k.setId] || 0) + kartenwert(k, basis));
   return aus;
 }

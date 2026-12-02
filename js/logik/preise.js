@@ -21,27 +21,34 @@ export function preisAusApi(pricing) {
   return hatWert ? preis : null;
 }
 
+// Preisbasis: 'trend' (Cardmarket-Trend) oder 'schnitt30' (Durchschnitt der letzten 30 Tage).
+export const BASEN = { trend: 'Cardmarket-Trend', schnitt30: 'Ø 30 Tage' };
+export const basisPruefen = (b) => (b === 'schnitt30' ? 'schnitt30' : 'trend');
+
 // Preis für ein Stück einer Variante. Reverse nutzt die Folien-Spalte von Cardmarket,
-// alle anderen Varianten den normalen Trendpreis. Gibt null zurück, wenn unbekannt.
-export function stueckpreis(preis, variante) {
+// alle anderen Varianten die normale Spalte. Fehlt der Wert der gewählten Basis, gilt der der anderen.
+// Gibt null zurück, wenn unbekannt.
+export function stueckpreis(preis, variante, basis = 'trend') {
   if (!preis) return null;
-  const normal = preis.trend ?? preis.schnitt30 ?? preis.schnitt7 ?? null;
-  if (variante === 'reverse') return preis.trendFolie ?? preis.schnitt30Folie ?? normal;
-  return normal ?? preis.trendFolie ?? preis.schnitt30Folie ?? null;
+  const s30 = basis === 'schnitt30';
+  const normal = (s30 ? preis.schnitt30 ?? preis.trend : preis.trend ?? preis.schnitt30) ?? preis.schnitt7 ?? null;
+  const folie = s30 ? preis.schnitt30Folie ?? preis.trendFolie : preis.trendFolie ?? preis.schnitt30Folie;
+  if (variante === 'reverse') return folie ?? normal;
+  return normal ?? folie ?? null;
 }
 
-export function kartenwert(karte) {
+export function kartenwert(karte, basis = 'trend') {
   let summe = 0;
   for (const v of VARIANTEN) {
     const n = karte.varianten[v] || 0;
-    if (n > 0) summe += n * (stueckpreis(karte.preis, v) || 0);
+    if (n > 0) summe += n * (stueckpreis(karte.preis, v, basis) || 0);
   }
   return runden(summe);
 }
 
-export function gesamtwert(stand) {
+export function gesamtwert(stand, basis = 'trend') {
   let summe = 0;
-  for (const k of Object.values(stand.karten)) summe += kartenwert(k);
+  for (const k of Object.values(stand.karten)) summe += kartenwert(k, basis);
   return runden(summe);
 }
 
@@ -53,11 +60,12 @@ export function runden(x) {
   return Math.round(x * 100) / 100;
 }
 
-// Hält pro Tag genau einen Eintrag mit dem aktuellen Gesamtwert fest.
+// Hält pro Tag genau einen Eintrag mit dem aktuellen Gesamtwert fest (wert: Trend, schnitt: Ø 30 Tage).
 export function verlaufEintragen(stand, datum) {
   const eintrag = {
     datum,
     wert: gesamtwert(stand),
+    schnitt: gesamtwert(stand, 'schnitt30'),
     karten: Object.values(stand.karten).reduce((s, k) => s + anzahl(k), 0),
   };
   const letzter = stand.verlauf[stand.verlauf.length - 1];
@@ -67,13 +75,17 @@ export function verlaufEintragen(stand, datum) {
   return stand;
 }
 
+// Wert eines Verlaufseintrags in der gewählten Basis (null, wenn der Eintrag diese Basis nicht kennt:
+// Einträge vor 0.5.0 haben nur den Trend).
+export const verlaufsWert = (e, basis = 'trend') => (basis === 'schnitt30' ? (Number.isFinite(e.schnitt) ? e.schnitt : null) : e.wert);
+
 // Veränderung gegenüber dem letzten früheren Tag: {differenz, datum} oder null.
-export function veraenderung(stand) {
-  const v = stand.verlauf;
+export function veraenderung(stand, basis = 'trend') {
+  const v = stand.verlauf.filter((e) => verlaufsWert(e, basis) !== null);
   if (v.length < 2) return null;
   const heute = v[v.length - 1];
   const davor = v[v.length - 2];
-  return { differenz: runden(heute.wert - davor.wert), datum: davor.datum };
+  return { differenz: runden(verlaufsWert(heute, basis) - verlaufsWert(davor, basis)), datum: davor.datum };
 }
 
 export function datumHeute(d = new Date()) {

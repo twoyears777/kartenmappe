@@ -4,6 +4,7 @@ import { zusammenfuehren } from './logik/abgleich.js';
 import { preisAusApi, verlaufEintragen, datumHeute } from './logik/preise.js';
 import * as speicher from './daten/speicher.js';
 import * as api from './daten/api.js';
+import * as gedaechtnis from './daten/preisgedaechtnis.js';
 
 const hoerer = new Set();
 const lager = speicherHolen();
@@ -33,8 +34,20 @@ function sichern() {
   verlaufEintragen(stand, datumHeute());
   const ergebnis = speicher.schreiben(lager, stand, datumHeute());
   speicherProblem = ergebnis.ok ? (lager.fluechtig ? 'gesperrt' : null) : ergebnis.grund;
+  gedaechtnisFuettern();
   melden();
 }
+
+// Preise der eigenen Karten ins Preisgedächtnis (für Gewinner und Verlierer). Ein Fehler dort darf das Speichern
+// der Sammlung nie stören.
+function gedaechtnisFuettern() {
+  try {
+    gedaechtnis.beobachten(stand.karten, datumHeute());
+  } catch (fehler) {
+    console.error(fehler);
+  }
+}
+gedaechtnisFuettern(); // beim Start: auch Preise, die vor 0.5.0 gespeichert wurden
 
 function melden() {
   for (const h of hoerer) {
@@ -59,6 +72,7 @@ window.addEventListener('storage', (e) => {
   const neu = speicher.lesen(lager);
   if (neu.zustand === 'ok' || neu.zustand === 'neu') {
     stand = neu.stand;
+    gedaechtnisFuettern();
     melden();
   }
 });
@@ -179,7 +193,8 @@ export function preiseAktualisieren(fortschritt) {
     }
     // Höchstens drei Anfragen gleichzeitig: schont die freie Kartendatenbank und das Mobilfunknetz.
     await Promise.all(Array.from({ length: Math.min(3, ids.length) }, arbeiter));
-    const abgebrochen = erledigt < ids.length;
+    // Abgebrochen (kein Netz) oder alles gescheitert (Kartendatenbank gestört): gilt als „nicht erreichbar“.
+    const abgebrochen = erledigt < ids.length || (ids.length > 0 && fehler === ids.length);
     if (!abgebrochen && fehler < ids.length) stand.preiseStand = Date.now();
     preiseLaufen = null; // vor dem Speichern, damit die Ansichten den Lauf schon als beendet sehen
     sichern();

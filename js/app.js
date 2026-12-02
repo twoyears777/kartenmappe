@@ -1,9 +1,13 @@
 // Einstieg: Navigation über den Hash, Ansichten wechseln, Kartenblatt öffnen.
-import { beiAenderung, vervollstaendigen } from './zustand.js';
+import { beiAenderung, vervollstaendigen, holeStand } from './zustand.js';
 import * as sammlung from './ansicht/sammlung.js';
 import * as suche from './ansicht/suche.js';
 import * as sets from './ansicht/sets.js';
 import * as mehr from './ansicht/mehr.js';
+import * as wert from './ansicht/wert.js';
+import * as bildlager from './daten/bildlager.js';
+import * as einstellungen from './daten/einstellungen.js';
+import { setVerzeichnis } from './daten/api.js';
 import * as blatt from './ansicht/karte.js';
 import * as wache from './wache.js';
 import * as abgleichDienst from './abgleich-dienst.js';
@@ -14,6 +18,7 @@ const ansichten = {
   suche: { modul: suche, zeigen: (el) => suche.zeigen(el), tab: 'suche' },
   sets: { modul: sets, zeigen: (el) => sets.zeigen(el), tab: 'sets' },
   set: { modul: sets, zeigen: (el, arg) => sets.zeigenSet(el, arg), tab: 'sets' },
+  wert: { modul: wert, zeigen: (el) => wert.zeigen(el), tab: 'wert' },
   mehr: { modul: mehr, zeigen: (el) => mehr.zeigen(el), tab: 'mehr' },
 };
 let aktuell = null;
@@ -72,7 +77,31 @@ blatt.einrichten(() => {
 beiAenderung(() => {
   aktiv?.modul.aktualisieren();
   blatt.aktualisieren();
+  bilderPlanen(60000);
 });
+
+// Andere Preisbasis gewählt: alle Werte neu zeichnen.
+einstellungen.beiAenderung(() => {
+  aktiv?.modul.aktualisieren();
+  blatt.aktualisieren();
+});
+
+// Bilder der eigenen Karten auf dem Gerät halten (gegen Ausfälle der Kartendatenbank). Läuft im Hintergrund,
+// kurz nach dem Start und eine Minute nach der letzten Änderung, jeweils für höchstens 40 neue Bilder.
+let bilderUhr = null;
+function bilderPlanen(ms) {
+  clearTimeout(bilderUhr);
+  bilderUhr = setTimeout(async () => {
+    if (navigator.onLine === false) return;
+    // Das Set-Verzeichnis kennt die englischen Ersatzbilder; ohne es geht es auch (nur deutsche Bilder).
+    await Promise.race([setVerzeichnis().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+    const ergebnis = await bildlager.abgleichen(holeStand().karten);
+    // Alles geladen, aber es fehlen noch mehr: in fünf Minuten die nächsten. Gab es Fehler: erst beim nächsten Anlass.
+    if (ergebnis?.offen && ergebnis.geladen === ergebnis.offen) bilderPlanen(5 * 60 * 1000);
+  }, ms);
+}
+window.addEventListener('online', () => bilderPlanen(10000));
+bilderPlanen(8000);
 
 wache.starten();
 abgleichDienst.starten();
