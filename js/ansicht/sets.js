@@ -10,6 +10,7 @@ let filter = '';
 let aktuellesSet = null;
 let setFilter = 'alle';
 let gezeichnet = null;
+let anfrage = 0; // zählt Aufrufe, damit eine verspätete Antwort keine neuere Ansicht überschreibt
 
 const balken = (habe, von) => {
   const prozent = von ? Math.min(100, Math.round((habe / von) * 100)) : 0;
@@ -18,6 +19,7 @@ const balken = (habe, von) => {
 
 // ---------- Übersicht ----------
 export async function zeigen(el) {
+  const meine = ++anfrage;
   wurzel = el;
   aktuellesSet = null;
   el.innerHTML = `<h1>Sets</h1>
@@ -31,17 +33,17 @@ export async function zeigen(el) {
     alleSets = alleSets || (await api.sets());
   } catch (fehler) {
     const ziel = el.querySelector('#setliste');
-    if (!ziel) return;
+    if (!ziel || meine !== anfrage) return;
     ziel.innerHTML = `<p class="hinweis">${esc(fehlerText(fehler))}</p><p class="mitte"><button class="knopf zweit" id="nochmal">Noch einmal versuchen</button></p>`;
     ziel.querySelector('#nochmal').addEventListener('click', () => zeigen(el));
     return;
   }
-  if (!el.querySelector('#setliste')) return; // inzwischen wurde eine andere Ansicht geöffnet
+  if (meine !== anfrage || !el.querySelector('#setliste')) return; // inzwischen wurde eine andere Ansicht geöffnet
   aktualisieren();
 }
 
 function setZeile(s, habe) {
-  const von = s.cardCount?.total || 0;
+  const von = Math.max(0, Math.floor(Number(s.cardCount?.total) || 0));
   const bild = s.logo
     ? `<img src="${esc(s.logo)}.webp" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'setlogo-leer'}))">`
     : s.symbol ? `<img class="symbol" src="${esc(s.symbol)}.webp" alt="" loading="lazy" onerror="this.remove()">` : '<span class="setlogo-leer"></span>';
@@ -69,6 +71,7 @@ function uebersicht() {
 
 // ---------- Einzelnes Set ----------
 export async function zeigenSet(el, id) {
+  const meine = ++anfrage;
   wurzel = el;
   aktuellesSet = null;
   setFilter = 'alle';
@@ -82,7 +85,7 @@ export async function zeigenSet(el, id) {
     daten = undefined;
     grund = fehlerText(fehler);
   }
-  if (!wurzel.isConnected || location.hash.indexOf('#/set/' + encodeURIComponent(id)) !== 0) return;
+  if (meine !== anfrage || !el.querySelector('.zurueck')) return; // inzwischen wurde etwas anderes geöffnet
   if (!daten) {
     el.innerHTML = `<p><a class="zurueck" href="#/sets">‹ Alle Sets</a></p><p class="hinweis">${daten === null ? 'Dieses Set gibt es nicht.' : esc(grund)}</p>${daten === null ? '' : '<p class="mitte"><button class="knopf zweit" id="nochmal">Noch einmal versuchen</button></p>'}`;
     el.querySelector('#nochmal')?.addEventListener('click', () => zeigenSet(el, id));

@@ -73,7 +73,7 @@ async function holen(pfad, versuche = 3) {
     } finally {
       clearTimeout(uhr);
     }
-    if (versuch < versuche) await warte(400 * versuch * versuch);
+    if (versuch < versuche) await warte(800 * versuch * versuch); // 0,8 s, dann 3,2 s: übersteht kurze Aussetzer
   }
   throw letzter;
 }

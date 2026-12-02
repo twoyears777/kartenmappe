@@ -39,7 +39,7 @@ export function lesen(speicher) {
   try {
     speicher.setItem(SCHLUESSEL.defekt, text);
   } catch { /* dann eben ohne Kopie */ }
-  const sicherung = alsStand(roh(speicher, SCHLUESSEL.tag)) || alsStand(roh(speicher, SCHLUESSEL.vorher));
+  const sicherung = alsStand(roh(speicher, SCHLUESSEL.tag)) || vorherLesen(speicher)?.stand;
   if (sicherung) return { stand: sicherung, zustand: 'wiederhergestellt' };
   return { stand: leererStand(), zustand: 'defekt' };
 }
@@ -97,14 +97,21 @@ function entfernen(speicher, schluessel) {
 }
 
 // Hält den jetzigen Stand fest, bevor etwas Großes passiert (Import, Ersetzen, Löschen).
+// Rückgabe: 'ok' | 'nichts' (es gibt noch keinen Stand zum Aufheben) | 'fehler' (kein Platz).
+// Bei 'fehler' wird ein älterer Vorher-Stand entfernt, damit „Zurückholen“ nie etwas Veraltetes anbietet.
 export function vorherMerken(speicher, grund, jetzt) {
   const bisher = roh(speicher, SCHLUESSEL.stand);
-  if (!alsStand(bisher)) return false;
+  const stand = alsStand(bisher);
+  if (!stand || Object.keys(stand.karten).length === 0) {
+    entfernen(speicher, SCHLUESSEL.vorher);
+    return 'nichts';
+  }
   try {
     speicher.setItem(SCHLUESSEL.vorher, JSON.stringify({ grund, zeit: jetzt, stand: JSON.parse(bisher) }));
-    return true;
+    return 'ok';
   } catch {
-    return false;
+    entfernen(speicher, SCHLUESSEL.vorher);
+    return 'fehler';
   }
 }
 

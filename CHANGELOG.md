@@ -18,17 +18,24 @@ Schwerpunkt auf Wunsch von Lukas: Stabilität und Datensicherheit vor neuen Funk
 - Tägliche Sicherungskopie im Gerät. Ist der gespeicherte Stand beschädigt, wird die Kopie geladen und das deutlich gemeldet; der beschädigte Stand wird aufgehoben statt überschrieben.
 - Speichern wird gegengeprüft. Ist der Speicher voll oder gesperrt (privater Modus), erscheint ein Hinweis, statt dass Änderungen still verloren gehen.
 - Zwei offene Fenster überschreiben sich nicht mehr gegenseitig.
-- Ohne Internet: Die App startet, eigene Karten lassen sich ansehen und zählen, Eintragen geht weiter. Fehlende Preise und Bilder werden nachgeholt, sobald wieder Netz da ist.
+- Ohne Internet: Die App startet schon nach dem ersten Öffnen ohne Netz (alle App-Dateien werden vorab gespeichert), eigene Karten lassen sich ansehen und zählen, Eintragen geht weiter. Fehlende Preise und Bilder werden nachgeholt, sobald wieder Netz da ist.
 - Anfragen an die Kartendatenbank haben ein Zeitlimit und werden bei Störungen wiederholt; Fehlermeldungen nennen den Grund und bieten „Noch einmal versuchen“.
 - Ein fehlgeschlagener Preisabruf löscht keinen vorhandenen Preis mehr.
 - Große Sammlungen: Zählen im Kartenblatt zeichnet die Liste nicht mehr neu (kein Flackern).
+- Eine Datei, die nur wie eine Sicherung aussieht, kann die Sammlung nicht mehr leeren: Gezählt wird, was nach der Prüfung wirklich lesbar ist.
+- Kartenbilder werden nur gemerkt, wenn sie wirklich geladen wurden; ein kurzer Serverfehler lässt kein Bild dauerhaft kaputt.
+- Höchstens drei Preisanfragen gleichzeitig und längere Pausen zwischen Wiederholungen, um die freie Kartendatenbank zu schonen.
+- Als Homebildschirm-App auf dem iPhone läuft „Sicherung speichern“ über „Teilen“ (dort „In Dateien sichern“), weil ein normaler Download dort unzuverlässig ist. Auf einem echten iPhone noch nicht ausprobiert.
+- Karten, die während eines laufenden Preisabrufs dazukommen (Import, schnelles Plus), werden danach von selbst vervollständigt.
 
 **Behoben**
 - Der Preis in der Sammlung wurde bei langen Set-Namen abgeschnitten. Er steht jetzt vorn.
 - Eine Karte, die es nur als Holo gibt, blieb nach schnellem Eintragen ohne Netz als „Normal“ stehen.
 
 **Unter der Haube**
-- 37 Logik-Tests und 10 Browser-Prüfungen (Rundgang hell, dunkel und breit, Import, Sicherung, beschädigter Speicher, ohne Verbindung, zwei Fenster, neue Version, Start ohne Internet).
+- 54 Logik-Tests und 11 Browser-Prüfungen (Rundgang hell, dunkel und breit, Import, Sicherung, beschädigter Speicher, ohne Verbindung, zwei Fenster, neue Version, Start ohne Internet, Import während eines Preisabrufs). Die Browser-Prüfung läuft auch bei jedem Push auf GitHub.
+- Unabhängige Durchsicht des Codes: kein schwerer Fehler, 15 Befunde (5 mittlere, 10 kleine), alle behoben.
+- Die Logik für den Abgleich zwischen Geräten (0.3.0) liegt getestet bereit, ist aber noch nicht eingebunden.
 - Speicherformat 2: je Karte Änderungszeit und Vermerk über entfernte Karten, als Grundlage für den Abgleich zwischen Geräten. Stände aus 0.1.0 werden beim Öffnen übernommen.
 
 **Bekannte Grenzen**

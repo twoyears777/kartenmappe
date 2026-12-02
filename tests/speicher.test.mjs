@@ -101,10 +101,10 @@ test('Speicher, der gar nicht schreiben lässt, wird als gesperrt gemeldet', () 
 
 test('Vorher-Stand: merken, lesen, vergessen', () => {
   const l = lager();
-  assert.equal(vorherMerken(l, 'Import', 5), false, 'ohne gespeicherten Stand gibt es nichts zu merken');
+  assert.equal(vorherMerken(l, 'Import', 5), 'nichts', 'ohne gespeicherten Stand gibt es nichts zu merken');
   assert.equal(vorherLesen(l), null);
   schreiben(l, mit(2), '2026-12-02');
-  assert.equal(vorherMerken(l, 'Import', 5), true);
+  assert.equal(vorherMerken(l, 'Import', 5), 'ok');
   schreiben(l, mit(9), '2026-12-02');
   const v = vorherLesen(l);
   assert.equal(v.grund, 'Import');
@@ -114,4 +114,33 @@ test('Vorher-Stand: merken, lesen, vergessen', () => {
   assert.equal(vorherLesen(l), null);
   l.setItem(SCHLUESSEL.vorher, 'kaputt');
   assert.equal(vorherLesen(l), null);
+});
+
+test('Vorher-Stand lässt sich nicht aufheben (kein Platz): Fehler wird gemeldet, ein älterer Vorher-Stand verschwindet', () => {
+  const l = lager(1900);
+  schreiben(l, mit(2), '2026-12-02');
+  assert.equal(vorherMerken(l, 'alt', 1), 'ok');
+  schreiben(l, mit(5), '2026-12-02');
+  assert.equal(vorherMerken(l, 'neu', 2), 'fehler');
+  assert.equal(vorherLesen(l), null, 'kein veralteter Stand, der fälschlich als „davor“ angeboten würde');
+  assert.equal(Object.keys(lesen(l).stand.karten).length, 5, 'die Sammlung selbst ist unberührt');
+});
+
+test('Leere Sammlung: nichts aufzuheben, alter Vorher-Stand wird nicht stehen gelassen', () => {
+  const l = lager();
+  schreiben(l, mit(2), '2026-12-02');
+  vorherMerken(l, 'alt', 1);
+  schreiben(l, leererStand(), '2026-12-02');
+  assert.equal(vorherMerken(l, 'Import', 2), 'nichts');
+  assert.equal(vorherLesen(l), null);
+});
+
+test('Beschädigter Stand ohne Tagessicherung: der Vorher-Stand rettet die Sammlung', () => {
+  const l = lager();
+  schreiben(l, mit(3), '2026-12-02');
+  vorherMerken(l, 'Import', 5);
+  l.setItem(SCHLUESSEL.stand, 'kaputt');
+  const ergebnis = lesen(l);
+  assert.equal(ergebnis.zustand, 'wiederhergestellt');
+  assert.equal(Object.keys(ergebnis.stand.karten).length, 3);
 });

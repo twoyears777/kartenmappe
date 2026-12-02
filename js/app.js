@@ -20,7 +20,12 @@ let aktiv = null;
 let blattPerKlick = false;
 
 function zerlegen() {
-  const teile = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  let teile;
+  try {
+    teile = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  } catch {
+    teile = []; // unlesbare Adresse (z. B. abgeschnittener Link): zur Sammlung
+  }
   let kartenId = null;
   const k = teile.indexOf('karte');
   if (k >= 0) {

@@ -3,6 +3,7 @@
 //                                  dadurch immer gleich und ohne Last für TCGdex. Bilder sind Platzhalter.
 //         LIVE=1 npm run pruefen – gegen die echte Kartendatenbank (für Bildschirmfotos und vor Veröffentlichungen)
 //         LIVE=1 ARCA_DATEI=/pfad/export.csv npm run pruefen – zusätzlich mit einem echten Arca-Export
+//         NUR=Import npm run pruefen – nur Prüfungen, deren Name den Text enthält
 // Bildschirmfotos landen in bilder-pruefung/.
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -30,6 +31,7 @@ let bildNr = 0;
 
 // Führt eine benannte Prüfung in einem frischen Browser-Profil aus.
 async function pruefung(name, ablauf, optionen = HANDY) {
+  if (process.env.NUR && !name.includes(process.env.NUR)) return; // NUR=Export prüft nur passende Prüfungen
   const kontext = await browser.newContext({ serviceWorkers: 'block', ...optionen, acceptDownloads: true });
   if (!LIVE) {
     await kontext.route(/^https:\/\/api\.tcgdex\.net\//, async (r) => {
@@ -133,6 +135,10 @@ async function rundgang(seite, bild) {
   assert.equal(await seite.locator('#liste .kachel').count(), 1);
   await seite.fill('#filter', '');
   await bild('sammlung');
+  // Unlesbare Adresse (abgeschnittener Link) führt zur Sammlung statt zu einer leeren Seite
+  await seite.goto(URL_APP + '#/set/%E0');
+  await seite.reload();
+  await seite.waitForSelector('#liste .kachel');
   // Direkter Link auf ein Kartenblatt, Schließen ohne Verlauf
   await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-025');
   await seite.waitForSelector('.varianten');
@@ -209,11 +215,20 @@ async function sicherungPruefen(seite) {
   const pfad = await download.path();
   const inhalt = JSON.parse(await readFile(pfad, 'utf8'));
   assert.equal(Object.keys(inhalt.karten).length, 6);
-  assert.match(await text(seite, 'main'), /Letzte Sicherungsdatei: heute/);
+  assert.match(await text(seite, 'main'), /Zuletzt als Datei exportiert: heute/);
   await seite.click('#leeren');
   await seite.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('kartenmappe_stand')).karten).length === 0);
   await seite.setInputFiles('#import', pfad);
   await seite.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('kartenmappe_stand')).karten).length === 6);
+  // Eine Datei, die wie eine Sicherung aussieht, aber keine lesbaren Karten enthält, darf die Sammlung nicht leeren.
+  for (const unsinn of ['{"karten":[{"name":"x"}]}', '{"karten":{"a-1":{"anzahl":2}}}', '{"andere":"app"}', 'kein json']) {
+    let meldung = '';
+    seite.once('dialog', (d) => { meldung = d.message(); });
+    await seite.setInputFiles('#import', { name: 'falsch.json', mimeType: 'application/json', buffer: Buffer.from(unsinn) });
+    await seite.waitForTimeout(300);
+    assert.match(meldung, /keine (lesbaren Karten|Sicherungsdatei)/, unsinn);
+    assert.equal(Object.keys((await stand(seite)).karten).length, 6, 'Sammlung bleibt unverändert: ' + unsinn);
+  }
   const nachher = await stand(seite);
   for (const id of Object.keys(vorher.karten)) {
     assert.deepEqual(nachher.karten[id].varianten, vorher.karten[id].varianten);
@@ -340,26 +355,64 @@ async function offlineStart(seite, bild, kontext) {
   await seite.waitForSelector('.varianten');
   await seite.click('[data-variante="normal"][data-schritt="1"]');
   await seite.click('.blatt-zu');
-  await seite.waitForSelector('#liste .kachel img');
+  await seite.waitForSelector('#liste .kachel');
+  // Schon nach dem allerersten Öffnen muss die App ohne Internet starten (wichtig direkt nach „Zum Home-Bildschirm“).
   await seite.evaluate(() => navigator.serviceWorker.ready);
-  await seite.reload(); // zweiter Aufruf: jetzt läuft alles über den Service Worker und landet in dessen Cache
-  await seite.waitForSelector('#liste .kachel img');
-  await seite.waitForFunction(() => { const b = document.querySelector('#liste .kachel img'); return b && b.complete && b.naturalWidth > 0; }, null, { timeout: 30000 });
-  await seite.waitForLoadState('networkidle');
+  await seite.waitForFunction(async () => (await (await caches.open('kartenmappe-app-v2')).keys()).length >= 20, null, { timeout: 20000 });
   await kontext.setOffline(true);
   await seite.reload();
   await seite.waitForSelector('#liste .kachel', { timeout: 20000 });
   assert.match(await text(seite, '.kopf-zahlen'), /1 Karte · 1 verschiedene/);
+  for (const tab of ['mehr', 'sets', 'suche', 'sammlung']) await seite.click(`.tabs [data-tab="${tab}"]`);
+  await seite.waitForSelector('#liste .kachel');
+  // Wieder online: Bilder werden geladen und liegen danach auch ohne Internet vor.
+  await kontext.setOffline(false);
+  await seite.reload();
+  await seite.waitForFunction(() => { const b = document.querySelector('#liste .kachel img'); return b && b.complete && b.naturalWidth > 0; }, null, { timeout: 30000 });
+  await seite.waitForLoadState('networkidle');
+  await kontext.setOffline(true);
+  await seite.reload();
   await seite.waitForFunction(() => { const b = document.querySelector('#liste .kachel img'); return b && b.complete && b.naturalWidth > 0; }, null, { timeout: 10000 });
-  await seite.click('.tabs [data-tab="mehr"]');
-  await seite.waitForSelector('#export');
-  await seite.click('.tabs [data-tab="suche"]');
-  await seite.waitForSelector('#suchfeld');
   await bild('offline-start');
   await kontext.setOffline(false);
 }
 
-// ---------- 9. Echter Export (nur wenn angegeben) ----------
+// ---------- 9. Import, während gerade Preise geladen werden ----------
+async function importWaehrendPreislauf(seite, bild, kontext) {
+  dialoge(seite);
+  // Kartendatenbank künstlich langsam, damit der automatische Preisabruf beim Import noch läuft.
+  await kontext.route(/api\.tcgdex\.net\/v2\/de\/cards\//, async (r) => {
+    await new Promise((f) => setTimeout(f, 1500));
+    await r.fallback();
+  });
+  await seite.goto(URL_APP);
+  await seite.evaluate(() => {
+    localStorage.setItem('kartenmappe_stand', JSON.stringify({ version: 2, karten: { 'sv04-001': { id: 'sv04-001', name: 'Gehweiher', setId: 'sv04', setName: 'Paradoxrift', nr: '001', varianten: { normal: 1 }, verfuegbar: ['normal'], seit: 1, preis: { trend: 0.03 } } }, verlauf: [], preiseStand: 1 }));
+  });
+  await seite.reload(); // alte Preise → der Abruf startet von selbst
+  await seite.waitForSelector('#aktualisieren[disabled]');
+  await seite.click('.tabs [data-tab="mehr"]');
+  await seite.setInputFiles('#csv', 'tests/muster/arca-beispiel.csv');
+  await seite.click('#uebernehmen-hinzu');
+  await seite.waitForFunction(() => {
+    const s = JSON.parse(localStorage.getItem('kartenmappe_stand'));
+    return Object.keys(s.karten).length === 6 && Object.values(s.karten).every((k) => k.bild && k.verfuegbar.length && k.preis && k.preis.quelle !== 'import');
+  }, null, { timeout: 60000 });
+  assert.deepEqual((await stand(seite)).karten['sv04-001'].varianten, { normal: 2 });
+  // Schnelles Plus während eines laufenden Abrufs wird ebenfalls vervollständigt
+  await seite.goto(URL_APP + '#/set/sv03.5');
+  await seite.waitForSelector('#setkarten .kachel');
+  await seite.evaluate(() => { const s = JSON.parse(localStorage.getItem('kartenmappe_stand')); s.preiseStand = 1; localStorage.setItem('kartenmappe_stand', JSON.stringify(s)); });
+  await seite.goto(URL_APP + '#/sammlung');
+  await seite.reload();
+  await seite.waitForSelector('#aktualisieren[disabled]');
+  await seite.goto(URL_APP + '#/set/sv03.5');
+  await seite.waitForSelector('#setkarten .kachel');
+  await seite.click('[data-plus="sv03.5-007"]');
+  await seite.waitForFunction(() => { const k = JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-007']; return k && k.varianten.normal === 2 && !k.geraten; }, null, { timeout: 60000 });
+}
+
+// ---------- 10. Echter Export (nur wenn angegeben) ----------
 async function echterExport(seite, bild) {
   dialoge(seite);
   await seite.goto(URL_APP + '#/mehr');
@@ -406,6 +459,7 @@ await pruefung('Ohne Verbindung', offlinePruefen);
 await pruefung('Zwei Fenster', zweiFenster);
 await pruefung('Neue Version', versionPruefen);
 await pruefung('Start ohne Internet', offlineStart, { ...HANDY, serviceWorkers: 'allow' });
+await pruefung('Import während Preisabruf', importWaehrendPreislauf);
 if (process.env.ARCA_DATEI && LIVE) await pruefung('Echter Export', echterExport);
 else if (process.env.ARCA_DATEI) console.log('Echter Export übersprungen: braucht LIVE=1');
 

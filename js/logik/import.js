@@ -132,7 +132,8 @@ export function arcaLesen(csvText) {
     if (typ && typ !== 'card') return auslassen('kein Einzelkarten-Eintrag (z. B. Booster oder Display)');
     const id = feld('TCGdex-ID');
     if (!id) return auslassen('keine Karten-Kennung in der Datei');
-    if (!/^[A-Za-z0-9.]+(-[A-Za-z0-9.]+)+$/.test(id)) return auslassen(`unbekannte Karten-Kennung „${id.slice(0, 30)}“`);
+    // TCGdex-Kennungen haben die Form „Set-Nummer“; die Nummer darf auch Zeichen wie ? oder ! enthalten (z. B. „ex10-?“).
+    if (id.length > 40 || !/^[A-Za-z0-9.]+(-[A-Za-z0-9.]+)*-[^\s<>"'&\/\\]+$/.test(id)) return auslassen(`unbekannte Karten-Kennung „${id.slice(0, 30)}“`);
     const mengeRoh = feld('Menge');
     const menge = mengeRoh === '' ? 1 : Math.floor(Number(mengeRoh.replace(',', '.')));
     if (!Number.isFinite(menge) || menge < 1) return auslassen(`Menge „${mengeRoh}“ ist keine Zahl ab 1`);

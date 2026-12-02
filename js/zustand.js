@@ -85,9 +85,11 @@ let vervollstaendigenLaeuft = false;
 // Lädt für Karten, die noch nie bestätigt wurden, Stammdaten und Preis nach. Läuft nie doppelt;
 // was diesmal nicht klappt (kein Netz), wird beim nächsten Anlass erneut versucht.
 export async function vervollstaendigen() {
-  if (vervollstaendigenLaeuft || preiseLaufen) return;
+  if (vervollstaendigenLaeuft) return;
   vervollstaendigenLaeuft = true;
   try {
+    // Ein laufender Preisabruf kennt neu eingetragene Karten nicht: erst abwarten, dann nachholen.
+    while (preiseLaufen) await preiseLaufen.catch(() => {});
     const versucht = new Set();
     for (;;) {
       const offen = unvollstaendige(stand).filter((id) => !versucht.has(id)).slice(0, 4);
@@ -158,7 +160,8 @@ export function preiseAktualisieren(fortschritt) {
         fortschritt?.(erledigt, ids.length);
       }
     }
-    await Promise.all(Array.from({ length: Math.min(5, ids.length) }, arbeiter));
+    // Höchstens drei Anfragen gleichzeitig: schont die freie Kartendatenbank und das Mobilfunknetz.
+    await Promise.all(Array.from({ length: Math.min(3, ids.length) }, arbeiter));
     const abgebrochen = erledigt < ids.length;
     if (!abgebrochen && fehler < ids.length) stand.preiseStand = Date.now();
     preiseLaufen = null; // vor dem Speichern, damit die Ansichten den Lauf schon als beendet sehen
@@ -168,26 +171,37 @@ export function preiseAktualisieren(fortschritt) {
   const lauf = preiseLaufen;
   lauf.catch(() => {}).finally(() => {
     if (preiseLaufen === lauf) preiseLaufen = null;
+    vervollstaendigen(); // Karten, die während des Laufs dazukamen
   });
   return lauf;
 }
 
+// Wie preiseAktualisieren, aber garantiert mit allen jetzt vorhandenen Karten:
+// ein schon laufender Abruf wird erst abgewartet, dann beginnt ein neuer.
+export async function preiseNeuAbrufen(fortschritt) {
+  while (preiseLaufen) await preiseLaufen.catch(() => {});
+  return preiseAktualisieren(fortschritt);
+}
+
 // Großer Eingriff: vorher den jetzigen Stand merken, damit er sich zurückholen lässt.
+// Rückgabe: true, wenn sich der Eingriff zurücknehmen lässt (oder es nichts zum Aufheben gab).
 function grosserEingriff(grund, aendern) {
-  speicher.vorherMerken(lager, grund, Date.now());
+  const gemerkt = speicher.vorherMerken(lager, grund, Date.now());
   aendern();
   sichern();
+  return gemerkt !== 'fehler';
 }
 
 export function importieren(karten, modus) {
-  grosserEingriff(modus === 'ersetzen' ? 'Import (Sammlung ersetzt)' : 'Import (hinzugefügt)', () => {
+  return grosserEingriff(modus === 'ersetzen' ? 'Import (Sammlung ersetzt)' : 'Import (hinzugefügt)', () => {
     einfuegen(stand, karten, modus);
   });
 }
 
-export function ersetzen(roh, grund = 'Sicherung eingespielt') {
-  grosserEingriff(grund, () => {
-    const neu = ergaenzen(roh);
+// roh muss schon ein gültiger Stand sein (ergaenzen), damit der Aufrufer die echte Kartenzahl kennt.
+export function ersetzen(neu, grund = 'Sicherung eingespielt') {
+  return grosserEingriff(grund, () => {
+    neu = ergaenzen(neu);
     // Was es bisher gab und im neuen Stand fehlt, gilt als entfernt (wichtig für den Abgleich zwischen Geräten).
     for (const id of Object.keys(stand.karten)) if (!neu.karten[id]) neu.entfernt[id] = Date.now();
     stand = neu;
@@ -195,7 +209,7 @@ export function ersetzen(roh, grund = 'Sicherung eingespielt') {
 }
 
 export function leeren() {
-  ersetzen(leererStand(), 'Sammlung gelöscht');
+  return ersetzen(leererStand(), 'Sammlung gelöscht');
 }
 
 export const holeVorher = () => speicher.vorherLesen(lager);
@@ -208,8 +222,9 @@ export function zurueckholen() {
   for (const id of Object.keys(stand.karten)) if (!vorher.stand.karten[id]) vorher.stand.entfernt[id] = jetzt;
   for (const k of Object.values(vorher.stand.karten)) k.geaendert = jetzt;
   stand = vorher.stand;
-  speicher.vorherVergessen(lager);
   sichern();
+  // Den Vorher-Stand erst vergessen, wenn der zurückgeholte wirklich gespeichert ist.
+  if (!speicherProblem) speicher.vorherVergessen(lager);
   return true;
 }
 

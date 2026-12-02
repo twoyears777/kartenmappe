@@ -101,6 +101,23 @@ test('Arca-Export: unbrauchbare Zeilen werden übersprungen und genannt, nichts 
   assert.deepEqual(karten['sv04-008'].varianten, { normal: 1 });
 });
 
+test('Arca-Export: Karten-Kennungen mit Sonderzeichen werden angenommen, gefährliche nicht', () => {
+  const { karten, bericht } = arcaLesen(datei(
+    zeile({ id: 'ex10-?', name: 'Icognito ?' }),
+    zeile({ id: 'ex10-!', name: 'Icognito !' }),
+    zeile({ id: '30th-c-001', name: 'Glurak' }),
+    zeile({ id: 'sv03.5-006', name: 'Glurak-ex' }),
+    zeile({ id: 'swsh12.5-GG01', name: 'Galerie' }),
+    zeile({ id: 'a-"x', name: 'Anführung' }),
+    zeile({ id: 'a-b c', name: 'Leerzeichen' }),
+    zeile({ id: 'ohnestrich', name: 'Ohne Strich' }),
+    zeile({ id: 'a-' + 'x'.repeat(60), name: 'Zu lang' }),
+  ));
+  assert.deepEqual(Object.keys(karten).sort(), ['30th-c-001', 'ex10-!', 'ex10-?', 'sv03.5-006', 'swsh12.5-GG01']);
+  assert.equal(karten['ex10-?'].setId, 'ex10');
+  assert.equal(bericht.uebersprungen.length, 4);
+});
+
 test('Arca-Export: falsche Dateien werden mit verständlichem Grund abgelehnt', () => {
   assert.throws(() => arcaLesen(''), /keine Karten/);
   assert.throws(() => arcaLesen(KOPF + '\r\n'), /keine Karten/);

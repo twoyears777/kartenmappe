@@ -1,7 +1,7 @@
 // Übernahme aus anderen Apps, Sicherung, Wiederherstellung, Diagnose.
-import { holeStand, exportieren, ersetzen, leeren, importieren, holeVorher, zurueckholen, preiseAktualisieren,
+import { holeStand, exportieren, ersetzen, leeren, importieren, holeVorher, zurueckholen, preiseNeuAbrufen,
   sicherungGespeichert, letzteSicherung, holeSpeicherProblem, speicherBelegung, startZustand } from '../zustand.js';
-import { kennzahlen } from '../logik/sammlung.js';
+import { kennzahlen, ergaenzen, unvollstaendige } from '../logik/sammlung.js';
 import { arcaLesen } from '../logik/import.js';
 import { esc, melden, datumKurz } from './hilfen.js';
 import { fehlerProtokoll, geladeneVersion } from '../wache.js';
@@ -30,13 +30,13 @@ function zeichnen() {
     </section>
     ${vorher ? `<section class="karte-block">
       <h2>Letzten großen Schritt zurücknehmen</h2>
-      <p>${esc(vorher.grund)} am ${datumKurz(vorher.zeit)}. Davor hattest du ${vorherZahl} ${vorherZahl === 1 ? 'Karte' : 'Karten'}.</p>
+      <p>${esc(vorher.grund)} am ${esc(datumKurz(vorher.zeit))}. Davor hattest du ${vorherZahl} ${vorherZahl === 1 ? 'Karte' : 'Karten'}.</p>
       <p><button class="knopf zweit" id="zurueck">Stand von davor zurückholen</button></p>
     </section>` : ''}
     <section class="karte-block">
       <h2>Sicherung</h2>
       <p>Deine Sammlung liegt nur auf diesem Gerät. Speichere regelmäßig eine Sicherungsdatei, damit nichts verloren geht.</p>
-      <p class="klein">${stueck ? (gesichert ? `Letzte Sicherungsdatei: ${tage === 0 ? 'heute' : tage === 1 ? 'gestern' : 'vor ' + tage + ' Tagen'}.` : 'Du hast noch keine Sicherungsdatei gespeichert.') : ''}</p>
+      <p class="klein">${stueck ? (gesichert ? `Zuletzt als Datei exportiert: ${tage === 0 ? 'heute' : tage === 1 ? 'gestern' : 'vor ' + tage + ' Tagen'}.` : 'Du hast noch keine Sicherungsdatei gespeichert.') : ''}</p>
       <p><button class="knopf" id="export"${stueck ? '' : ' disabled'}>Sicherung speichern</button>
          <label class="knopf zweit">Sicherung einspielen<input type="file" id="import" accept="application/json,.json" hidden></label></p>
     </section>
@@ -77,8 +77,7 @@ function zeichnen() {
   });
   beim('#leeren', 'click', () => {
     if (confirm(`Wirklich alle ${stueck} Karten und den Wertverlauf löschen?`)) {
-      leeren();
-      melden('Sammlung gelöscht – unter „Mehr“ lässt sie sich zurückholen');
+      melden(leeren() ? 'Sammlung gelöscht – unter „Mehr“ lässt sie sich zurückholen' : 'Sammlung gelöscht.' + OHNE_RUECKWEG);
     }
   });
 }
@@ -117,17 +116,20 @@ async function csvGewaehlt(e) {
   }
 }
 
+const OHNE_RUECKWEG = ' Achtung: Der Stand von davor ließ sich nicht aufheben (Speicher voll).';
+
 async function uebernehmen(modus) {
   if (!vorschau) return;
   const { karten, bericht } = vorschau;
   vorschau = null;
-  importieren(karten, modus);
-  melden(`${bericht.exemplare} Karten übernommen – Bilder und Preise werden geladen`);
+  const rueckholbar = importieren(karten, modus);
+  melden(`${bericht.exemplare} Karten übernommen – Bilder und Preise werden geladen.${rueckholbar ? '' : OHNE_RUECKWEG}`);
   location.hash = '#/sammlung';
-  // Bilder, Seltenheit und aktuelle Preise nachladen.
-  const { fehler, gesamt, abgebrochen } = await preiseAktualisieren();
+  // Bilder, Seltenheit und aktuelle Preise nachladen – mit allen eben übernommenen Karten.
+  const { abgebrochen } = await preiseNeuAbrufen();
+  const offen = unvollstaendige(holeStand()).length;
   if (abgebrochen) melden('Keine Verbindung – Bilder und Preise kommen beim nächsten Aktualisieren');
-  else melden(fehler ? `${gesamt - fehler} von ${gesamt} Karten vervollständigt` : 'Alle Karten vervollständigt');
+  else melden(offen ? `${offen} Karten konnten noch nicht vervollständigt werden – das wird nachgeholt` : 'Alle Karten vervollständigt');
 }
 
 function diagnose() {
@@ -145,15 +147,30 @@ function diagnose() {
   ].join('\n');
 }
 
-function sichern() {
-  const blob = new Blob([exportieren()], { type: 'application/json' });
+async function sichern() {
+  const name = `kartenmappe-${new Date().toISOString().slice(0, 10)}.json`;
+  const text = exportieren();
+  // Als Homebildschirm-App auf dem iPhone ist ein normaler Download unzuverlässig: dort über „Teilen“ (→ „In Dateien sichern“).
+  if (navigator.standalone === true && navigator.canShare) {
+    try {
+      const datei = new File([text], name, { type: 'application/json' });
+      if (navigator.canShare({ files: [datei] })) {
+        await navigator.share({ files: [datei], title: 'Kartenmappe-Sicherung' });
+        sicherungGespeichert();
+        return zeichnen();
+      }
+    } catch (fehler) {
+      if (fehler?.name === 'AbortError') return; // abgebrochen: nichts gespeichert, nichts vermerken
+      // sonst: auf dem normalen Weg versuchen
+    }
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `kartenmappe-${new Date().toISOString().slice(0, 10)}.json`;
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
   document.body.append(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000); // spät freigeben: der Browser fragt evtl. erst nach
   sicherungGespeichert();
   zeichnen();
 }
@@ -162,18 +179,21 @@ async function einspielen(e) {
   const datei = e.target.files[0];
   e.target.value = '';
   if (!datei) return;
-  let roh;
+  let neu;
   try {
-    roh = JSON.parse(await datei.text());
+    const roh = JSON.parse(await datei.text());
+    if (!roh || typeof roh !== 'object' || !roh.karten) throw new Error('fremd');
+    neu = ergaenzen(roh);
   } catch {
     return alert('Das ist keine Sicherungsdatei der Kartenmappe. Für einen Export aus Arca nimm oben „CSV-Datei auswählen“.');
   }
-  const anzahlNeu = roh && typeof roh.karten === 'object' && roh.karten ? Object.keys(roh.karten).length : 0;
-  if (!anzahlNeu) return alert('In der Datei sind keine Karten.');
+  // Gezählt wird, was nach der Prüfung wirklich übrig bleibt – nicht, was in der Datei zu stehen scheint.
+  const anzahlNeu = kennzahlen(neu).verschiedene;
+  if (!anzahlNeu) return alert('In der Datei sind keine lesbaren Karten. Deine Sammlung bleibt unverändert.');
   const { verschiedene } = kennzahlen(holeStand());
   if (verschiedene && !confirm(`Die Sicherung (${anzahlNeu} verschiedene Karten) ersetzt deine jetzige Sammlung (${verschiedene}). Fortfahren?`)) return;
-  ersetzen(roh);
-  melden('Sicherung eingespielt');
+  const rueckholbar = ersetzen(neu);
+  melden('Sicherung eingespielt.' + (rueckholbar ? '' : OHNE_RUECKWEG));
 }
 
 export function aktualisieren() {

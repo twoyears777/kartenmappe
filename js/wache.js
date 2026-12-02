@@ -1,13 +1,13 @@
 // Wache: fängt unerwartete Fehler ab, meldet Speicherprobleme und neue Versionen.
 import { banner, melden } from './ansicht/hilfen.js';
 import { holeSpeicherProblem, beiAenderung, startZustand } from './zustand.js';
+import { VERSION } from './version.js';
 
 const protokoll = [];
-let version = '';
 let letztePruefung = 0;
 
 export const fehlerProtokoll = () => [...protokoll];
-export const geladeneVersion = () => version;
+export const geladeneVersion = () => VERSION;
 
 function merken(text) {
   protokoll.push(`${new Date().toISOString().slice(11, 19)} ${String(text).slice(0, 300)}`);
@@ -26,8 +26,7 @@ async function aufNeueVersionPruefen(sofort = false) {
   letztePruefung = Date.now();
   try {
     const neu = await versionHolen();
-    if (!version) version = neu;
-    else if (neu && neu !== version) {
+    if (neu && neu !== VERSION) {
       banner('version', `Version ${neu} ist da.`, { text: 'Jetzt laden', tun: () => location.reload() });
     }
   } catch { /* offline oder gerade nicht erreichbar */ }

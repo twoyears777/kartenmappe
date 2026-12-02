@@ -36,7 +36,9 @@ async function suchen(text) {
     treffer = null;
     return aktualisieren();
   }
-  wurzel.querySelector('#treffer').innerHTML = '<p class="hinweis">Suche …</p>';
+  const ziel = wurzel?.querySelector('#treffer');
+  if (!ziel) return; // die Suche wurde inzwischen verlassen
+  ziel.innerHTML = '<p class="hinweis">Suche …</p>';
   try {
     const liste = await api.suche(text);
     if (nr !== laufend) return;

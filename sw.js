@@ -1,14 +1,51 @@
-// Service Worker: App-Dateien „Netz zuerst“ (Updates kommen sofort an, offline hilft der Cache),
-// Kartenbilder „Cache zuerst“ (ändern sich nie, sparen Daten).
-const APP = 'kartenmappe-app-v1';
-const BILDER = 'kartenmappe-bilder-v1';
+// Service Worker.
+// App-Dateien: beim Einrichten vorab in den Cache (damit die App schon nach dem ersten Öffnen ohne Internet startet),
+//              danach „Netz zuerst“ (Updates kommen sofort an, ohne Netz hilft der Cache).
+// Kartenbilder: „Cache zuerst“ (ändern sich nie, sparen Daten); gemerkt werden nur erfolgreich geladene Bilder.
+const APP = 'kartenmappe-app-v2';
+const BILDER = 'kartenmappe-bilder-v2';
 const MAX_BILDER = 1500;
 
-self.addEventListener('install', () => self.skipWaiting());
+// Alle Dateien der App. tests/aufbau.test.mjs prüft, dass diese Liste vollständig ist.
+const GRUNDAUSSTATTUNG = [
+  './',
+  'index.html',
+  'manifest.json',
+  'design/grund.css',
+  'design/elemente.css',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/apple-touch-icon.png',
+  'js/app.js',
+  'js/version.js',
+  'js/wache.js',
+  'js/zustand.js',
+  'js/ansicht/hilfen.js',
+  'js/ansicht/karte.js',
+  'js/ansicht/mehr.js',
+  'js/ansicht/sammlung.js',
+  'js/ansicht/sets.js',
+  'js/ansicht/suche.js',
+  'js/daten/api.js',
+  'js/daten/speicher.js',
+  'js/logik/import.js',
+  'js/logik/preise.js',
+  'js/logik/sammlung.js',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(
+    caches.open(APP)
+      // Jede Datei einzeln und am HTTP-Cache vorbei; eine fehlende Datei verhindert das Einrichten nicht.
+      .then((cache) => Promise.allSettled(GRUNDAUSSTATTUNG.map((pfad) => fetch(pfad, { cache: 'no-cache' }).then((a) => (a.ok ? cache.put(pfad, a) : null)))))
+      .then(() => self.skipWaiting()),
+  );
+});
+
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((namen) => Promise.all(namen.filter((n) => n !== APP && n !== BILDER).map((n) => caches.delete(n))))
+      .then((namen) => Promise.all(namen.filter((n) => n.startsWith('kartenmappe-') && n !== APP && n !== BILDER).map((n) => caches.delete(n))))
       .then(() => self.clients.claim()),
   );
 });
@@ -32,7 +69,8 @@ async function appDatei(anfrage) {
     if (antwort.ok && antwort.type === 'basic') cache.put(anfrage, antwort.clone()).catch(() => {});
     return antwort;
   } catch (fehler) {
-    const alt = await cache.match(anfrage, { ignoreSearch: true });
+    const alt = (await cache.match(anfrage, { ignoreSearch: true }))
+      || (anfrage.mode === 'navigate' ? await cache.match('index.html') : null);
     if (alt) return alt;
     throw fehler;
   }
@@ -40,12 +78,12 @@ async function appDatei(anfrage) {
 
 async function bild(anfrage) {
   const cache = await caches.open(BILDER);
-  const alt = await cache.match(anfrage);
+  const alt = await cache.match(anfrage.url);
   if (alt) return alt;
-  const antwort = await fetch(anfrage);
-  if (antwort.ok || antwort.type === 'opaque') {
-    cache.put(anfrage, antwort.clone()).then(() => aufraeumen(cache)).catch(() => {});
-  }
+  // Mit CORS laden (der Bildserver erlaubt das): nur so ist erkennbar, ob wirklich ein Bild kam.
+  // Fehlerantworten (404, 429, 5xx) werden nicht gemerkt, sonst bliebe ein Bild dauerhaft kaputt.
+  const antwort = await fetch(anfrage.url, { mode: 'cors', credentials: 'omit' });
+  if (antwort.ok) cache.put(anfrage.url, antwort.clone()).then(() => aufraeumen(cache)).catch(() => {});
   return antwort;
 }
 

@@ -25,7 +25,7 @@ export function einrichten(beimSchliessen) {
     if (knopf && geladen) {
       const v = knopf.dataset.variante;
       const bisher = holeStand().karten[offeneId]?.varianten[v] || 0;
-      anzahlSetzen({ ...geladen.info, preis: geladen.preis }, v, bisher + Number(knopf.dataset.schritt));
+      anzahlSetzen({ ...geladen.info, preis: geladen.preis }, v, bisher + (knopf.dataset.schritt === '-1' ? -1 : 1));
     }
   });
   document.addEventListener('keydown', (e) => {
@@ -97,10 +97,12 @@ function merkmalText(m) {
 }
 
 function zeichnen() {
-  const { info, preis, voll, offline } = geladen;
+  const { info, voll, offline } = geladen;
   const eigene = holeStand().karten[info.id];
+  // Der Preis der eigenen Karte ist der frischeste (z. B. nach „Preise aktualisieren“ bei offenem Blatt).
+  const preis = eigene?.preis || geladen.preis;
   const bild = api.bildUrl(info.bild, 'high');
-  const offiziell = voll?.set?.cardCount?.official;
+  const offiziell = Math.max(0, Math.floor(Number(voll?.set?.cardCount?.official) || 0));
   const varianten = angeboteneVarianten(info.verfuegbar, eigene);
   const ausImport = preis?.quelle === 'import';
   const zeilen = ausImport
