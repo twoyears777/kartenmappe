@@ -1,7 +1,7 @@
 # Kartenmappe – Regeln für Claude Code
 
 Web-App für Lukas' Pokémon-Kartensammlung (suchen, eintragen, Set-Fortschritt, Wert). Fürs iPhone im Hochformat als Homebildschirm-App, läuft auch am Rechner.
-Live: https://twoyears777.github.io/kartenmappe/ (GitHub Pages aus `main`, Ordner `/`). Stand: 0.3.0 live, nächste Version 0.4.0.
+Live: https://twoyears777.github.io/kartenmappe/ (GitHub Pages aus `main`, Ordner `/`). Stand: 0.4.0 live, nächste Version 0.5.0.
 Alles auf Deutsch. Antworten kurz und kompakt.
 
 ## Wo was steht
@@ -35,3 +35,6 @@ Zweig `vX.Y.Z` → bauen → `npm test` und `npm run pruefen` fehlerfrei (vor de
 - Konto und Abgleich: Supabase-Projekt „kartenmappe“ (`ooyidrnrxhbxlfohvxrm`, Entscheidung Lukas 2.12.2026: eigenes Projekt, Nutzername + Passwort, kein E-Mail-Versand). Regeln des Zusammenführens in `js/logik/abgleich.js`, Ablauf in `js/logik/abgleich-ablauf.js`, Zeitpunkte in `js/abgleich-dienst.js`. Wer `geaendert`/`entfernt` anfasst, muss die Abgleich-Tests mitdenken.
 - `LIVE_KONTO=1 NUR=Konto npm run pruefen` prüft gegen den echten Konto-Server (Wegwerf-Konten `pruef-…`, werden am Ende gelöscht). Die Registrierung erlaubt 5 Versuche je Stunde und Herkunft; bei Bedarf Tabelle `registrierungen` leeren. Vor jeder Veröffentlichung prüfen, dass keine `pruef-`Konten übrig sind.
 - Neue JS-Datei? In `sw.js` unter `GRUNDAUSSTATTUNG` eintragen und den Cache-Namen hochzählen (Test `tests/aufbau.test.mjs` erinnert daran).
+- Suche (`js/logik/suche.js`): Die Kartendatenbank wird nur nach dem Namen gefragt, Nummer und Set grenzt die App selbst ein. Serien werden aus der Bild-Adresse oder der Set-Kennung abgeleitet (`serieVonSet`); neue Serien in `SERIEN` nachtragen. Pocket-Sets (Handyspiel) werden ausgeblendet.
+- Ersatzbilder: `https://assets.tcgdex.net/en/<serie>/<set>/<nummer>`; Kacheln wechseln per `onerror` vom deutschen aufs englische Bild.
+- TCGdex-Störung am 2.12.2026 (Zertifikat von `api.tcgdex.net` abgelaufen): Wenn `LIVE=1` scheitert, zuerst `curl -v https://api.tcgdex.net/v2/de/sets` prüfen, bevor in der App gesucht wird.

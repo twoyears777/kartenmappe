@@ -2,6 +2,29 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.4.0 – 2. Dezember 2026 – Schneller eintragen und besser finden
+
+**Neu**
+- **Suche mit Nummer und Set:** „Glurak 006“, „Glurak 6/165“, „151 Glurak“ oder „Paradoxrift Morpeko“ grenzen die Treffer ein. „025/165“ findet die Karte auch ganz ohne Namen. Unter dem Suchfeld stehen die Sets der Treffer als Knöpfe zum Eingrenzen.
+- **Ausführung beim Eintragen wählen:** Langes Drücken auf das Plus bietet an, was es von der Karte gibt (Normal, Holo, Reverse Holo). Ein kurzer Tipp trägt wie bisher sofort ein.
+- **Sammlung filtern:** nach Set, Seltenheit, „Mehrfach“ (Tauschkarten), „Ohne Preis“ und „Mit Angaben“. Darüber steht, wie viele Karten die Auswahl umfasst, was sie wert ist und wie viele Exemplare doppelt sind.
+- **Listenansicht** als Alternative zum Raster, mit Nummer, Ausführungen und Wert je Zeile. Neue Sortierung „Meiste Exemplare“.
+- **Sets nach Serie gruppiert** (Mega-Entwicklung, Karmesin & Purpur, Schwert & Schild …). Angefangene Sets stehen oben, mit ihrem Wert, wahlweise „Fast vollständig zuerst“.
+- **Wert je Set** in der Übersicht und im Set.
+- **Angaben je Exemplar bearbeiten:** Zustand, Erwerb, Kaufpreis, Datum und Notiz im Kartenblatt anlegen, ändern und entfernen.
+- **Englisches Bild als Ersatz**, wenn es von einer Karte kein deutsches gibt. Solche Bilder tragen das Kennzeichen „EN“.
+
+**Geändert**
+- Karten aus dem Handyspiel „Pokémon TCG Pocket“ erscheinen nicht mehr in Suche und Set-Liste. Es gibt sie nicht gedruckt.
+
+**Unter der Haube**
+- 89 Logik-Tests (Suche und Serien gegen aufgezeichnete echte Daten) und 15 Browser-Prüfungen.
+
+**Bekannte Grenzen**
+- Die Kartendatenbank TCGdex war während der Arbeit an dieser Version gestört (abgelaufenes Sicherheitszertifikat). Geprüft wurde deshalb mit aufgezeichneten Antworten; ein Lauf gegen die echte Datenbank steht aus.
+- Die Suche fragt die Kartendatenbank nach dem Namen und grenzt dann selbst ein. Bei sehr häufigen Namen (über 120 Treffer) kann eine Karte fehlen; die App weist darauf hin.
+- Stehen zwei Wörter beide in Set-Namen (etwa ein Pokémon-Name, der auch ein Set bezeichnet), gilt das erste als Kartenname.
+
 ## 0.3.0 – 2. Dezember 2026 – Konto, automatische Sicherung, Abgleich zwischen Geräten
 
 **Neu**

@@ -28,7 +28,7 @@ const SORTIERUNGEN = {
   set: ['Set und Nummer', (a, b) => a.setName.localeCompare(b.setName, 'de') || a.nr.localeCompare(b.nr, 'de', { numeric: true })],
   anzahl: ['Meiste Exemplare', (a, b) => anzahl(b) - anzahl(a) || a.name.localeCompare(b.name, 'de')],
 };
-const NUR = { '': 'Alle Karten', mehrfach: 'Mehrfach vorhanden', ohnePreis: 'Ohne Preis', mitAngaben: 'Mit Angaben (Zustand, Kauf)' };
+const NUR = { '': 'Alle Karten', mehrfach: 'Mehrfach', ohnePreis: 'Ohne Preis', mitAngaben: 'Mit Angaben' };
 
 export function zeigen(el) {
   wurzel = el;

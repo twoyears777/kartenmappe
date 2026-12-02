@@ -1,32 +1,36 @@
-# Nächstes Update: 0.4.0 – Schneller eintragen und besser finden
+# Nächstes Update: 0.5.0 – Wertentwicklung
 
 Status: **als Nächstes dran** (Plan: Vorschlag Claude, Reihenfolge laut Fahrplan)
 
 ## Ziel
 
-Neue Karten sollen sich zügig eintragen lassen, und jede Karte soll sich schnell wiederfinden lassen.
+Sehen, wie sich der Wert der Sammlung und einzelner Karten entwickelt, und was die Sammlung gekostet hat.
 
 ## Umfang
 
-1. **Suche nach Nummer und Set.** „Glurak 006“, „006/165“ oder „151 Glurak“ finden die richtige Karte. Treffer lassen sich nach Set eingrenzen.
-2. **Bilder für Karten ohne deutsches Bild.** Wenn es kein deutsches Bild gibt, wird das englische gezeigt (mit kleinem Hinweis).
-3. **Varianten beim schnellen Eintragen.** Langes Drücken auf das Plus öffnet eine kleine Auswahl (Normal, Holo, Reverse) mit Anzahl, ohne das Kartenblatt zu öffnen.
-4. **Sammlung besser filtern.** Filter nach Set, Seltenheit und „mehrfach vorhanden“ (Tauschkarten); Listenansicht als Alternative zum Raster.
-5. **Sets nach Serie gruppiert** (Karmesin & Purpur, Schwert & Schild …), dazu Sortierung „fast vollständig zuerst“.
-6. **Set-Wert.** Im Set steht, was die vorhandenen Karten wert sind.
-7. **Zustand und Kaufangaben bearbeiten** (bisher nur aus dem Arca-Import sichtbar).
+1. **Wertverlauf als richtiges Diagramm** mit Zeitraum-Auswahl (30 Tage, 90 Tage, 1 Jahr, alles) und ablesbaren Werten.
+2. **Gewinner und Verlierer:** Karten mit der größten Wertänderung seit dem letzten Preisabruf und über 30 Tage. Dafür merkt sich die App je Karte frühere Preise.
+3. **Wertvollste Karten** und **Wert je Set** als Übersicht.
+4. **Einsatz und Gewinn:** Summe der eingetragenen Kaufpreise gegenüber dem heutigen Wert, soweit Kaufpreise eingetragen sind.
+5. **Preisbasis wählbar:** Cardmarket-Trend (bisher) oder 30-Tage-Schnitt.
+6. **Sicherung des eigenen Kartenbestands gegen Ausfälle der Kartendatenbank:** Preise und Bilder der eigenen Karten bleiben auch bei längerer Störung von TCGdex nutzbar; die App zeigt, wie alt die Preise sind.
 
-## Bewusst nicht in 0.4.0
+## Bewusst nicht in 0.5.0
 
-- Diagramme, Gewinner und Verlierer (0.5.0).
 - Karten per Kamera erkennen.
+- Wunschliste.
 
-## Offene Punkte aus 0.2.0 und 0.3.0, die Lukas auf dem iPhone ausprobieren sollte
+## Offene Punkte, die Lukas auf dem iPhone ausprobieren sollte
 
 1. Arca-Export übernehmen: „Mehr“ → „CSV-Datei auswählen“ (die Datei liegt in deinem Drive: `arca_collection_export_20261202_1258.csv`).
 2. Konto anlegen, dann am Rechner anmelden: erscheint dieselbe Sammlung?
 3. „Sicherungsdatei speichern“ als Homebildschirm-App: öffnet sich „Teilen“ und klappt „In Dateien sichern“?
 4. Bietet das iPhone an, das Passwort zu speichern?
+5. Langes Drücken auf das Plus: öffnet sich die Auswahl der Ausführung, ohne dass die Seite scrollt oder ein Browser-Menü erscheint?
+
+## Noch zu erledigen aus 0.4.0
+
+- Lauf gegen die echte Kartendatenbank (`LIVE=1 npm run pruefen`), sobald TCGdex wieder erreichbar ist.
 
 ## Wünsche
 
