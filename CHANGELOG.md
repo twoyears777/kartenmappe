@@ -13,6 +13,12 @@ Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbeh
 - **Nichts wird ungefragt vermischt:** Meldet sich ein Gerät mit eigener Sammlung an einem Konto mit anderer Sammlung an, fragt die App, ob zusammengeführt oder die Sammlung aus dem Konto genommen werden soll.
 - Passwort ändern, abmelden (die Sammlung bleibt auf dem Gerät), Konto samt gesicherter Sammlung löschen.
 
+**Stabilität**
+- Änderungszeiten laufen nie rückwärts: Auch wenn die Uhr eines Geräts falsch geht, gewinnt beim Abgleich die wirklich spätere Eingabe.
+- Was vor dem Anmelden auf einem Gerät gelöscht wurde, löscht im Konto nichts. Nach dem Abmelden wird beim nächsten Anmelden neu geprüft und bei abweichender Sammlung gefragt.
+- „Sammlung löschen“, „Sicherung einspielen“ und „Stand von davor zurückholen“ sagen bei angemeldetem Konto vorher, dass sie auch im Konto und auf anderen Geräten gelten.
+- Ist die Kartendatenbank gestört, sagt die App das, statt „Prüfe dein Internet“. (Anlass: Am 2.12.2026 ist dort das Sicherheitszertifikat abgelaufen; Suche und Preisabruf fielen aus, die Sammlung selbst blieb benutzbar.)
+
 **Gut zu wissen**
 - Weil das Konto keine E-Mail-Adresse hat, lässt sich ein vergessenes Passwort nicht selbst zurücksetzen. Lukas kann es im Supabase-Dashboard neu setzen.
 - Die Daten liegen in einem eigenen Supabase-Projekt „kartenmappe“ (kostenloser Tarif, Frankfurt), getrennt von Manna und Idle Church. Jedes Konto sieht nur die eigene Sammlung.
@@ -20,10 +26,13 @@ Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbeh
 
 **Unter der Haube**
 - Server-Einrichtung und Registrierungs-Funktion liegen in `supabase/`. Eine GitHub-Action hält das Projekt wach.
-- 76 Logik-Tests (davon 31 für Konto und Abgleich, darunter eine Zufallsprobe mit drei Geräten) und 13 Browser-Prüfungen. Die Konto-Prüfungen liefen zusätzlich gegen den echten Server, mit Wegwerf-Konten, die danach gelöscht wurden.
+- 80 Logik-Tests (darunter eine Zufallsprobe mit drei Geräten) und 13 Browser-Prüfungen. Die Konto-Prüfungen liefen zusätzlich gegen den echten Server, mit Wegwerf-Konten, die danach gelöscht wurden.
+- Unabhängige Sicherheits-Durchsicht des Konto-Teils: 2 schwere, 6 mittlere und 9 kleine Befunde. Behoben sind alle schweren, fünf der mittleren und acht der kleinen. Bewusst offen: Die Registrierung verrät, ob ein Nutzername vergeben ist (bauartbedingt), und ihre Begrenzung lässt sich nur insgesamt (10 Versuche je Stunde), nicht je Angreifer durchsetzen.
+- Server gehärtet: Konten entstehen nur über die eigene Registrierung, die öffentliche von Supabase ist gesperrt.
 
 **Bekannte Grenzen**
 - Auf einem echten iPhone noch nicht ausprobiert (Anmeldung, Passwortmanager, Abgleich beim Wechsel zwischen Apps).
+- Der letzte Lauf gegen die echte Kartendatenbank war wegen der Störung dort nicht möglich; geprüft wurde mit aufgezeichneten Antworten. Am Kartendaten-Teil hat sich seit 0.2.0 nur der Fehlertext geändert.
 - Höchstens 50 Konten und rund 3000 verschiedene Karten je Konto.
 
 ## 0.2.0 – 2. Dezember 2026 – Sammlung übernehmen, Daten absichern

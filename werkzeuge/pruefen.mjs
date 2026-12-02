@@ -375,7 +375,7 @@ async function offlinePruefen(seite, bild, kontext) {
   // Ein noch nie geladenes Set zeigt einen verständlichen Fehler
   await seite.goto(URL_APP + '#/set/sv04');
   await seite.waitForSelector('#nochmal', { timeout: 30000 });
-  assert.match(await text(seite, 'main'), /Keine Verbindung/);
+  assert.match(await text(seite, 'main'), /nicht erreichbar/);
   // Bereits geladene Sets kommen aus dem Cache
   await seite.goto(URL_APP + '#/sets');
   await seite.waitForSelector('.setzeile');
@@ -396,7 +396,7 @@ async function offlinePruefen(seite, bild, kontext) {
   await seite.click('.tabs [data-tab="suche"]');
   await seite.fill('#suchfeld', 'Evoli');
   await seite.waitForSelector('#nochmal', { timeout: 30000 });
-  assert.match(await text(seite, '#treffer'), /Keine Verbindung/);
+  assert.match(await text(seite, '#treffer'), /nicht erreichbar/);
   await bild('offline-suche');
   // Preise aktualisieren: bricht ab, alte Preise bleiben
   await seite.click('.tabs [data-tab="sammlung"]');
@@ -659,6 +659,37 @@ async function kontoBegegnung(handy, bild, kontext, fehler, neuesGeraet) {
   assert.deepEqual(await kartenIds(drittes), ['sv03.5-001', 'sv03.5-007']);
   await drittes.goto(URL_APP + '#/mehr');
   assert.match(await text(drittes, 'main'), /Sammlung aus dem Konto übernommen/);
+  // „Stand von davor zurückholen“ darf danach die Sammlung im Konto nicht verdrängen: die alte Gerätesammlung kommt dazu
+  await drittes.click('#zurueck');
+  await drittes.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('kartenmappe_stand')).karten).length === 3);
+  await abgleichen(drittes);
+  await abgleichen(zweites);
+  assert.deepEqual(await kartenIds(zweites), ['sv03.5-001', 'sv03.5-007', 'sv03.5-025'], 'nichts aus dem Konto ging verloren');
+  // Abgemeldet die Sammlung löschen und wieder anmelden: Das Konto darf dadurch NICHT geleert werden.
+  await drittes.goto(URL_APP + '#/mehr');
+  await drittes.click('#konto-block summary');
+  await drittes.click('[data-tun="abmelden"]');
+  await drittes.waitForSelector('#konto-form');
+  await drittes.click('#leeren');
+  await drittes.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('kartenmappe_stand')).karten).length === 0);
+  await anmelden(drittes, name, passwort);
+  await gesichert(drittes);
+  assert.deepEqual(await kartenIds(drittes), ['sv03.5-001', 'sv03.5-007', 'sv03.5-025'], 'die Sammlung kommt aus dem Konto zurück');
+  await abgleichen(zweites);
+  assert.equal((await kartenIds(zweites)).length, 3, 'andere Geräte behalten alles');
+  // Abgemeldet eine einzelne Karte entfernen, dann „zusammenführen“: Die Karte bleibt im Konto erhalten.
+  await drittes.click('#konto-block summary');
+  await drittes.click('[data-tun="abmelden"]');
+  await drittes.waitForSelector('#konto-form');
+  await drittes.goto(URL_APP + '#/sammlung/karte/sv03.5-007');
+  await drittes.waitForSelector('.varianten');
+  await drittes.click('[data-variante="normal"][data-schritt="-1"]');
+  await drittes.click('.blatt-zu');
+  await anmelden(drittes, name, passwort);
+  await drittes.waitForSelector('[data-klaeren="zusammen"]');
+  await drittes.click('[data-klaeren="zusammen"]');
+  await gesichert(drittes);
+  assert.deepEqual(await kartenIds(drittes), ['sv03.5-001', 'sv03.5-007', 'sv03.5-025'], '„Zusammenführen“ löscht nichts');
   // Passwort ändern: altes gilt nicht mehr, neues gilt
   await zweites.goto(URL_APP + '#/mehr');
   await zweites.click('#konto-block summary');
@@ -671,7 +702,7 @@ async function kontoBegegnung(handy, bild, kontext, fehler, neuesGeraet) {
   await viertes.waitForSelector('.formfehler');
   await anmelden(viertes, name, passwort + '-neu');
   await gesichert(viertes);
-  assert.deepEqual(await kartenIds(viertes), ['sv03.5-001', 'sv03.5-007']);
+  assert.deepEqual(await kartenIds(viertes), ['sv03.5-001', 'sv03.5-007', 'sv03.5-025']);
   if (!KONTO_ECHT) {
     // Der Server vergisst alle Zugänge (wie nach Ablauf): die App erneuert still und gleicht weiter ab
     konten.zugaenge.clear();
@@ -683,7 +714,7 @@ async function kontoBegegnung(handy, bild, kontext, fehler, neuesGeraet) {
     await viertes.click('[data-tun="abgleichen"]');
     await viertes.waitForSelector('.banner');
     assert.match(await text(viertes, '.banner'), /abgemeldet/);
-    assert.equal((await kartenIds(viertes)).length, 2);
+    assert.equal((await kartenIds(viertes)).length, 3);
     await anmelden(viertes, name, passwort + '-neu');
     await gesichert(viertes);
     await viertes.waitForSelector('.banner', { state: 'detached' });
@@ -703,7 +734,7 @@ async function kontoBegegnung(handy, bild, kontext, fehler, neuesGeraet) {
     await zweites.click('#konto-block summary');
     await zweites.click('[data-tun="loeschen"]');
     await zweites.waitForSelector('#konto-form');
-    assert.equal((await kartenIds(zweites)).length, 2);
+    assert.equal((await kartenIds(zweites)).length, 3);
   }
 }
 

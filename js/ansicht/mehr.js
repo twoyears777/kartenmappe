@@ -136,7 +136,7 @@ async function uebernehmen(modus) {
   // Bilder, Seltenheit und aktuelle Preise nachladen – mit allen eben übernommenen Karten.
   const { abgebrochen } = await preiseNeuAbrufen();
   const offen = unvollstaendige(holeStand()).length;
-  if (abgebrochen) melden('Keine Verbindung – Bilder und Preise kommen beim nächsten Aktualisieren');
+  if (abgebrochen) melden('Kartendatenbank nicht erreichbar – Bilder und Preise werden nachgeholt');
   else melden(offen ? `${offen} Karten konnten noch nicht vervollständigt werden – das wird nachgeholt` : 'Alle Karten vervollständigt');
 }
 

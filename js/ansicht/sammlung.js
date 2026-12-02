@@ -149,7 +149,7 @@ async function aktualisierenStarten(vonHand) {
   if (wurzel?.isConnected && wurzel.querySelector('#kopf')) kopf();
   const { gesamt, fehler, abgebrochen } = await lauf;
   if (abgebrochen) {
-    if (vonHand) melden('Keine Verbindung – Preise nicht aktualisiert');
+    if (vonHand) melden('Kartendatenbank nicht erreichbar – Preise nicht aktualisiert');
   } else if (fehler) {
     melden(`${gesamt - fehler} von ${gesamt} Preisen aktualisiert`);
   } else if (vonHand) {

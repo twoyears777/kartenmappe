@@ -88,7 +88,10 @@ export function banner(kennung, text, aktion) {
 export function fehlerText(fehler) {
   return fehler?.art === 'server'
     ? 'Die Kartendatenbank hat gerade ein Problem. Versuch es in ein paar Minuten noch einmal.'
-    : 'Keine Verbindung zur Kartendatenbank. Prüfe dein Internet und versuch es noch einmal.';
+    : navigator.onLine === false
+      ? 'Du bist gerade ohne Internet. Deine Sammlung kannst du trotzdem ansehen und ändern.'
+      // Das Gerät ist online, aber die Kartendatenbank antwortet nicht: Das liegt dann meist an ihr, nicht am Nutzer.
+      : 'Die Kartendatenbank ist gerade nicht erreichbar. Deine Sammlung ist davon nicht betroffen – versuch es später noch einmal.';
 }
 
 export function entprellen(fn, ms) {

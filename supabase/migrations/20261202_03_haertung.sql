@@ -64,3 +64,7 @@ end $$;
 revoke execute on function public.nur_kartenmappe_konten() from public, anon, authenticated;
 create trigger nur_kartenmappe_konten before insert on auth.users
 for each row execute function public.nur_kartenmappe_konten();
+
+-- Hinweise des Supabase-Sicherheitsprüfers, die bewusst so bleiben:
+-- * registrierungen: Zugriffsschutz an, keine Regeln – gewollt, nur die Edge-Funktion (Dienstschlüssel) greift zu.
+-- * konto_loeschen(): von angemeldeten Nutzern aufrufbar – gewollt, löscht ausschließlich das eigene Konto.
