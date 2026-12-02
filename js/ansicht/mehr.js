@@ -5,6 +5,8 @@ import { kennzahlen, ergaenzen, unvollstaendige } from '../logik/sammlung.js';
 import { arcaLesen } from '../logik/import.js';
 import { esc, melden, datumKurz } from './hilfen.js';
 import { fehlerProtokoll, geladeneVersion } from '../wache.js';
+import * as kontoBereich from './konto.js';
+import { holeStatus } from '../abgleich-dienst.js';
 
 let wurzel = null;
 let vorschau = null; // { karten, bericht, dateiname }
@@ -22,7 +24,9 @@ function zeichnen() {
   const vorherZahl = vorher ? kennzahlen(vorher.stand).stueck : 0;
   const gesichert = letzteSicherung();
   const tage = gesichert ? Math.floor((Date.now() - gesichert) / 86400000) : null;
+  const angemeldet = !['aus', 'abgelaufen'].includes(holeStatus().art);
   wurzel.innerHTML = `<h1>Mehr</h1>
+    <div id="konto-platz"></div>
     <section class="karte-block" id="import-block">
       <h2>Sammlung aus Arca übernehmen</h2>
       ${vorschau ? vorschauHtml(verschiedene) : `<p>Exportiere in Arca deine Sammlung als CSV-Datei und wähle sie hier aus. Vor dem Übernehmen siehst du, was in der Datei steckt.</p>
@@ -34,8 +38,8 @@ function zeichnen() {
       <p><button class="knopf zweit" id="zurueck">Stand von davor zurückholen</button></p>
     </section>` : ''}
     <section class="karte-block">
-      <h2>Sicherung</h2>
-      <p>Deine Sammlung liegt nur auf diesem Gerät. Speichere regelmäßig eine Sicherungsdatei, damit nichts verloren geht.</p>
+      <h2>Sicherungsdatei</h2>
+      <p>${angemeldet ? 'Deine Sammlung wird im Konto gesichert. Eine Sicherungsdatei ist zusätzlich möglich, z. B. zum Aufheben außerhalb der App.' : 'Deine Sammlung liegt nur auf diesem Gerät. Melde dich oben an oder speichere regelmäßig eine Sicherungsdatei, damit nichts verloren geht.'}</p>
       <p class="klein">${stueck ? (gesichert ? `Zuletzt als Datei exportiert: ${tage === 0 ? 'heute' : tage === 1 ? 'gestern' : 'vor ' + tage + ' Tagen'}.` : 'Du hast noch keine Sicherungsdatei gespeichert.') : ''}</p>
       <p><button class="knopf" id="export"${stueck ? '' : ' disabled'}>Sicherung speichern</button>
          <label class="knopf zweit">Sicherung einspielen<input type="file" id="import" accept="application/json,.json" hidden></label></p>
@@ -53,6 +57,7 @@ function zeichnen() {
       <h2>Zurücksetzen</h2>
       <p><button class="knopf gefahr" id="leeren"${stueck ? '' : ' disabled'}>Sammlung löschen</button></p>
     </section>`;
+  wurzel.querySelector('#konto-platz').replaceWith(kontoBereich.element());
   const beim = (wahl, ereignis, tun) => wurzel.querySelector(wahl)?.addEventListener(ereignis, tun);
   beim('#csv', 'change', csvGewaehlt);
   beim('#uebernehmen-ersetzen', 'click', () => uebernehmen('ersetzen'));
@@ -140,6 +145,7 @@ function diagnose() {
     `Kartenmappe ${geladeneVersion() || '?'}`,
     `Karten: ${stueck} (${verschiedene} verschiedene), Verlaufstage: ${stand.verlauf.length}`,
     `Speicher: ${Math.round(speicherBelegung() / 1024)} KB, Start: ${startZustand}, Problem: ${holeSpeicherProblem() || 'keins'}`,
+    `Konto: ${holeStatus().art}${holeStatus().text ? ' (' + holeStatus().text + ')' : ''}`,
     `Preise zuletzt: ${stand.preiseStand ? new Date(stand.preiseStand).toISOString() : 'nie'}`,
     `Als App installiert: ${matchMedia('(display-mode: standalone)').matches || navigator.standalone === true ? 'ja' : 'nein'}, online: ${navigator.onLine}`,
     `Gerät: ${navigator.userAgent}`,
@@ -196,6 +202,9 @@ async function einspielen(e) {
   melden('Sicherung eingespielt.' + (rueckholbar ? '' : OHNE_RUECKWEG));
 }
 
+kontoBereich.beiWechsel(() => aktualisieren());
+
 export function aktualisieren() {
-  if (wurzel?.isConnected && wurzel.querySelector('#export') && !vorschau) zeichnen();
+  // Nicht neu zeichnen, während eine Import-Vorschau offen ist oder jemand im Konto-Formular tippt.
+  if (wurzel?.isConnected && wurzel.querySelector('#export') && !vorschau && !kontoBereich.wirdBenutzt()) zeichnen();
 }

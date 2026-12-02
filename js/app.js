@@ -6,6 +6,7 @@ import * as sets from './ansicht/sets.js';
 import * as mehr from './ansicht/mehr.js';
 import * as blatt from './ansicht/karte.js';
 import * as wache from './wache.js';
+import * as abgleichDienst from './abgleich-dienst.js';
 
 const haupt = document.querySelector('#haupt');
 const ansichten = {
@@ -74,6 +75,7 @@ beiAenderung(() => {
 });
 
 wache.starten();
+abgleichDienst.starten();
 vervollstaendigen(); // holt nach, was beim letzten Mal ohne Netz eingetragen wurde
 
 window.addEventListener('hashchange', route);

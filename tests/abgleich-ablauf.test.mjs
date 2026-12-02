@@ -1,0 +1,188 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { abgleichen, ersteBegegnung, fuersKonto } from '../js/logik/abgleich-ablauf.js';
+import { fingerabdruck } from '../js/logik/abgleich.js';
+import { leererStand, setzeAnzahl, ergaenzen } from '../js/logik/sammlung.js';
+
+const T = 1_800_000_000_000;
+const kopie = (s) => JSON.parse(JSON.stringify(s));
+
+// Nachbau des Kontos: eine Zeile mit Daten und Fassung, wie die Datenbank.
+function konto() {
+  const k = {
+    zeile: null, holungen: 0, schreibungen: 0, vorDemSchreiben: null,
+    async holen() { k.holungen++; return k.zeile ? kopie(k.zeile) : null; },
+    async anlegen(stand) {
+      k.vorDemSchreiben?.();
+      if (k.zeile) return null;
+      k.schreibungen++;
+      k.zeile = { daten: kopie(stand), fassung: 1 };
+      return 1;
+    },
+    async aendern(stand, fassung) {
+      k.vorDemSchreiben?.();
+      if (!k.zeile || k.zeile.fassung !== fassung) return null;
+      k.schreibungen++;
+      k.zeile = { daten: kopie(stand), fassung: fassung + 1 };
+      return k.zeile.fassung;
+    },
+  };
+  return k;
+}
+function geraet(stand = leererStand()) {
+  const g = { stand, uebernahmen: 0, lesen: () => g.stand, uebernehmen(s) { g.stand = ergaenzen(kopie(s)); g.uebernahmen++; } };
+  return g;
+}
+const A = { id: 'a-1', name: 'A' };
+const B = { id: 'b-1', name: 'B' };
+const jetzt = () => T + 1000;
+
+test('Erstes Gerät lädt hoch, zweites lädt herunter, danach ist Ruhe', async () => {
+  const k = konto();
+  const handy = geraet();
+  setzeAnzahl(handy.stand, A, 'normal', 2, T);
+  assert.deepEqual(await abgleichen(handy, k, jetzt), { geraetGeaendert: false, kontoGeaendert: true, karten: 2 });
+  const rechner = geraet();
+  assert.deepEqual(await abgleichen(rechner, k, jetzt), { geraetGeaendert: true, kontoGeaendert: false, karten: 2 });
+  assert.deepEqual(rechner.stand.karten['a-1'].varianten, { normal: 2 });
+  const vorher = k.schreibungen;
+  assert.deepEqual(await abgleichen(handy, k, jetzt), { geraetGeaendert: false, kontoGeaendert: false, karten: 2 });
+  assert.deepEqual(await abgleichen(rechner, k, jetzt), { geraetGeaendert: false, kontoGeaendert: false, karten: 2 });
+  assert.equal(k.schreibungen, vorher, 'ohne Änderung wird nichts geschrieben');
+});
+
+test('Beide Geräte ändern ohne Netz, dann gleichen beide ab: nichts geht verloren', async () => {
+  const k = konto();
+  const handy = geraet();
+  const rechner = geraet();
+  setzeAnzahl(handy.stand, A, 'normal', 1, T);
+  await abgleichen(handy, k, jetzt);
+  await abgleichen(rechner, k, jetzt);
+  setzeAnzahl(handy.stand, A, 'normal', 3, T + 10);
+  setzeAnzahl(rechner.stand, B, 'holo', 1, T + 20);
+  setzeAnzahl(rechner.stand, A, 'normal', 0, T + 5); // älter als die Änderung am Handy
+  await abgleichen(handy, k, jetzt);
+  await abgleichen(rechner, k, jetzt);
+  await abgleichen(handy, k, jetzt);
+  assert.equal(fingerabdruck(handy.stand), fingerabdruck(rechner.stand));
+  assert.deepEqual(handy.stand.karten['a-1'].varianten, { normal: 3 });
+  assert.deepEqual(handy.stand.karten['b-1'].varianten, { holo: 1 });
+});
+
+test('Ein anderes Gerät speichert genau dazwischen: der Durchgang beginnt neu und übernimmt dessen Änderung', async () => {
+  const k = konto();
+  const handy = geraet();
+  const rechner = geraet();
+  setzeAnzahl(handy.stand, A, 'normal', 1, T);
+  await abgleichen(handy, k, jetzt);
+  await abgleichen(rechner, k, jetzt);
+  setzeAnzahl(handy.stand, A, 'normal', 2, T + 10);
+  setzeAnzahl(rechner.stand, B, 'normal', 1, T + 11);
+  let einmal = true;
+  k.vorDemSchreiben = () => {
+    if (!einmal) return;
+    einmal = false;
+    k.vorDemSchreiben = null;
+    // Der Rechner schiebt sich dazwischen (direkt in die „Datenbank“).
+    k.zeile = { daten: fuersKonto(kopie(rechner.stand)), fassung: k.zeile.fassung + 1 };
+  };
+  const ergebnis = await abgleichen(handy, k, jetzt);
+  assert.equal(ergebnis.kontoGeaendert, true);
+  assert.equal(ergebnis.geraetGeaendert, true);
+  assert.deepEqual(Object.keys(k.zeile.daten.karten).sort(), ['a-1', 'b-1']);
+  assert.deepEqual(k.zeile.daten.karten['a-1'].varianten, { normal: 2 });
+  assert.deepEqual(Object.keys(handy.stand.karten).sort(), ['a-1', 'b-1']);
+});
+
+test('Änderung am Gerät während des Holens ist im selben Durchgang dabei', async () => {
+  const k = konto();
+  const handy = geraet();
+  setzeAnzahl(handy.stand, A, 'normal', 1, T);
+  await abgleichen(handy, k, jetzt);
+  const original = k.holen;
+  k.holen = async () => {
+    const r = await original();
+    setzeAnzahl(handy.stand, B, 'normal', 1, T + 50); // Nutzer tippt, während die Antwort unterwegs ist
+    return r;
+  };
+  await abgleichen(handy, k, jetzt);
+  assert.ok(k.zeile.daten.karten['b-1']);
+});
+
+test('Dauernd dazwischenfunkende Geräte: der Abgleich gibt mit klarer Meldung auf, statt endlos zu laufen', async () => {
+  const k = konto();
+  const handy = geraet();
+  setzeAnzahl(handy.stand, A, 'normal', 1, T);
+  await abgleichen(handy, k, jetzt);
+  setzeAnzahl(handy.stand, A, 'normal', 2, T + 1);
+  k.aendern = async () => null;
+  await assert.rejects(abgleichen(handy, k, jetzt), (e) => e.art === 'beschaeftigt');
+  assert.ok(k.holungen <= 6);
+});
+
+test('Fehler des Kontos werden durchgereicht und lassen das Gerät unberührt', async () => {
+  const handy = geraet();
+  setzeAnzahl(handy.stand, A, 'normal', 1, T);
+  const vorher = kopie(handy.stand);
+  const kaputt = { holen: async () => { throw Object.assign(new Error('offline'), { art: 'offline' }); } };
+  await assert.rejects(abgleichen(handy, kaputt, jetzt), (e) => e.art === 'offline');
+  assert.deepEqual(handy.stand, vorher);
+  // Schreiben scheitert: das Gerät behält trotzdem das Zusammengeführte (nichts Halbes)
+  const k = konto();
+  k.zeile = { daten: { karten: { 'b-1': { varianten: { normal: 1 }, geaendert: T, seit: T } } }, fassung: 4 };
+  k.aendern = async () => { throw Object.assign(new Error('server'), { art: 'server' }); };
+  await assert.rejects(abgleichen(handy, k, jetzt), (e) => e.art === 'server');
+  assert.deepEqual(Object.keys(handy.stand.karten).sort(), ['a-1', 'b-1']);
+});
+
+test('Unlesbare Daten im Konto zerstören die Sammlung des Geräts nicht', async () => {
+  for (const muell of ['text', 42, [], { karten: 'x' }, { karten: { 'a-1': null } }, null]) {
+    const k = konto();
+    k.zeile = { daten: muell, fassung: 1 };
+    const handy = geraet();
+    setzeAnzahl(handy.stand, A, 'normal', 2, T);
+    await abgleichen(handy, k, jetzt);
+    assert.deepEqual(handy.stand.karten['a-1'].varianten, { normal: 2 });
+    assert.deepEqual(k.zeile.daten.karten['a-1'].varianten, { normal: 2 }, 'das Konto wird mit dem guten Stand repariert');
+  }
+});
+
+test('Nur neue Preise: das Konto wird höchstens alle paar Stunden nachgezogen', async () => {
+  const k = konto();
+  const handy = geraet();
+  setzeAnzahl(handy.stand, A, 'normal', 1, T);
+  handy.stand.preiseStand = T;
+  await abgleichen(handy, k, jetzt);
+  handy.stand.preiseStand = T + 60 * 60 * 1000;
+  assert.equal((await abgleichen(handy, k, jetzt)).kontoGeaendert, false);
+  handy.stand.preiseStand = T + 7 * 60 * 60 * 1000;
+  assert.equal((await abgleichen(handy, k, jetzt)).kontoGeaendert, true);
+  handy.stand.verlauf.push({ datum: '2026-12-03', wert: 1, karten: 1 });
+  assert.equal((await abgleichen(handy, k, jetzt)).kontoGeaendert, true, 'neuer Verlaufstag');
+});
+
+test('fuersKonto enthält die Sammlung, aber nichts Gerätebezogenes', () => {
+  const s = leererStand();
+  setzeAnzahl(s, A, 'normal', 1, T);
+  s.irgendwas = 'nur lokal';
+  assert.deepEqual(Object.keys(fuersKonto(s)).sort(), ['entfernt', 'karten', 'verlauf', 'version']);
+});
+
+test('Erste Begegnung von Gerät und Konto', () => {
+  const leer = leererStand();
+  const voll = leererStand();
+  setzeAnzahl(voll, A, 'normal', 1, T);
+  const anders = leererStand();
+  setzeAnzahl(anders, B, 'normal', 1, T);
+  const fern = (s) => ({ daten: fuersKonto(s), fassung: 1 });
+  assert.equal(ersteBegegnung(leer, null, null, 'u1'), 'gleich');
+  assert.equal(ersteBegegnung(voll, null, null, 'u1'), 'hochladen');
+  assert.equal(ersteBegegnung(voll, fern(leer), null, 'u1'), 'hochladen');
+  assert.equal(ersteBegegnung(leer, fern(voll), null, 'u1'), 'herunterladen');
+  assert.equal(ersteBegegnung(voll, fern(voll), null, 'u1'), 'gleich');
+  assert.equal(ersteBegegnung(voll, fern(anders), 'u1', 'u1'), 'gleich', 'Gerät gehörte schon zu diesem Konto');
+  assert.equal(ersteBegegnung(voll, fern(anders), null, 'u1'), 'fragen', 'Gerät mit eigener Sammlung trifft auf Konto mit anderer');
+  assert.equal(ersteBegegnung(voll, fern(anders), 'u2', 'u1'), 'fragen', 'Gerät gehörte zu einem anderen Konto');
+  assert.equal(ersteBegegnung(voll, null, 'u2', 'u1'), 'fragen', 'fremde Sammlung nicht ungefragt in ein neues Konto laden');
+  assert.equal(ersteBegegnung(voll, { daten: 'kaputt', fassung: 1 }, null, 'u1'), 'hochladen');
+});

@@ -176,3 +176,19 @@ select { flex: 0 1 auto; max-width: 52%; text-overflow: ellipsis; }
 .bericht .warn { color: var(--schlecht); margin-top: 6px; }
 details summary { cursor: pointer; color: var(--leise); font-size: 0.9rem; padding: 6px 0; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; background: var(--grund); border: 1px solid var(--linie); border-radius: 10px; padding: 10px; }
+
+/* Konto */
+#konto-block form label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--leise); margin-bottom: 10px; }
+#konto-block form input {
+  display: block; width: 100%; min-height: 46px; margin-top: 4px; padding: 0 14px;
+  border: 1px solid var(--linie); border-radius: 12px; background: var(--grund); color: var(--tinte); font: inherit; font-size: 1rem;
+}
+.formfehler { color: var(--schlecht); font-weight: 600; }
+.status { display: flex; align-items: baseline; gap: 8px; }
+.punkt { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--leise); transform: translateY(-1px); }
+.punkt.gut { background: var(--gut); }
+.punkt.warn { background: var(--schlecht); }
+.staende { list-style: none; margin: 0 0 12px; padding: 0; }
+.staende li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--linie); }
+.staende li > span { display: flex; flex-direction: column; }
+.staende .knopf { margin: 0; min-height: 38px; }

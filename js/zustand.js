@@ -202,8 +202,11 @@ export function importieren(karten, modus) {
 export function ersetzen(neu, grund = 'Sicherung eingespielt') {
   return grosserEingriff(grund, () => {
     neu = ergaenzen(neu);
+    const jetzt = Date.now();
     // Was es bisher gab und im neuen Stand fehlt, gilt als entfernt (wichtig für den Abgleich zwischen Geräten).
-    for (const id of Object.keys(stand.karten)) if (!neu.karten[id]) neu.entfernt[id] = Date.now();
+    for (const id of Object.keys(stand.karten)) if (!neu.karten[id]) neu.entfernt[id] = jetzt;
+    // Ersetzen ist eine bewusste Handlung von jetzt: Sie soll beim Abgleich gegen ältere Stände anderer Geräte gewinnen.
+    for (const k of Object.values(neu.karten)) k.geaendert = jetzt;
     stand = neu;
   });
 }
@@ -213,6 +216,29 @@ export function leeren() {
 }
 
 export const holeVorher = () => speicher.vorherLesen(lager);
+export const holeLager = () => lager;
+
+// Übernimmt einen fertig zusammengeführten Stand aus dem Abgleich – ohne Änderungszeiten anzufassen.
+// kennung: wer die Änderung auslöst; Beobachter bekommen sie mit und können eigene Änderungen erkennen.
+let ausloeser = null;
+export const holeAusloeser = () => ausloeser;
+export function uebernehmen(neu, kennung = 'abgleich') {
+  stand = ergaenzen(neu);
+  ausloeser = kennung;
+  try {
+    sichern();
+  } finally {
+    ausloeser = null;
+  }
+  vervollstaendigen();
+}
+
+// Wie uebernehmen, hebt aber vorher den jetzigen Stand zum Zurückholen auf (z. B. „Sammlung aus dem Konto nehmen“).
+export function uebernehmenMitRueckweg(neu, grund) {
+  const gemerkt = speicher.vorherMerken(lager, grund, Date.now());
+  uebernehmen(neu);
+  return gemerkt !== 'fehler';
+}
 
 // Holt den Stand vor dem letzten großen Eingriff zurück.
 export function zurueckholen() {

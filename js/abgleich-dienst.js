@@ -1,0 +1,207 @@
+// Abgleich-Dienst: hält die Sammlung des Geräts und die im Konto von selbst auf demselben Stand.
+// Die Regeln stehen in js/logik/abgleich.js und abgleich-ablauf.js; hier steht nur, WANN abgeglichen wird
+// und was die Oberfläche darüber erfährt.
+import { erstelleKonto } from './daten/konto.js';
+import { erstelleWolke } from './daten/wolke.js';
+import { abgleichen, ersteBegegnung } from './logik/abgleich-ablauf.js';
+import { zusammenfuehren } from './logik/abgleich.js';
+import { kennzahlen } from './logik/sammlung.js';
+import { holeStand, holeLager, uebernehmen, uebernehmenMitRueckweg, ersetzen, beiAenderung as beiSammlungsAenderung, holeAusloeser } from './zustand.js';
+
+const GEHOERT = 'kartenmappe_geraet_konto'; // zu welchem Konto die Sammlung dieses Geräts gehört
+const NACH_AENDERUNG = 4000;   // so lange nach der letzten Änderung warten, dann sichern
+const REGELMAESSIG = 5 * 60 * 1000;
+
+const lager = holeLager();
+export const konto = erstelleKonto({ speicher: lager });
+const wolke = erstelleWolke(konto);
+const hoerer = new Set();
+
+// art: 'aus' (nicht angemeldet) | 'bereit' (gesichert) | 'offen' (Änderungen warten) | 'laeuft' | 'offline' | 'fehler'
+//      | 'klaeren' (Nutzer muss entscheiden, siehe frage) | 'abgelaufen' (neu anmelden)
+let status = { art: konto.sitzung() ? 'offen' : 'aus', zeit: 0, text: '' };
+let frage = null;      // { karten, imKonto } bei art 'klaeren'
+let uhr = null;
+let laeuft = null;
+let fehlversuche = 0;
+let absichtlich = false; // gerade meldet sich der Nutzer selbst ab (kein „abgelaufen“ melden)
+
+export const holeStatus = () => ({ ...status, frage, name: konto.sitzung()?.name || '' });
+export function beiStatus(h) {
+  hoerer.add(h);
+  return () => hoerer.delete(h);
+}
+function setze(art, text = '') {
+  status = { art, zeit: art === 'bereit' ? Date.now() : status.zeit, text };
+  for (const h of hoerer) {
+    try {
+      h(holeStatus());
+    } catch (fehler) {
+      console.error(fehler);
+    }
+  }
+}
+
+const gehoert = () => {
+  try {
+    return lager.getItem(GEHOERT);
+  } catch {
+    return null;
+  }
+};
+const gehoertSetzen = (nutzer) => {
+  try {
+    if (nutzer) lager.setItem(GEHOERT, nutzer);
+    else lager.removeItem(GEHOERT);
+  } catch { /* dann wird beim nächsten Start noch einmal gefragt */ }
+};
+
+const geraet = { lesen: holeStand, uebernehmen: (stand) => uebernehmen(stand, 'abgleich') };
+
+function planen(ms) {
+  clearTimeout(uhr);
+  if (!konto.sitzung() || status.art === 'klaeren') return;
+  uhr = setTimeout(jetztAbgleichen, ms);
+}
+
+// Führt einen Abgleich aus (nie zwei gleichzeitig). Rückgabe: true bei Erfolg.
+export function jetztAbgleichen() {
+  if (laeuft) return laeuft;
+  clearTimeout(uhr);
+  const sitzung = konto.sitzung();
+  if (!sitzung) return Promise.resolve(false);
+  laeuft = (async () => {
+    setze('laeuft');
+    try {
+      // Erste Begegnung dieses Geräts mit diesem Konto: nichts ungefragt vermischen.
+      if (gehoert() !== sitzung.nutzer) {
+        const fern = await wolke.holen();
+        const lokal = holeStand();
+        if (ersteBegegnung(lokal, fern, gehoert(), sitzung.nutzer) === 'fragen') {
+          frage = { karten: kennzahlen(lokal).stueck, imKonto: fern ? kennzahlen(zusammenfuehren(fern.daten, null)).stueck : 0 };
+          setze('klaeren');
+          return false;
+        }
+        gehoertSetzen(sitzung.nutzer);
+      }
+      await abgleichen(geraet, wolke);
+      fehlversuche = 0;
+      setze('bereit');
+      return true;
+    } catch (fehler) {
+      fehlversuche += 1;
+      if (fehler.art === 'abgelaufen') setze('abgelaufen', fehler.message);
+      else if (fehler.art === 'offline') setze('offline', 'Wartet auf Internet');
+      else setze('fehler', fehler.message || 'Abgleich fehlgeschlagen');
+      // Erneut versuchen: erst schnell, dann mit wachsendem Abstand (höchstens alle 5 Minuten).
+      if (fehler.art !== 'abgelaufen' && fehler.art !== 'zu_gross') planen(fehler.art === 'beschaeftigt' ? 5000 : Math.min(REGELMAESSIG, 15000 * 2 ** Math.min(fehlversuche - 1, 5)));
+      return false;
+    } finally {
+      laeuft = null;
+    }
+  })();
+  return laeuft;
+}
+
+// Antwort auf die Frage bei der ersten Begegnung.
+//   'zusammen' – beide Sammlungen zusammenführen     'konto' – die Sammlung aus dem Konto nehmen (die des Geräts lässt sich zurückholen)
+export async function klaeren(wahl) {
+  const sitzung = konto.sitzung();
+  if (!sitzung || status.art !== 'klaeren') return false;
+  if (wahl === 'konto') {
+    setze('laeuft');
+    try {
+      const fern = await wolke.holen();
+      uebernehmenMitRueckweg(zusammenfuehren(fern?.daten, null), 'Sammlung aus dem Konto übernommen');
+    } catch (fehler) {
+      setze('klaeren', fehler.message);
+      return false;
+    }
+  }
+  gehoertSetzen(sitzung.nutzer);
+  frage = null;
+  status = { ...status, art: 'offen' };
+  return jetztAbgleichen();
+}
+
+export async function anmelden(name, passwort, neu) {
+  await (neu ? konto.registrieren(name, passwort) : konto.anmelden(name, passwort));
+  frage = null;
+  status = { ...status, art: 'offen' };
+  return jetztAbgleichen();
+}
+
+export async function abmelden() {
+  clearTimeout(uhr);
+  absichtlich = true;
+  try {
+    await konto.abmelden();
+  } finally {
+    absichtlich = false;
+  }
+  frage = null;
+  setze('aus');
+}
+
+export async function kontoLoeschen() {
+  clearTimeout(uhr);
+  absichtlich = true;
+  try {
+    await konto.loeschen();
+  } catch (fehler) {
+    // Anmeldung dabei abgelaufen: Das Konto besteht noch; deutlich sagen, dass neu angemeldet werden muss.
+    if (fehler.art === 'abgelaufen') setze('abgelaufen', fehler.message);
+    throw fehler;
+  } finally {
+    absichtlich = false;
+  }
+  gehoertSetzen(null);
+  frage = null;
+  setze('aus');
+}
+
+// Frühere Tagesstände aus dem Konto: [{ tag, karten, verschiedene, daten }]
+export async function fruehereStaende() {
+  return (await wolke.staende()).map((z) => {
+    const stand = zusammenfuehren(z.daten, null);
+    return { tag: z.tag, ...kennzahlen(stand), daten: stand };
+  });
+}
+
+// Holt einen früheren Stand zurück: Er ersetzt die Sammlung (lässt sich unter „Mehr“ zurücknehmen) und gilt als neueste Änderung.
+export function standZurueckholen(daten, tag) {
+  const rueckholbar = ersetzen(daten, `Stand vom ${tag} zurückgeholt`);
+  planen(500);
+  return rueckholbar;
+}
+
+export function starten() {
+  // Änderungen an der Sammlung: kurz warten (mehrere Tipps sammeln), dann sichern.
+  beiSammlungsAenderung(() => {
+    if (!konto.sitzung() || holeAusloeser() === 'abgleich') return;
+    if (status.art === 'bereit') setze('offen');
+    planen(NACH_AENDERUNG);
+  });
+  konto.beiAenderung((sitzung) => {
+    if (!sitzung && !absichtlich && status.art !== 'aus' && status.art !== 'abgelaufen') setze('abgelaufen', 'Die Anmeldung ist abgelaufen. Bitte melde dich neu an.');
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'kartenmappe_konto' || e.key === null) {
+      konto.neuLesen();
+      if (konto.sitzung() && status.art === 'aus') planen(0);
+      if (!konto.sitzung() && status.art !== 'aus') setze('aus');
+    }
+  });
+  window.addEventListener('online', () => planen(0));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (Date.now() - status.zeit > 60000) planen(0);
+    } else if (status.art === 'offen') {
+      jetztAbgleichen(); // App wird verlassen: Ausstehendes sofort sichern
+    }
+  });
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && konto.sitzung() && !laeuft) planen(0);
+  }, REGELMAESSIG);
+  if (konto.sitzung()) planen(300);
+}

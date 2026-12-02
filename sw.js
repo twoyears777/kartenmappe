@@ -2,7 +2,7 @@
 // App-Dateien: beim Einrichten vorab in den Cache (damit die App schon nach dem ersten Öffnen ohne Internet startet),
 //              danach „Netz zuerst“ (Updates kommen sofort an, ohne Netz hilft der Cache).
 // Kartenbilder: „Cache zuerst“ (ändern sich nie, sparen Daten); gemerkt werden nur erfolgreich geladene Bilder.
-const APP = 'kartenmappe-app-v2';
+const APP = 'kartenmappe-app-v3';
 const BILDER = 'kartenmappe-bilder-v2';
 const MAX_BILDER = 1500;
 
@@ -16,18 +16,25 @@ const GRUNDAUSSTATTUNG = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
+  'js/abgleich-dienst.js',
   'js/app.js',
   'js/version.js',
   'js/wache.js',
   'js/zustand.js',
   'js/ansicht/hilfen.js',
   'js/ansicht/karte.js',
+  'js/ansicht/konto.js',
   'js/ansicht/mehr.js',
   'js/ansicht/sammlung.js',
   'js/ansicht/sets.js',
   'js/ansicht/suche.js',
   'js/daten/api.js',
+  'js/daten/konfig.js',
+  'js/daten/konto.js',
   'js/daten/speicher.js',
+  'js/daten/wolke.js',
+  'js/logik/abgleich-ablauf.js',
+  'js/logik/abgleich.js',
   'js/logik/import.js',
   'js/logik/preise.js',
   'js/logik/sammlung.js',

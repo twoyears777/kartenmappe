@@ -27,6 +27,74 @@ await mkdir(ZIEL, { recursive: true });
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
 const browser = await chromium.launch(proxy ? { proxy: { server: proxy, bypass: 'localhost,127.0.0.1' } } : {});
 const ergebnisse = [];
+
+// ---------- Nachbau des Konto-Servers (nur ohne LIVE): Konten, Zugänge, eine Sammlung je Konto, Tagesstände ----------
+const KONTO_SERVER = /^https:\/\/ooyidrnrxhbxlfohvxrm\.supabase\.co\//;
+const konten = { nutzer: new Map(), zugaenge: new Map(), erneuerer: new Map(), sammlungen: new Map(), staende: new Map(), nr: 0 };
+async function kontoServer(route) {
+  const anfrage = route.request();
+  const kopf = { ...CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+  const antwort = (status, daten) => route.fulfill({ status, headers: kopf, contentType: 'application/json', body: daten === undefined ? '' : JSON.stringify(daten) });
+  if (anfrage.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: kopf });
+  const u = new URL(anfrage.url());
+  const koerper = anfrage.postData() ? JSON.parse(anfrage.postData()) : undefined;
+  const wer = konten.zugaenge.get((anfrage.headers().authorization || '').replace('Bearer ', ''));
+  const sitzung = (id, name) => {
+    const zugang = 'z' + ++konten.nr;
+    konten.zugaenge.set(zugang, id);
+    konten.erneuerer.set('e' + konten.nr, id);
+    return { access_token: zugang, refresh_token: 'e' + konten.nr, expires_in: 3600, user: { id, user_metadata: { name } } };
+  };
+  if (u.pathname === '/functions/v1/registrieren') {
+    if (konten.nutzer.has(koerper.name)) return antwort(409, { fehler: 'vergeben' });
+    konten.nutzer.set(koerper.name, { id: 'id-' + koerper.name, passwort: koerper.passwort });
+    return antwort(200, { ok: true });
+  }
+  if (u.pathname === '/auth/v1/token' && u.searchParams.get('grant_type') === 'password') {
+    const name = koerper.email.split('@')[0];
+    const k = konten.nutzer.get(name);
+    return k && k.passwort === koerper.password ? antwort(200, sitzung(k.id, name)) : antwort(400, { error_code: 'invalid_credentials' });
+  }
+  if (u.pathname === '/auth/v1/token') {
+    const id = konten.erneuerer.get(koerper.refresh_token);
+    if (!id) return antwort(400, { error_code: 'refresh_token_not_found' });
+    konten.erneuerer.delete(koerper.refresh_token);
+    return antwort(200, sitzung(id, id.replace('id-', '')));
+  }
+  if (u.pathname === '/auth/v1/logout') return antwort(204);
+  if (!wer) return antwort(401, { message: 'JWT expired' });
+  if (u.pathname === '/auth/v1/user') {
+    [...konten.nutzer.values()].find((k) => k.id === wer).passwort = koerper.password;
+    return antwort(200, { id: wer });
+  }
+  if (u.pathname === '/rest/v1/rpc/konto_loeschen') {
+    for (const [n, k] of konten.nutzer) if (k.id === wer) konten.nutzer.delete(n);
+    konten.sammlungen.delete(wer);
+    konten.staende.delete(wer);
+    return antwort(204);
+  }
+  if (u.pathname === '/rest/v1/sammlung_staende') return antwort(200, konten.staende.get(wer) || []);
+  if (u.pathname === '/rest/v1/sammlungen') {
+    const zeile = konten.sammlungen.get(wer);
+    const tagesstand = (daten) => konten.staende.set(wer, [{ tag: new Date().toISOString().slice(0, 10), daten }, ...(konten.staende.get(wer) || []).filter((z) => z.tag !== new Date().toISOString().slice(0, 10))]);
+    if (anfrage.method() === 'GET') return antwort(200, zeile ? [zeile] : []);
+    if (anfrage.method() === 'POST') {
+      if (![...konten.nutzer.values()].some((k) => k.id === wer)) return antwort(409, { code: '23503' }); // Konto gelöscht
+      if (zeile) return antwort(409, { code: '23505' });
+      konten.sammlungen.set(wer, { daten: koerper.daten, fassung: 1, geaendert: new Date().toISOString() });
+      tagesstand(koerper.daten);
+      return antwort(201, [{ fassung: 1 }]);
+    }
+    if (anfrage.method() === 'PATCH') {
+      if (!zeile || 'eq.' + zeile.fassung !== u.searchParams.get('fassung')) return antwort(200, []);
+      zeile.daten = koerper.daten;
+      zeile.fassung += 1;
+      tagesstand(koerper.daten);
+      return antwort(200, [{ fassung: zeile.fassung }]);
+    }
+  }
+  return antwort(404, {});
+}
 let bildNr = 0;
 
 // Führt eine benannte Prüfung in einem frischen Browser-Profil aus.
@@ -44,6 +112,7 @@ async function pruefung(name, ablauf, optionen = HANDY) {
       }
     });
     await kontext.route(/^https:\/\/assets\.tcgdex\.net\//, (r) => r.fulfill({ path: 'icons/icon-192.png', contentType: 'image/png' }));
+    await kontext.route(KONTO_SERVER, kontoServer);
   }
   const seite = await kontext.newPage();
   const fehler = [];
@@ -58,17 +127,42 @@ async function pruefung(name, ablauf, optionen = HANDY) {
     if (breit) fehler.push(`${titel}: Seite läuft seitlich über`);
     await seite.screenshot({ path: `${ZIEL}/${String(++bildNr).padStart(2, '0')}-${titel}.png` });
   };
+  // Weitere „Geräte“ (eigene Browser-Profile) für Prüfungen mit mehreren Geräten.
+  const weitere = [];
+  const neuesGeraet = async () => {
+    const k = await browser.newContext({ serviceWorkers: 'block', ...optionen });
+    if (!LIVE) {
+      await k.route(/^https:\/\/api\.tcgdex\.net\//, async (r) => {
+        const u = new URL(r.request().url());
+        try {
+          await r.fulfill({ contentType: 'application/json', headers: CORS, body: await readFile(musterDatei(decodeURIComponent(u.pathname.replace('/v2/de', '') + u.search))) });
+        } catch {
+          await r.fulfill({ status: 404, contentType: 'application/json', headers: CORS, body: '{}' });
+        }
+      });
+      await k.route(/^https:\/\/assets\.tcgdex\.net\//, (r) => r.fulfill({ path: 'icons/icon-192.png', contentType: 'image/png' }));
+      await k.route(KONTO_SERVER, kontoServer);
+    }
+    const s2 = await k.newPage();
+    s2.on('console', (m) => m.type() === 'error' && !m.text().includes('Failed to load resource') && fehler.push('Konsole (weiteres Gerät): ' + m.text()));
+    s2.on('pageerror', (e) => fehler.push('Skriptfehler (weiteres Gerät): ' + e.message));
+    weitere.push(k);
+    return s2;
+  };
   const start = Date.now();
   try {
-    await ablauf(seite, bild, kontext, fehler);
+    await ablauf(seite, bild, kontext, fehler, neuesGeraet);
     if (fehler.length) throw new Error(fehler.join('\n'));
     ergebnisse.push({ name, ok: true, ms: Date.now() - start });
     console.log(`ok   ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
   } catch (e) {
     await seite.screenshot({ path: `${ZIEL}/FEHLER-${name.replace(/[^a-z0-9]+/gi, '-')}.png` }).catch(() => {});
+    let n = 1;
+    for (const k of weitere) for (const s2 of k.pages()) await s2.screenshot({ path: `${ZIEL}/FEHLER-${name.replace(/[^a-z0-9]+/gi, '-')}-geraet${++n}.png` }).catch(() => {});
     ergebnisse.push({ name, ok: false, grund: e.message });
     console.log(`FEHLER ${name}\n     ${e.message.split('\n').join('\n     ')}`);
   }
+  for (const k of weitere) await k.close();
   await kontext.close();
 }
 
@@ -358,7 +452,7 @@ async function offlineStart(seite, bild, kontext) {
   await seite.waitForSelector('#liste .kachel');
   // Schon nach dem allerersten Öffnen muss die App ohne Internet starten (wichtig direkt nach „Zum Home-Bildschirm“).
   await seite.evaluate(() => navigator.serviceWorker.ready);
-  await seite.waitForFunction(async () => (await (await caches.open('kartenmappe-app-v2')).keys()).length >= 20, null, { timeout: 20000 });
+  await seite.waitForFunction(async () => (await (await caches.open('kartenmappe-app-v3')).keys()).length >= 20, null, { timeout: 20000 });
   await kontext.setOffline(true);
   await seite.reload();
   await seite.waitForSelector('#liste .kachel', { timeout: 20000 });
@@ -412,7 +506,206 @@ async function importWaehrendPreislauf(seite, bild, kontext) {
   await seite.waitForFunction(() => { const k = JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-007']; return k && k.varianten.normal === 2 && !k.geraten; }, null, { timeout: 60000 });
 }
 
-// ---------- 10. Echter Export (nur wenn angegeben) ----------
+// ---------- 10. Konto: zwei Geräte gleichen ab ----------
+const kartenIds = async (seite) => Object.keys((await stand(seite)).karten).sort();
+async function anmelden(seite, name, passwort, neu = false) {
+  await seite.goto(URL_APP + '#/mehr');
+  await seite.fill('#konto-form [name="name"]', name);
+  await seite.fill('#konto-form [name="passwort"]', passwort);
+  await seite.click(`#konto-form [data-art="${neu ? 'neu' : 'anmelden'}"]`);
+}
+const gesichert = (seite, zeit = 20000) => seite.waitForSelector('#konto-block .punkt.gut', { timeout: zeit });
+async function abgleichen(seite) {
+  await seite.goto(URL_APP + '#/mehr');
+  await seite.waitForSelector('[data-tun="abgleichen"]:not([disabled])');
+  await seite.evaluate(() => document.querySelector('.meldung')?.remove()); // keine alte Meldung mit der neuen verwechseln
+  await seite.click('[data-tun="abgleichen"]');
+  await seite.waitForFunction(() => document.querySelector('.meldung.sichtbar')?.textContent.includes('Abgeglichen'), null, { timeout: 20000 });
+}
+async function plusImSet(seite, ...ids) {
+  await seite.goto(URL_APP + '#/set/sv03.5');
+  await seite.waitForSelector('#setkarten .kachel');
+  for (const id of ids) await seite.click(`[data-plus="${id}"]`);
+}
+
+async function kontoZweiGeraete(handy, bild, kontext, fehler, neuesGeraet) {
+  const name = 'pruef-' + Math.random().toString(36).slice(2, 10);
+  const passwort = 'Pruefung-' + Math.random().toString(36).slice(2, 12);
+  dialoge(handy);
+  // Eingaben werden geprüft, bevor etwas gesendet wird
+  await anmelden(handy, 'ab', 'kurz', true);
+  await handy.waitForSelector('.formfehler');
+  assert.match(await text(handy, '.formfehler'), /Nutzername/);
+  assert.equal(await handy.inputValue('#konto-form [name="name"]'), 'ab', 'Eingabe bleibt zum Korrigieren stehen');
+  // Handy: Karte eintragen, Konto anlegen → Sammlung landet im Konto
+  await plusImSet(handy, 'sv03.5-001');
+  await anmelden(handy, name, passwort, true);
+  await gesichert(handy);
+  assert.match(await text(handy, '#konto-block'), new RegExp('Angemeldet als ' + name));
+  await bild('konto-angemeldet');
+  // Rechner: falsches Passwort, dann anmelden → Sammlung kommt an
+  const rechner = await neuesGeraet();
+  dialoge(rechner);
+  await anmelden(rechner, name, 'falsches-passwort');
+  await rechner.waitForSelector('.formfehler');
+  assert.match(await text(rechner, '.formfehler'), /stimmt nicht/);
+  await anmelden(rechner, name.toUpperCase(), passwort); // Groß-/Kleinschreibung des Namens ist egal
+  await gesichert(rechner);
+  assert.deepEqual(await kartenIds(rechner), ['sv03.5-001']);
+  // Vervollständigen auf dem zweiten Gerät: Preis und Bild sind da
+  await rechner.waitForFunction(() => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-001'].preis, null, { timeout: 60000 });
+  // Derselbe Name lässt sich nicht noch einmal anlegen
+  const dritter = await neuesGeraet();
+  await anmelden(dritter, name, 'anderes-passwort', true);
+  await dritter.waitForSelector('.formfehler');
+  assert.match(await text(dritter, '.formfehler'), /gibt es schon/);
+  // Rechner trägt ein, Handy zählt hoch – beides ohne vorher abzugleichen; danach haben beide alles
+  await plusImSet(rechner, 'sv03.5-004', 'sv03.5-007');
+  await plusImSet(handy, 'sv03.5-001', 'sv03.5-025');
+  await abgleichen(rechner);
+  await abgleichen(handy);
+  await abgleichen(rechner);
+  assert.deepEqual(await kartenIds(handy), ['sv03.5-001', 'sv03.5-004', 'sv03.5-007', 'sv03.5-025']);
+  assert.deepEqual(await kartenIds(rechner), await kartenIds(handy));
+  assert.deepEqual((await stand(rechner)).karten['sv03.5-001'].varianten, { normal: 2 });
+  // Entfernen wandert mit
+  await handy.goto(URL_APP + '#/sammlung/karte/sv03.5-004');
+  await handy.waitForSelector('.varianten');
+  await handy.click('[data-variante="normal"][data-schritt="-1"]');
+  await handy.click('.blatt-zu');
+  await abgleichen(handy);
+  await abgleichen(rechner);
+  assert.deepEqual(await kartenIds(rechner), ['sv03.5-001', 'sv03.5-007', 'sv03.5-025']);
+  // Von selbst: Änderung wird ohne Zutun nach wenigen Sekunden gesichert
+  await plusImSet(rechner, 'sv03.5-006');
+  await rechner.goto(URL_APP + '#/mehr');
+  await gesichert(rechner, 30000);
+  await abgleichen(handy);
+  assert.ok((await kartenIds(handy)).includes('sv03.5-006'));
+  // Funkloch am Handy: weiterarbeiten, Hinweis, später wird nachgereicht
+  // (Abfangen statt „offline“: so greift es auch beim nachgebauten Server.)
+  const FUNKLOCH = /supabase\.co|tcgdex\.net/;
+  await kontext.route(FUNKLOCH, (r) => r.abort());
+  await handy.goto(URL_APP + '#/sammlung/karte/sv03.5-025');
+  await handy.waitForSelector('.varianten', { timeout: 30000 });
+  await handy.click('[data-variante="normal"][data-schritt="1"]');
+  await handy.click('.blatt-zu');
+  await handy.click('.tabs [data-tab="mehr"]');
+  await handy.waitForSelector('#konto-block .punkt.warn', { timeout: 60000 });
+  assert.match(await text(handy, '#konto-block .status'), /Wartet auf Internet/);
+  await bild('konto-funkloch');
+  assert.deepEqual((await stand(handy)).karten['sv03.5-025'].varianten, { normal: 2 }, 'die Änderung ist auf dem Gerät sicher');
+  await kontext.unroute(FUNKLOCH);
+  await handy.evaluate(() => window.dispatchEvent(new Event('online')));
+  await gesichert(handy, 30000);
+  await abgleichen(rechner);
+  assert.deepEqual((await stand(rechner)).karten['sv03.5-025'].varianten, { normal: 2 });
+  // Frühere Stände
+  await rechner.click('[data-tun="staende"]');
+  await rechner.waitForSelector('.staende li');
+  assert.match(await text(rechner, '.staende'), /Karten/);
+  await rechner.click('[data-tun="zurueck"]');
+  // Neu laden: bleibt angemeldet. Abmelden: Sammlung bleibt auf dem Gerät. Wieder anmelden: keine Rückfrage.
+  await rechner.reload();
+  await rechner.waitForSelector('[data-tun="abgleichen"]');
+  await rechner.click('#konto-block summary');
+  await rechner.click('[data-tun="abmelden"]');
+  await rechner.waitForSelector('#konto-form');
+  assert.equal((await kartenIds(rechner)).length, 4);
+  await anmelden(rechner, name, passwort);
+  await gesichert(rechner);
+  // Aufräumen: Konto löschen (wichtig im LIVE-Lauf)
+  await rechner.click('#konto-block summary');
+  await rechner.click('[data-tun="loeschen"]');
+  await rechner.waitForSelector('#konto-form');
+  assert.equal((await kartenIds(rechner)).length, 4, 'Sammlung auf dem Gerät bleibt nach dem Löschen des Kontos');
+  // Das Handy merkt beim nächsten Abgleich, dass es abgemeldet ist, und sagt es deutlich
+  await handy.goto(URL_APP + '#/mehr');
+  await handy.waitForSelector('[data-tun="abgleichen"]:not([disabled])');
+  await handy.click('[data-tun="abgleichen"]');
+  await handy.waitForSelector('#konto-form', { timeout: 30000 });
+}
+
+// ---------- 11. Konto: erste Begegnung von Gerät und Konto, Passwort ändern, abgelaufene Anmeldung ----------
+async function kontoBegegnung(handy, bild, kontext, fehler, neuesGeraet) {
+  const name = 'pruef-' + Math.random().toString(36).slice(2, 10);
+  const passwort = 'Pruefung-' + Math.random().toString(36).slice(2, 12);
+  dialoge(handy);
+  await plusImSet(handy, 'sv03.5-001');
+  await anmelden(handy, name, passwort, true);
+  await gesichert(handy);
+  // Gerät mit eigener Sammlung meldet sich an: es wird gefragt, nichts wird ungefragt vermischt
+  const zweites = await neuesGeraet();
+  dialoge(zweites);
+  await plusImSet(zweites, 'sv03.5-007');
+  await anmelden(zweites, name, passwort);
+  await zweites.waitForSelector('[data-klaeren="zusammen"]');
+  assert.match(await text(zweites, '#konto-block'), /Auf diesem Gerät liegen 1 Karten, im Konto 1/);
+  assert.deepEqual(await kartenIds(zweites), ['sv03.5-007'], 'vor der Entscheidung bleibt alles, wie es war');
+  await bild('konto-frage');
+  await zweites.click('[data-klaeren="zusammen"]');
+  await gesichert(zweites);
+  assert.deepEqual(await kartenIds(zweites), ['sv03.5-001', 'sv03.5-007']);
+  // Drittes Gerät nimmt die Sammlung aus dem Konto; die eigene lässt sich zurückholen
+  const drittes = await neuesGeraet();
+  dialoge(drittes);
+  await plusImSet(drittes, 'sv03.5-025');
+  await anmelden(drittes, name, passwort);
+  await drittes.waitForSelector('[data-klaeren="konto"]');
+  await drittes.click('[data-klaeren="konto"]');
+  await gesichert(drittes);
+  assert.deepEqual(await kartenIds(drittes), ['sv03.5-001', 'sv03.5-007']);
+  await drittes.goto(URL_APP + '#/mehr');
+  assert.match(await text(drittes, 'main'), /Sammlung aus dem Konto übernommen/);
+  // Passwort ändern: altes gilt nicht mehr, neues gilt
+  await zweites.goto(URL_APP + '#/mehr');
+  await zweites.click('#konto-block summary');
+  await zweites.click('[data-tun="passwort"]');
+  await zweites.fill('#passwort-form [name="neu"]', passwort + '-neu');
+  await zweites.click('#passwort-form [type="submit"]');
+  await zweites.waitForSelector('[data-tun="abgleichen"]');
+  const viertes = await neuesGeraet();
+  await anmelden(viertes, name, passwort);
+  await viertes.waitForSelector('.formfehler');
+  await anmelden(viertes, name, passwort + '-neu');
+  await gesichert(viertes);
+  assert.deepEqual(await kartenIds(viertes), ['sv03.5-001', 'sv03.5-007']);
+  if (!LIVE) {
+    // Der Server vergisst alle Zugänge (wie nach Ablauf): die App erneuert still und gleicht weiter ab
+    konten.zugaenge.clear();
+    await abgleichen(viertes);
+    // Auch das Erneuern geht nicht mehr: deutlicher Hinweis, Sammlung bleibt auf dem Gerät
+    konten.zugaenge.clear();
+    konten.erneuerer.clear();
+    await viertes.goto(URL_APP + '#/mehr');
+    await viertes.click('[data-tun="abgleichen"]');
+    await viertes.waitForSelector('.banner');
+    assert.match(await text(viertes, '.banner'), /abgemeldet/);
+    assert.equal((await kartenIds(viertes)).length, 2);
+    await anmelden(viertes, name, passwort + '-neu');
+    await gesichert(viertes);
+    await viertes.waitForSelector('.banner', { state: 'detached' });
+  }
+  // Aufräumen (mit dem zuletzt angemeldeten Gerät)
+  dialoge(viertes);
+  await viertes.goto(URL_APP + '#/mehr');
+  await viertes.waitForSelector('[data-tun="abgleichen"]');
+  await viertes.click('#konto-block summary');
+  await viertes.click('[data-tun="loeschen"]');
+  await viertes.waitForSelector('#konto-form');
+  if (!LIVE) assert.equal(konten.nutzer.has(name), false, 'Konto ist auf dem Server gelöscht');
+  // Ein Gerät mit abgelaufener Anmeldung, das sein Konto löschen will, bekommt eine klare Auskunft statt Stille
+  if (!LIVE) {
+    await zweites.goto(URL_APP + '#/mehr');
+    await zweites.waitForSelector('[data-tun="abgleichen"]');
+    await zweites.click('#konto-block summary');
+    await zweites.click('[data-tun="loeschen"]');
+    await zweites.waitForSelector('#konto-form');
+    assert.equal((await kartenIds(zweites)).length, 2);
+  }
+}
+
+// ---------- 12. Echter Export (nur wenn angegeben) ----------
 async function echterExport(seite, bild) {
   dialoge(seite);
   await seite.goto(URL_APP + '#/mehr');
@@ -460,6 +753,8 @@ await pruefung('Zwei Fenster', zweiFenster);
 await pruefung('Neue Version', versionPruefen);
 await pruefung('Start ohne Internet', offlineStart, { ...HANDY, serviceWorkers: 'allow' });
 await pruefung('Import während Preisabruf', importWaehrendPreislauf);
+await pruefung('Konto: zwei Geräte', kontoZweiGeraete);
+await pruefung('Konto: erste Begegnung', kontoBegegnung);
 if (process.env.ARCA_DATEI && LIVE) await pruefung('Echter Export', echterExport);
 else if (process.env.ARCA_DATEI) console.log('Echter Export übersprungen: braucht LIVE=1');
 

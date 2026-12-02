@@ -2,6 +2,7 @@
 import { banner, melden } from './ansicht/hilfen.js';
 import { holeSpeicherProblem, beiAenderung, startZustand } from './zustand.js';
 import { VERSION } from './version.js';
+import { beiStatus } from './abgleich-dienst.js';
 
 const protokoll = [];
 let letztePruefung = 0;
@@ -63,6 +64,10 @@ export function starten() {
 
   speicherPruefen();
   beiAenderung(speicherPruefen);
+
+  // Anmeldung abgelaufen: deutlich sagen, denn bis zur neuen Anmeldung wird nichts gesichert.
+  beiStatus((s) => banner('konto', s.art === 'abgelaufen' ? 'Du bist abgemeldet. Bis du dich unter „Mehr“ neu anmeldest, wird die Sammlung nicht im Konto gesichert.' : null,
+    s.art === 'abgelaufen' ? { text: 'Zu „Mehr“', tun: () => { location.hash = '#/mehr'; } } : undefined));
 
   // Den Browser bitten, die Daten nicht von selbst zu löschen (wirkt je nach Browser).
   navigator.storage?.persist?.().catch(() => {});

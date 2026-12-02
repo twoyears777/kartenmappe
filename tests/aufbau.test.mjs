@@ -23,7 +23,7 @@ test('Der Service Worker lädt jede Datei der App vorab (sonst startet sie ohne 
   // Alles, was index.html einbindet
   const html = await lies('index.html');
   for (const m of html.matchAll(/(?:href|src)="([^"#:]+\.(?:css|js|png|json))"/g)) dateien.push(m[1]);
-  const erwartet = dateien.filter((d) => d !== 'js/logik/abgleich.js'); // noch nicht eingebunden (kommt mit 0.3.0)
+  const erwartet = dateien;
   for (const d of erwartet) assert.ok(liste.includes(d), `${d} fehlt in der Liste GRUNDAUSSTATTUNG in sw.js`);
   for (const l of liste.filter((x) => x !== './')) await lies(l.replace(/^\.\//, '')).catch(() => readFile(new URL('../' + l, import.meta.url))).catch(() => assert.fail(`${l} steht in sw.js, existiert aber nicht`));
 });
