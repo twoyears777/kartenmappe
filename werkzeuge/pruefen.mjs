@@ -402,6 +402,9 @@ async function offlinePruefen(seite, bild, kontext) {
   await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-001');
   await seite.waitForSelector('.varianten', { timeout: 30000 });
   assert.deepEqual(await seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante)), ['normal', 'holo', 'reverse']);
+  await seite.click('#andere-ausfuehrung');
+  assert.deepEqual(await seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante)), ['normal', 'holo', 'reverse', 'firstEdition']);
+  assert.match(await text(seite, '.blatt-inhalt'), /weiß die App noch nicht/);
   await seite.click('.blatt-zu');
   // Eigene Karte lässt sich mit gespeicherten Daten öffnen und zählen
   await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-025');
@@ -410,6 +413,33 @@ async function offlinePruefen(seite, bild, kontext) {
   await seite.click('[data-variante="normal"][data-schritt="1"]');
   assert.equal(await text(seite, '.variante output'), '2');
   await bild('offline-kartenblatt');
+  await seite.click('.blatt-zu');
+  // Gespeicherte Ausführungen sind veraltet (Fall DLR 001: nur „Normal“ gemerkt, es gibt sie auch als Reverse).
+  // „Andere Ausführung eintragen“ muss alle Ausführungen anbieten, auch ohne Netz.
+  await seite.evaluate(() => {
+    const st = JSON.parse(localStorage.getItem('kartenmappe_stand'));
+    st.karten['sv03.5-025'].verfuegbar = ['normal'];
+    localStorage.setItem('kartenmappe_stand', JSON.stringify(st));
+  });
+  await seite.reload();
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-025');
+  await seite.waitForSelector('.varianten', { timeout: 30000 });
+  const plusVarianten = () => seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante));
+  assert.deepEqual(await plusVarianten(), ['normal']);
+  await seite.click('#andere-ausfuehrung');
+  assert.deepEqual(await plusVarianten(), ['normal', 'holo', 'reverse', 'firstEdition']);
+  assert.equal(await seite.evaluate(() => document.activeElement?.dataset.variante), 'holo', 'Fokus springt auf die erste weitere Ausführung');
+  assert.match(await text(seite, '.blatt-inhalt'), /nur als Normal/);
+  await seite.click('[data-variante="reverse"][data-schritt="1"]');
+  await warteBis(seite, () => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-025'].varianten.reverse === 1, null, 10000, 'Reverse eingetragen');
+  assert.deepEqual(await plusVarianten(), ['normal', 'holo', 'reverse', 'firstEdition'], 'nach dem Eintragen bleibt die Auswahl offen');
+  await bild('offline-andere-ausfuehrung');
+  await seite.click('.blatt-zu');
+  await seite.waitForSelector('#blatt', { state: 'hidden' });
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-025');
+  await seite.waitForSelector('.varianten', { timeout: 30000 });
+  assert.deepEqual(await plusVarianten(), ['normal', 'reverse'], 'eingetragenes Reverse bleibt sichtbar, der Rest ist wieder eingeklappt');
+  assert.ok(await seite.$('#andere-ausfuehrung'), 'Knopf für weitere Ausführungen bleibt da');
   await seite.click('.blatt-zu');
   // Suche zeigt einen verständlichen Fehler mit „Noch einmal“
   await seite.click('.tabs [data-tab="suche"]');
@@ -431,7 +461,7 @@ async function offlinePruefen(seite, bild, kontext) {
   await seite.waitForSelector('#aktualisieren:not([disabled])', { timeout: 60000 });
   const s = await stand(seite);
   assert.ok(s.karten['sv03.5-025'].preis.trend > 0, 'vorhandener Preis bleibt trotz Fehler erhalten');
-  assert.deepEqual(s.karten['sv03.5-025'].varianten, { normal: 2 });
+  assert.deepEqual(s.karten['sv03.5-025'].varianten, { normal: 2, reverse: 1 });
   assert.deepEqual(s.karten['sv03.5-001'].verfuegbar, [], 'offline eingetragene Karte ist noch unbestätigt');
   // Netz wieder da: die offline eingetragene Karte wird von selbst vervollständigt, „Noch einmal“ funktioniert
   await kontext.unroute(/tcgdex\.net/);

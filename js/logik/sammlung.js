@@ -171,6 +171,14 @@ export function angeboteneVarianten(verfuegbar, karte) {
   return VARIANTEN.filter((v) => bekannt.includes(v) || karte?.varianten[v] > 0);
 }
 
+// Die übrigen Varianten: laut Kartendatenbank gibt es sie nicht. Deren Angaben sind aber nicht vollständig
+// (z. B. DLR 001 gibt es laut TCGdex nur als Normal und Reverse, Lukas hat sie auch als Holo). Darum lassen sie
+// sich auf Wunsch trotzdem eintragen („Andere Ausführung“).
+export function weitereVarianten(verfuegbar, karte) {
+  const angeboten = angeboteneVarianten(verfuegbar, karte);
+  return VARIANTEN.filter((v) => !angeboten.includes(v));
+}
+
 function neueKarte(info, jetzt) {
   return {
     id: info.id,

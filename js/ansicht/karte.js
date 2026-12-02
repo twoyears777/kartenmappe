@@ -1,7 +1,7 @@
 // Kartenblatt: Detailansicht einer Karte mit Preis und Anzahl je Variante.
 import * as api from '../daten/api.js';
 import { holeStand, anzahlSetzen, karteNachgeladen, merkmalAendern } from '../zustand.js';
-import { VARIANTEN_NAMEN, ZUSTAENDE, angeboteneVarianten, freieVarianten } from '../logik/sammlung.js';
+import { VARIANTEN, VARIANTEN_NAMEN, ZUSTAENDE, angeboteneVarianten, weitereVarianten, freieVarianten } from '../logik/sammlung.js';
 import { preisAusApi, stueckpreis, kartenwert } from '../logik/preise.js';
 import { preisbasis } from '../daten/einstellungen.js';
 import { esc, euro, datumKurz, fehlerText, melden } from './hilfen.js';
@@ -12,6 +12,7 @@ let geladen = null; // {info, preis, voll}
 let schliessen = () => {};
 let vorherFokus = null;
 let bearbeite = null; // null | 'neu' | Stelle der Angabe, die gerade bearbeitet wird
+let alleAusfuehrungen = false; // „Andere Ausführung“ geöffnet: auch Varianten zeigen, die es laut Datenbank nicht gibt
 let bearbeiteZahl = 0; // Zahl der Angaben, als das Bearbeiten begann (ändert sie sich, stimmt die Stelle nicht mehr)
 
 export function einrichten(beimSchliessen) {
@@ -23,6 +24,11 @@ export function einrichten(beimSchliessen) {
       const id = offeneId;
       offeneId = null;
       return zeigen(id);
+    }
+    if (e.target.closest('#andere-ausfuehrung') && geladen) {
+      alleAusfuehrungen = true;
+      zeichnen();
+      return blatt.querySelector('.variante.weitere [data-schritt="1"]')?.focus({ preventScroll: true });
     }
     const angabe = e.target.closest('[data-angabe]');
     if (angabe && geladen) {
@@ -95,6 +101,7 @@ export async function zeigen(id) {
   offeneId = id;
   geladen = null;
   bearbeite = null;
+  alleAusfuehrungen = false;
   blatt.hidden = false;
   document.body.classList.add('blatt-offen');
   hintergrundSperren(true);
@@ -178,6 +185,15 @@ function angabeForm(eigene, m, stelle) {
   </form>`;
 }
 
+// Hinweis unter „Andere Ausführung“: was die Kartendatenbank kennt (falls bekannt) und dass das nicht alles sein muss.
+function weitereHinweis(verfuegbar) {
+  const namen = VARIANTEN.filter((v) => verfuegbar?.includes(v)).map((v) => VARIANTEN_NAMEN[v]);
+  const bitte = 'hast du eine andere Ausführung, trag sie hier ein.';
+  if (!namen.length) return 'Welche Ausführungen es von dieser Karte gibt, weiß die App noch nicht – ' + bitte;
+  const liste = namen.length > 1 ? namen.slice(0, -1).join(', ') + ' und ' + namen.at(-1) : namen[0];
+  return `Die Kartendatenbank kennt diese Karte nur als ${liste}. Ihre Angaben sind aber nicht immer vollständig – ${bitte}`;
+}
+
 function zeichnen() {
   const { info, voll, offline } = geladen;
   const eigene = holeStand().karten[info.id];
@@ -192,7 +208,10 @@ function zeichnen() {
   const englisch = !deutsch && kette.length > 0;
   const beiFehler = "var e=(this.dataset.ersatz||'').split(' ').filter(Boolean);if(e.length){this.dataset.ersatz=e.slice(1).join(' ');this.src=e[0]}else{this.remove()}";
   const offiziell = Math.max(0, Math.floor(Number(voll?.set?.cardCount?.official) || 0));
-  const varianten = angeboteneVarianten(info.verfuegbar, eigene);
+  const angeboten = angeboteneVarianten(info.verfuegbar, eigene);
+  const weitere = weitereVarianten(info.verfuegbar, eigene);
+  // Feste Reihenfolge, damit nichts springt, wenn eine weitere Ausführung eingetragen wird.
+  const varianten = alleAusfuehrungen ? VARIANTEN : angeboten;
   const ausImport = preis?.quelle === 'import';
   const zeilen = ausImport
     ? [['Wert laut alter App', preis.trend]]
@@ -200,7 +219,7 @@ function zeichnen() {
         ['Trend', preis?.trend],
         ['Ø 30 Tage', preis?.schnitt30],
         ['Ab', preis?.ab],
-        ['Reverse Holo (Trend)', varianten.includes('reverse') ? preis?.trendFolie : null],
+        ['Reverse Holo (Trend)', angeboten.includes('reverse') ? preis?.trendFolie : null],
       ].filter(([, w]) => w);
   const merkmale = eigene?.merkmale || [];
   // Die Liste der Angaben hat sich von außen geändert (Exemplar weniger, Abgleich): Die gemerkte Stelle stimmt nicht mehr.
@@ -226,11 +245,15 @@ function zeichnen() {
       .map((v) => {
         const n = eigene?.varianten[v] || 0;
         const p = stueckpreis(preis, v, preisbasis());
-        return `<div class="variante"><span><b>${VARIANTEN_NAMEN[v]}</b><span class="klein">${p ? euro(p) + ' je Stück' : 'kein Preis'}</span></span>
+        return `<div class="variante${weitere.includes(v) ? ' weitere' : ''}"><span><b>${VARIANTEN_NAMEN[v]}</b><span class="klein">${p ? euro(p) + ' je Stück' : 'kein Preis'}</span></span>
           <span class="zaehler"><button data-variante="${v}" data-schritt="-1" aria-label="${VARIANTEN_NAMEN[v]} weniger"${n ? '' : ' disabled'}>−</button>
           <output aria-label="Anzahl ${VARIANTEN_NAMEN[v]}">${n}</output><button data-variante="${v}" data-schritt="1" aria-label="${VARIANTEN_NAMEN[v]} mehr"${n >= 999 ? ' disabled' : ''}>+</button></span></div>`;
       })
       .join('')}</div>
+    ${!weitere.length ? ''
+      : alleAusfuehrungen
+        ? `<p class="klein">${esc(weitereHinweis(info.verfuegbar))}</p>`
+        : '<p><button class="textknopf" id="andere-ausfuehrung">Andere Ausführung eintragen</button></p>'}
     ${eigene ? `<p class="blatt-summe">Wert deiner Exemplare: <b>${euro(kartenwert({ ...eigene, preis }, preisbasis()))}</b></p>` : ''}
     ${eigene ? angabenHtml(eigene, merkmale) : ''}
     <h3>${ausImport ? 'Preis' : 'Preise bei Cardmarket'}</h3>

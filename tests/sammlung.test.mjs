@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stempel, ersetzeStand, unvollstaendige, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, merkmalPruefen, setIdAusKartenId } from '../js/logik/sammlung.js';
+import { stempel, ersetzeStand, unvollstaendige, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, weitereVarianten, merkmalPruefen, setIdAusKartenId } from '../js/logik/sammlung.js';
 
 const glurak = { id: 'sv03.5-006', name: 'Glurak-ex', nr: '006', setId: 'sv03.5', setName: '151', verfuegbar: ['holo'] };
 const bisasam = { id: 'sv03.5-001', name: 'Bisasam', nr: '001', setId: 'sv03.5', setName: '151', verfuegbar: ['normal', 'reverse'] };
@@ -99,6 +99,31 @@ test('Angebotene Varianten: was es gibt plus was man hat', () => {
   const alt = leererStand();
   setzeAnzahl(alt, { id: 'base1-4', name: 'Glurak', verfuegbar: [] }, 'firstEdition', 1);
   assert.deepEqual(angeboteneVarianten([], alt.karten['base1-4']), ['normal', 'holo', 'reverse', 'firstEdition'], 'Vorhandenes bleibt sichtbar');
+});
+
+test('Weitere Varianten: alles, was nicht angeboten wird (Kartendatenbank unvollständig)', () => {
+  // DLR 001 (Skaraborn): laut TCGdex nur Normal und Reverse, es gibt sie aber auch als Holo.
+  assert.deepEqual(weitereVarianten(['normal', 'reverse'], undefined), ['holo', 'firstEdition']);
+  assert.deepEqual(weitereVarianten(['holo'], undefined), ['normal', 'reverse', 'firstEdition']);
+  assert.deepEqual(weitereVarianten([], undefined), ['firstEdition'], 'unbekannt: nur 1. Edition fehlt');
+  assert.deepEqual(weitereVarianten(undefined, undefined), ['firstEdition']);
+  const s = leererStand();
+  const dlr1 = { id: 'me06-001', name: 'Skaraborn', nr: '001', setId: 'me06', verfuegbar: ['normal', 'reverse'] };
+  setzeAnzahl(s, dlr1, 'normal', 1);
+  setzeAnzahl(s, dlr1, 'holo', 1);
+  assert.deepEqual(s.karten['me06-001'].varianten, { normal: 1, holo: 1 }, 'Holo lässt sich eintragen, obwohl es laut Datenbank fehlt');
+  assert.deepEqual(angeboteneVarianten(dlr1.verfuegbar, s.karten['me06-001']), ['normal', 'holo', 'reverse'], 'eingetragenes Holo bleibt sichtbar');
+  assert.deepEqual(weitereVarianten(dlr1.verfuegbar, s.karten['me06-001']), ['firstEdition']);
+  // Nachladen der Karte darf das selbst gewählte Holo nicht umbuchen oder löschen.
+  aktualisiereKarte(s, 'me06-001', { verfuegbar: ['normal', 'reverse'] }, null);
+  assert.deepEqual(s.karten['me06-001'].varianten, { normal: 1, holo: 1 });
+  // Auch nach Speichern und Laden (ergaenzen) bleibt es erhalten.
+  const neu = ergaenzen(JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(neu.karten['me06-001'].varianten, { normal: 1, holo: 1 });
+  // Alle Varianten zusammen ergeben immer die vollständige Liste.
+  for (const v of [[], ['normal'], ['holo'], ['normal', 'reverse'], ['normal', 'holo', 'reverse', 'firstEdition']]) {
+    assert.deepEqual([...angeboteneVarianten(v), ...weitereVarianten(v)].sort(), ['firstEdition', 'holo', 'normal', 'reverse']);
+  }
 });
 
 test('Merkmale: nur gültige Angaben, nie mehr als Exemplare', () => {

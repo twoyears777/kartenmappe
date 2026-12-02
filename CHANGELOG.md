@@ -2,6 +2,17 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.7.2 – 2. Dezember 2026 – Jede Ausführung eintragbar
+
+Fehler gemeldet von Lukas.
+
+- **Behoben: Reverse Holo ließ sich bei DLR 001 (Skaraborn) nicht wählen,** obwohl es die Karte so gibt. Ursache: TCGdex hat die Ausführungen von Delta-Herrschaft erst am 15.11.2026 nachgetragen, vorher galt jede Karte dort als „nur Normal“. Diesen alten Stand hatte die App gespeichert, und solange TCGdex gestört ist, kann sie ihn nicht erneuern. Das Kartenblatt bot deshalb nur „Normal“ an.
+- **Neu: „Andere Ausführung eintragen“** im Kartenblatt. Der Knopf zeigt alle Ausführungen (Normal, Holo, Reverse Holo, 1. Edition), auch die, die die Kartendatenbank nicht kennt. Das klappt auch ohne Verbindung. Was eingetragen ist, bleibt danach immer sichtbar. Sobald TCGdex wieder antwortet, werden die gespeicherten Angaben beim Öffnen der Karte und beim Aktualisieren der Preise erneuert.
+
+**Unter der Haube**
+
+- `weitereVarianten()` in `js/logik/sammlung.js` mit Tests (u. a. Fall DLR 001: Nachladen und Speichern lassen eine selbst gewählte Ausführung stehen). Browser-Prüfung „Ohne Verbindung“ spielt den Fall mit veraltet gespeicherten Ausführungen durch.
+
 ## 0.7.1 – 2. Dezember 2026 – Suche nach Set-Kürzel, Holo-Auswahl
 
 Wünsche von Lukas.
