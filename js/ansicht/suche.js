@@ -58,8 +58,10 @@ export function zeigen(el) {
 // Karten zu Set-Kürzel und Nummer („DLR 024“): höchstens vier Sets mit diesem Kürzel.
 async function nachKuerzel(anfrage) {
   const ids = setsMitKuerzel(Object.values(api.holeVerzeichnis()), anfrage.kuerzelSuche).slice(0, 4);
-  const sets = await Promise.all(ids.map((id) => api.set(id).catch(() => null)));
-  if (ids.length && sets.every((s) => !s)) throw new api.ApiFehler('offline', 'Keine Verbindung zur Kartendatenbank.');
+  let fehler = null;
+  const sets = await Promise.all(ids.map((id) => api.set(id).catch((f) => { fehler = f; return null; })));
+  // Nur ein Fehler, wenn kein Set geladen werden konnte (ein fehlendes Set, 404, ist kein Verbindungsproblem).
+  if (fehler && sets.every((s) => !s)) throw fehler;
   return sets.flatMap((s) => kartenMitNummer(s, anfrage.nummer, anfrage.gesamt));
 }
 
@@ -88,9 +90,14 @@ async function suchen(text) {
     abgeschnitten = false;
     // Set-Kürzel mit Nummer („DLR 024“): die Karte direkt aus dem Set. Ohne Verbindung zählt das nur als Fehler,
     // wenn sonst nichts gesucht wird.
+    // Läuft parallel zur Namenssuche.
     let kuerzelFehler = null;
-    if (anfrage.kuerzelSuche) liste = await nachKuerzel(anfrage).catch((f) => { kuerzelFehler = f; return []; });
+    const ueberKuerzel = anfrage.kuerzelSuche ? nachKuerzel(anfrage).catch((f) => { kuerzelFehler = f; return []; }) : Promise.resolve([]);
+    // Kürzel direkt an der Zahl („dlr24“) ist eindeutig: diese Treffer zuerst. Als eigenes Wort („Mew 25“, „PAR 24“)
+    // kann es auch ein Name sein: dann zuerst die Namenstreffer.
+    const kuerzelZuerst = Boolean(anfrage.kuerzel);
     if (anfrage.name.trim().length < 2) {
+      liste = await ueberKuerzel;
       if (kuerzelFehler) throw kuerzelFehler;
       if (!anfrage.kuerzelSuche) {
         // nur eine Nummer: mit „/Gesamt“ lässt sich das Set bestimmen, sonst wäre die Auswahl riesig
@@ -102,15 +109,17 @@ async function suchen(text) {
         liste = await nachNummer(anfrage);
       }
     } else {
-      const vorab = liste;
+      let vorab = [];
       const eingrenzen = (roh, a) => trefferEingrenzen(roh, a, setIdAusKartenId, (id) => setVon(id));
       try {
         // 1. Alle Wörter als Kartenname („Pikachu & Zekrom“) – das gilt immer.
-        const ganz = await api.suche(anfrage.ganzerName);
+        const [ganz, ausKuerzel] = await Promise.all([api.suche(anfrage.ganzerName), ueberKuerzel]);
+        vorab = ausKuerzel;
         abgeschnitten = ganz.length >= api.SUCH_GRENZE;
         liste = eingrenzen(ganz, { ...anfrage, setWoerter: [] });
         const bekannt = new Set(liste.map((k) => k.id));
-        liste = [...vorab.filter((k) => !bekannt.has(k.id)), ...liste];
+        const dazu = vorab.filter((k) => !bekannt.has(k.id));
+        liste = kuerzelZuerst ? [...dazu, ...liste] : [...liste, ...dazu];
         // 2. Zusätzlich die Vermutung „ein Teil der Wörter meint das Set“ („Paradoxrift Morpeko“).
         if (anfrage.setWoerter.length && anfrage.name !== anfrage.ganzerName) {
           const teil = await api.suche(anfrage.name);
@@ -120,6 +129,7 @@ async function suchen(text) {
         }
       } catch (fehler) {
         // Die Namenssuche scheitert, über Kürzel und Nummer wurde aber schon etwas gefunden (Set aus dem Cache).
+        vorab = await ueberKuerzel;
         if (!vorab.length) throw fehler;
         liste = vorab;
       }

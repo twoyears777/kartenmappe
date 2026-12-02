@@ -812,6 +812,9 @@ async function suchePruefen(seite, bild) {
     await warteBis(seite, (ids) => [...document.querySelectorAll('#treffer .kachel')].map((e) => e.dataset.id).sort().join() === ids.join(), erwartet, 20000, eingabe);
     if (eingabe === 'mew25') await bild('suche-kuerzel');
   }
+  // „Glurak 6“ mit Kürzel davor als eigenes Wort: kann auch ein Name sein, die Namenstreffer stehen vorn
+  await seite.fill('#suchfeld', 'Glurak MEW 6');
+  await warteBis(seite, () => document.querySelector('#treffer .kachel')?.dataset.id === 'sv03.5-006', null, 20000, 'Glurak MEW 6');
   await seite.fill('#suchfeld', 'MEW 025/182'); // falsche Gesamtzahl
   await seite.waitForFunction(() => /Keine Karte/.test(document.querySelector('#treffer').textContent));
   await seite.fill('#suchfeld', 'xyz25'); // unbekanntes Kürzel: bleibt eine Nummer

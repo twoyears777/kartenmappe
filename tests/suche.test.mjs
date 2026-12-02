@@ -159,6 +159,8 @@ test('Kürzel stören keine Namen und keine Kartennummern', () => {
   }
   assert.deepEqual(zk('Porygon2'), z('Porygon2'));
   assert.deepEqual(zk('Paradoxrift Morpeko'), z('Paradoxrift Morpeko'));
+  // Kürzel, das nicht direkt neben der Nummer steht, ist Teil des Namens („Mew ex 151“ bleibt ganz)
+  for (const t of ['Mew ex 151', 'Mew VMAX 114', 'Mew ex 053/165']) assert.deepEqual(zk(t), z(t), t);
   // „Mew 151“: Nummer 151 – und „Mew“ könnte das Set 151 (Kürzel MEW) meinen; beides wird gesucht
   const m = zk('Mew 151');
   assert.deepEqual([m.name, m.nummer, m.kuerzelSuche, m.setWoerter], ['Mew', '151', 'mew', []]);

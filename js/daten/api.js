@@ -129,7 +129,9 @@ export async function setVerzeichnis() {
 // Sets, die neuer sind als die Kürzel-Tabelle, bringen ihr Kürzel erst im einzelnen Set mit. Holt es für höchstens
 // drei solcher Sets (Cache: ein Tag, wie beim Öffnen eines Sets). Ältere Sets ohne Kürzel werden nicht abgefragt.
 // Rückgabe: true, wenn ein Kürzel dazugekommen ist.
+let kuerzelVersucht = false;
 export async function kuerzelNachladen() {
+  if (kuerzelVersucht) return false; // einmal je App-Start genügt (Set-Cache: ein Tag)
   await setVerzeichnis();
   if (!verzeichnis) return false;
   const neuere = [];
@@ -138,6 +140,7 @@ export async function kuerzelNachladen() {
     if (!istPocket(s) && !verzeichnis[s.id]?.kuerzel) neuere.push(s.id);
   }
   let neu = false;
+  kuerzelVersucht = true;
   for (const id of neuere.slice(0, 3)) {
     try {
       const k = (await set(id))?.abbreviation?.official;

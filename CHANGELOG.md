@@ -11,6 +11,7 @@ Wünsche von Lukas.
 
 **Unter der Haube**
 - 120 Logik-Tests; Browser-Prüfungen für die Kürzel-Suche (mit und ohne Verbindung) und die Ausführungen ohne Verbindung.
+- Unabhängige Durchsicht: 3 mittlere Mängel behoben. „Mew 25“ zeigte zuerst Pikachu aus 151 (Kürzel MEW), jetzt stehen die Namenstreffer vorn. Bei „Mew ex 151“ wurde der Name zerrissen, was eine riesige Suche nach „ex“ auslöste: Ein Kürzel als eigenes Wort zählt jetzt nur direkt neben der Nummer. Kürzel- und Namenssuche laufen jetzt gleichzeitig. Dazu 3 kleine Mängel behoben: ein fehlendes Set gilt nicht mehr als Verbindungsfehler, und das Nachladen neuer Kürzel geschieht nur einmal je Start.
 - Der Lauf gegen die echte Kartendatenbank (`LIVE=1`) war nicht möglich, weil das Zertifikat von `api.tcgdex.net` weiter abgelaufen ist. Geprüft wurde mit den aufgezeichneten Antworten.
 
 ## 0.7.0 – 2. Dezember 2026 – Feinschliff und Abnahme

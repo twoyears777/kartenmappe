@@ -19,7 +19,8 @@ const nummerKern = (n) => norm(n).replace(/^([a-z]*)0+(?=\d)/, '$1');
 // Set-Kürzel (sets[].kuerzel, z. B. „DLR“ für Delta-Herrschaft), wie sie unten links auf der Karte stehen:
 //   „dlr24“, „DLR024/103“ → nummer „24“ bzw. „024“, kuerzel „dlr“, nummerGanz „dlr24“ (falls es doch eine Kartennummer
 //                           mit Buchstaben ist), kuerzelSuche „dlr“
-//   „DLR 24“, „Furnifraß DLR 24“ → wie ein Set-Wort (setWoerter [„dlr“]), dazu kuerzelSuche „dlr“
+//   „DLR 24“, „Furnifraß DLR 24“ → wie ein Set-Wort (setWoerter [„dlr“]), dazu kuerzelSuche „dlr“; nur direkt neben
+//                           der Nummer. Bleibt sonst kein Name („DLR 24“, „Mew 25“), ist es zugleich der Name.
 // Kürzel zählen nur zusammen mit einer Nummer (auf der Karte stehen sie immer zusammen), sonst wäre „Mew“ ein Set,
 // und nur ab drei Zeichen, sonst wäre „ex“ in „Glurak ex 6“ das Set Expedition.
 // Direkt vor der Zahl nur Kürzel aus drei oder mehr Buchstaben: „SV49“ oder „DP01“ sind Kartennummern.
@@ -56,7 +57,9 @@ export function anfrageZerlegen(text, sets = []) {
     }
     alleWorte.push(teil);
     const n = norm(teil);
-    if (nummerStelle >= 0 && n.length >= 3 && kuerzel.has(n) && !aus.kuerzelSuche) {
+    // Kürzel als eigenes Wort nur direkt neben der Nummer („Furnifraß DLR 24“, „24 DLR“), sonst wäre „Mew“ in
+    // „Mew ex 151“ das Set 151 und der Name zerrissen.
+    if (nummerStelle >= 0 && Math.abs(i - nummerStelle) === 1 && n.length >= 3 && kuerzel.has(n) && !aus.kuerzelSuche) {
       aus.kuerzelSuche = n;
       kandidaten.push(teil);
     } else if (n.length >= 4 && [...setWorte].some((w) => w.startsWith(n))) kandidaten.push(teil);
