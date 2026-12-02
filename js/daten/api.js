@@ -3,7 +3,17 @@ import { setIdAusKartenId } from '../logik/sammlung.js';
 
 const BASIS = 'https://api.tcgdex.net/v2/de';
 const TAG = 24 * 60 * 60 * 1000;
+const ZEITLIMIT = 15000;
 const speicher = new Map(); // Kurzzeit-Cache im Arbeitsspeicher
+
+// Fehler mit Art: 'offline' (keine Verbindung/Zeitüberschreitung) oder 'server' (Datenbank antwortet mit Fehler).
+export class ApiFehler extends Error {
+  constructor(art, nachricht) {
+    super(nachricht);
+    this.name = 'ApiFehler';
+    this.art = art;
+  }
+}
 
 // --- Kleiner dauerhafter Cache (IndexedDB), damit Set-Listen nicht jedes Mal neu laden ---
 let dbVersprechen = null;
@@ -15,6 +25,7 @@ function db() {
       anfrage.onupgradeneeded = () => anfrage.result.createObjectStore('kv');
       anfrage.onsuccess = () => fertig(anfrage.result);
       anfrage.onerror = () => fertig(null);
+      anfrage.onblocked = () => fertig(null);
     } catch {
       fertig(null);
     }
@@ -25,9 +36,13 @@ async function cacheLesen(schluessel) {
   const d = await db();
   if (!d) return null;
   return new Promise((fertig) => {
-    const a = d.transaction('kv').objectStore('kv').get(schluessel);
-    a.onsuccess = () => fertig(a.result || null);
-    a.onerror = () => fertig(null);
+    try {
+      const a = d.transaction('kv').objectStore('kv').get(schluessel);
+      a.onsuccess = () => fertig(a.result || null);
+      a.onerror = () => fertig(null);
+    } catch {
+      fertig(null);
+    }
   });
 }
 async function cacheSchreiben(schluessel, wert) {
@@ -38,12 +53,31 @@ async function cacheSchreiben(schluessel, wert) {
   } catch { /* Cache ist nur Komfort */ }
 }
 
-async function holen(pfad) {
-  const antwort = await fetch(BASIS + pfad);
-  if (antwort.status === 404) return null;
-  if (!antwort.ok) throw new Error('Kartendatenbank antwortet nicht (' + antwort.status + ')');
-  return antwort.json();
+const warte = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Eine Anfrage mit Zeitlimit. 404 → null. Bei Netzfehler, Zeitüberschreitung, 429 oder 5xx wird wiederholt.
+async function holen(pfad, versuche = 3) {
+  let letzter = new ApiFehler('offline', 'Keine Verbindung zur Kartendatenbank.');
+  for (let versuch = 1; versuch <= versuche; versuch++) {
+    const abbruch = new AbortController();
+    const uhr = setTimeout(() => abbruch.abort(), ZEITLIMIT);
+    try {
+      const antwort = await fetch(BASIS + pfad, { signal: abbruch.signal });
+      if (antwort.status === 404) return null;
+      if (antwort.ok) return await antwort.json();
+      letzter = new ApiFehler('server', 'Die Kartendatenbank antwortet mit einem Fehler (' + antwort.status + ').');
+      if (antwort.status !== 429 && antwort.status < 500) throw letzter; // Wiederholen hilft hier nicht
+    } catch (fehler) {
+      if (fehler === letzter && fehler.art === 'server' && !wiederholbar(fehler)) throw fehler;
+      if (!(fehler instanceof ApiFehler)) letzter = new ApiFehler('offline', 'Keine Verbindung zur Kartendatenbank.');
+    } finally {
+      clearTimeout(uhr);
+    }
+    if (versuch < versuche) await warte(400 * versuch * versuch);
+  }
+  throw letzter;
 }
+const wiederholbar = (fehler) => /\((429|5\d\d)\)/.test(fehler.message);
 
 // Holt mit dauerhaftem Cache; bei Netzfehler wird ein alter Cache-Stand benutzt.
 async function mitCache(pfad, maxAlter) {
@@ -69,7 +103,7 @@ async function mitCache(pfad, maxAlter) {
 // Alle Sets, neueste zuerst: [{id, name, logo, symbol, cardCount:{total, official}}]
 export async function sets() {
   const liste = (await mitCache('/sets', TAG)) || [];
-  return [...liste].reverse();
+  return Array.isArray(liste) ? [...liste].reverse() : [];
 }
 
 export async function setNamen() {
@@ -83,14 +117,16 @@ export function set(id) {
 }
 
 // Kartensuche nach Name (Teilwort). Liefert [{id, localId, name, image}]
+export const SUCH_GRENZE = 120;
 export async function suche(begriff) {
   const q = begriff.trim();
   if (q.length < 2) return [];
-  const pfad = '/cards?name=' + encodeURIComponent(q) + '&pagination:page=1&pagination:itemsPerPage=120';
+  const pfad = '/cards?name=' + encodeURIComponent(q) + '&pagination:page=1&pagination:itemsPerPage=' + SUCH_GRENZE;
   if (speicher.has(pfad)) return speicher.get(pfad);
-  const liste = (await holen(pfad)) || [];
-  speicher.set(pfad, liste);
-  return liste;
+  const liste = (await holen(pfad, 2)) || [];
+  const sauber = Array.isArray(liste) ? liste.filter((k) => k && k.id && k.name) : [];
+  speicher.set(pfad, sauber);
+  return sauber;
 }
 
 // Volle Karte inkl. Preis. frisch=true umgeht den Kurzzeit-Cache (Preis-Aktualisierung).
@@ -99,8 +135,8 @@ export async function karte(id, { frisch = false } = {}) {
   const alt = speicher.get(pfad);
   if (!frisch && alt && Date.now() - alt.zeit < 10 * 60 * 1000) return alt.wert;
   const wert = await holen(pfad);
-  if (wert) speicher.set(pfad, { zeit: Date.now(), wert });
-  return wert;
+  if (wert && wert.id) speicher.set(pfad, { zeit: Date.now(), wert });
+  return wert && wert.id ? wert : null;
 }
 
 export function bildUrl(bild, groesse = 'low') {
@@ -108,6 +144,7 @@ export function bildUrl(bild, groesse = 'low') {
 }
 
 // Macht aus einer API-Karte (voll oder Kurzform) die Stammdaten für die Sammlung.
+// verfuegbar ist nur gesetzt, wenn die Karte Varianten-Angaben mitbringt (also bei der vollen Karte).
 export function infoAusApi(k, setInfo) {
   const verfuegbar = k.variants
     ? ['normal', 'holo', 'reverse', 'firstEdition'].filter((v) => k.variants[v])

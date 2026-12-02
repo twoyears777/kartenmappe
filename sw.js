@@ -19,7 +19,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(anfrage.url);
   if (url.hostname === 'assets.tcgdex.net') {
     e.respondWith(bild(anfrage));
-  } else if (url.origin === self.location.origin) {
+  } else if (url.origin === self.location.origin && !url.pathname.endsWith('/version.json')) {
+    // version.json geht immer direkt ans Netz: daran erkennt die App neue Versionen.
     e.respondWith(appDatei(anfrage));
   }
 });
@@ -28,7 +29,7 @@ async function appDatei(anfrage) {
   const cache = await caches.open(APP);
   try {
     const antwort = await fetch(anfrage, { cache: 'no-cache' });
-    if (antwort.ok) cache.put(anfrage, antwort.clone());
+    if (antwort.ok && antwort.type === 'basic') cache.put(anfrage, antwort.clone()).catch(() => {});
     return antwort;
   } catch (fehler) {
     const alt = await cache.match(anfrage, { ignoreSearch: true });
@@ -43,7 +44,7 @@ async function bild(anfrage) {
   if (alt) return alt;
   const antwort = await fetch(anfrage);
   if (antwort.ok || antwort.type === 'opaque') {
-    cache.put(anfrage, antwort.clone()).then(() => aufraeumen(cache));
+    cache.put(anfrage, antwort.clone()).then(() => aufraeumen(cache)).catch(() => {});
   }
   return antwort;
 }

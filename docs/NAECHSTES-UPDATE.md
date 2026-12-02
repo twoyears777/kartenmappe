@@ -1,33 +1,34 @@
-# Nächstes Update: 0.2.0 – Schneller eintragen und besser finden
+# Nächstes Update: 0.3.0 – Konto, automatische Sicherung, Abgleich zwischen Geräten
 
-Status: **wartet auf Go von Lukas** (Plan: Vorschlag Claude)
+Status: **Logik wird vorbereitet; der Server-Teil wartet auf zwei Entscheidungen von Lukas** (siehe unten)
 
 ## Ziel
 
-Eine größere Sammlung soll sich zügig eintragen lassen, und jede Karte soll sich schnell wiederfinden lassen.
+Die Sammlung ist nicht mehr an ein einzelnes Gerät gebunden. Wer angemeldet ist, verliert nichts, wenn das Handy kaputtgeht oder der Browser seine Daten löscht, und sieht auf Handy und Rechner denselben Stand.
 
 ## Umfang
 
-1. **Suche nach Nummer und Set.** „Glurak 006“, „006/165“ oder „151 Glurak“ finden die richtige Karte. Treffer lassen sich nach Set eingrenzen.
-2. **Bilder für Karten ohne deutsches Bild.** Wenn es kein deutsches Bild gibt, wird das englische gezeigt (mit kleinem Hinweis), statt eines leeren Platzhalters.
-3. **Varianten beim schnellen Eintragen.** Langes Drücken auf das Plus öffnet eine kleine Auswahl (Normal, Holo, Reverse) mit Anzahl, ohne das Kartenblatt zu öffnen.
-4. **Rückgängig.** Nach jedem Eintragen erscheint „Rückgängig“ in der Meldung.
-5. **Sammlung besser filtern.** Filter nach Set, Seltenheit und „mehrfach vorhanden“ (Tauschkarten); Listenansicht als Alternative zum Raster.
-6. **Sets nach Serie gruppiert** (Karmesin & Purpur, Schwert & Schild …) mit Erscheinungsjahr, dazu Sortierung „fast vollständig zuerst“.
-7. **Set-Wert.** Im Set steht, was die vorhandenen Karten wert sind.
-8. **Hinweis auf neue Version** in der App, wenn ein Update bereitsteht.
+1. **Konto.** Anmelden unter „Mehr“. Ohne Konto funktioniert die App weiter wie bisher (nur auf dem Gerät).
+2. **Automatische Sicherung.** Jede Änderung wird wenige Sekunden später ins Konto geschrieben; beim Öffnen wird der Stand aus dem Konto geholt.
+3. **Abgleich ohne Verluste.** Zwei Geräte, die beide etwas geändert haben, werden Karte für Karte zusammengeführt: Es gilt je Karte die jüngere Änderung, entfernte Karten bleiben entfernt. Grundlage sind die Felder `geaendert` und `entfernt` aus Speicherformat 2.
+4. **Ohne Internet weiterarbeiten.** Änderungen werden gemerkt und beim nächsten Kontakt abgeglichen.
+5. **Frühere Stände.** Im Konto bleiben die Stände der letzten Tage erhalten und lassen sich zurückholen.
+6. **Anzeige des Zustands:** „Gesichert um 14:32“, „Wartet auf Internet“, „Abgleich fehlgeschlagen“ mit Grund.
+7. **Abmelden** und **Konto-Daten löschen**.
 
-## Bewusst nicht in 0.2.0
+## Bewusst nicht in 0.3.0
 
-- Abgleich zwischen Geräten (0.3.0, braucht eine Entscheidung zu Konto und Server).
-- Diagramme und Kaufpreise (0.4.0).
-- Karten per Kamera erkennen.
+- Teilen der Sammlung mit anderen.
+- Mehrere Sammlungen in einem Konto.
 
-## Offene Fragen an Lukas
+## Entscheidungen, die Lukas treffen muss
 
-1. Welche App nutzt du bisher, und welche drei Funktionen daraus brauchst du am meisten? Danach richte ich die Reihenfolge der nächsten Updates aus.
-2. Kannst du aus der bisherigen App exportieren (CSV oder Ähnliches)? Dann baue ich einen Import, damit du nichts neu eintippen musst. Vorschlag: bei „ja“ kommt der Import mit in 0.2.0.
-3. Sammelst du nur deutsche Karten oder auch englische/japanische?
+1. **Wo liegen die Konten?** Manna und Idle Church nutzen dasselbe Supabase-Projekt „manna“ (kostenloser Tarif).
+   - Vorschlag Claude: dasselbe Projekt mitbenutzen, mit einer eigenen, abgeschotteten Tabelle für die Kartenmappe. Vorteil: ein Konto für alle deine Apps, der E-Mail-Versand und das „Wachhalten“ sind schon eingerichtet, der zweite kostenlose Projektplatz bleibt frei. Nachteil: Die Kartenmappe hängt an derselben Datenbank wie die beiden öffentlichen Apps.
+   - Alternative: eigenes Supabase-Projekt „kartenmappe“ (belegt den zweiten und letzten kostenlosen Platz, E-Mail-Versand und Wachhalten müssen neu eingerichtet werden).
+2. **Wie meldet man sich an?**
+   - Vorschlag Claude: E-Mail und Passwort wie bei Manna (dieselben Konten). Der Code per E-Mail wird dann nur einmal bei der Registrierung gebraucht.
+   - Alternative: nur E-Mail und jedes Mal ein Code per E-Mail wie bei Idle Church.
 
 ## Wünsche
 

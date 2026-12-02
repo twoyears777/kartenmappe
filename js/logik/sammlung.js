@@ -1,5 +1,16 @@
 // Sammlung: reine Logik ohne Browser-Abhängigkeiten (in tests/ geprüft).
+//
+// Aufbau des Stands (Format 2):
+//   karten:   { [id]: Karte }           – nur Karten mit mindestens einem Exemplar
+//   entfernt: { [id]: Zeitstempel }     – wann eine Karte ganz entfernt wurde (für den Abgleich zwischen Geräten)
+//   verlauf:  [{ datum, wert, karten }] – ein Eintrag pro Tag
+// Karte: { id, name, nr, setId, setName, bild, selten, verfuegbar[], varianten{variante: anzahl},
+//          merkmale[], preis, seit, geaendert, geraten? }
+// geraten: Variante, die ein schnelles „+“ ohne Kenntnis der Karte angenommen hat (wird beim Nachladen bestätigt).
+// merkmale: Angaben zu einzelnen Exemplaren (Zustand, Kauf …). Höchstens so viele je Variante wie Exemplare;
+//           Exemplare ohne Eintrag gelten als „keine Angabe“.
 
+export const FORMAT = 2;
 export const VARIANTEN = ['normal', 'holo', 'reverse', 'firstEdition'];
 
 export const VARIANTEN_NAMEN = {
@@ -9,50 +20,108 @@ export const VARIANTEN_NAMEN = {
   firstEdition: '1. Edition',
 };
 
+// Zustände nach der Cardmarket-Skala, von gut nach schlecht.
+export const ZUSTAENDE = {
+  MT: 'Mint',
+  NM: 'Near Mint',
+  EX: 'Excellent',
+  GD: 'Good',
+  LP: 'Light Played',
+  PL: 'Played',
+  PO: 'Poor',
+};
+
 export function leererStand() {
-  return { version: 1, karten: {}, verlauf: [] };
+  return { version: FORMAT, karten: {}, entfernt: {}, verlauf: [] };
 }
 
-// Macht aus beliebigen gespeicherten/importierten Daten einen gültigen Stand.
+const text = (x, max = 200) => (x === undefined || x === null ? '' : String(x).slice(0, max));
+const zeit = (x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Math.floor(Number(x)) : 0);
+const istDatum = (x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+
+// Bringt ein einzelnes Merkmal in gültige Form; null, wenn es nichts aussagt.
+export function merkmalPruefen(m) {
+  if (!m || typeof m !== 'object' || !VARIANTEN.includes(m.v)) return null;
+  const out = { v: m.v };
+  if (ZUSTAENDE[m.zustand]) out.zustand = m.zustand;
+  const preis = Number(m.kaufpreis);
+  if (m.kaufpreis !== undefined && m.kaufpreis !== null && m.kaufpreis !== '' && Number.isFinite(preis) && preis >= 0) {
+    out.kaufpreis = Math.round(preis * 100) / 100;
+  }
+  if (istDatum(m.kaufdatum)) out.kaufdatum = m.kaufdatum;
+  if (text(m.erwerb)) out.erwerb = text(m.erwerb, 40);
+  if (text(m.aus)) out.aus = text(m.aus, 80);
+  if (text(m.notiz)) out.notiz = text(m.notiz, 500);
+  return Object.keys(out).length > 1 ? out : null;
+}
+
+// Kürzt die Merkmale so, dass es je Variante nie mehr gibt als Exemplare.
+function merkmaleKuerzen(karte) {
+  if (!karte.merkmale?.length) {
+    karte.merkmale = [];
+    return;
+  }
+  const frei = { ...karte.varianten };
+  karte.merkmale = karte.merkmale.filter((m) => {
+    if (!(frei[m.v] > 0)) return false;
+    frei[m.v] -= 1;
+    return true;
+  });
+}
+
+// Macht aus beliebigen gespeicherten/importierten Daten einen gültigen Stand (auch aus älteren Formaten).
 export function ergaenzen(roh) {
   const stand = leererStand();
   if (!roh || typeof roh !== 'object') return stand;
-  const karten = roh.karten && typeof roh.karten === 'object' ? roh.karten : {};
+  const karten = roh.karten && typeof roh.karten === 'object' && !Array.isArray(roh.karten) ? roh.karten : {};
   for (const [id, k] of Object.entries(karten)) {
-    if (!k || typeof k !== 'object') continue;
+    if (!k || typeof k !== 'object' || !id) continue;
     const varianten = {};
     for (const v of VARIANTEN) {
-      const n = Math.floor(Number(k.varianten?.[v]) || 0);
+      const n = Math.min(999, Math.floor(Number(k.varianten?.[v]) || 0));
       if (n > 0) varianten[v] = n;
     }
     if (Object.keys(varianten).length === 0) continue;
-    stand.karten[id] = {
+    const seit = zeit(k.seit);
+    const karte = {
       id,
-      name: String(k.name || id),
-      nr: String(k.nr || ''),
-      setId: String(k.setId || setIdAusKartenId(id)),
-      setName: String(k.setName || ''),
-      bild: k.bild ? String(k.bild) : null,
-      selten: k.selten ? String(k.selten) : '',
+      name: text(k.name) || id,
+      nr: text(k.nr, 20),
+      setId: text(k.setId, 40) || setIdAusKartenId(id),
+      setName: text(k.setName),
+      bild: k.bild ? text(k.bild, 300) : null,
+      selten: text(k.selten, 60),
       verfuegbar: Array.isArray(k.verfuegbar) ? k.verfuegbar.filter((v) => VARIANTEN.includes(v)) : [],
       varianten,
-      preis: k.preis && typeof k.preis === 'object' ? k.preis : null,
-      seit: Number(k.seit) || 0,
+      merkmale: Array.isArray(k.merkmale) ? k.merkmale.map(merkmalPruefen).filter(Boolean) : [],
+      preis: k.preis && typeof k.preis === 'object' && !Array.isArray(k.preis) ? k.preis : null,
+      seit,
+      geaendert: zeit(k.geaendert) || seit,
     };
+    if (VARIANTEN.includes(k.geraten) && varianten[k.geraten]) karte.geraten = k.geraten;
+    merkmaleKuerzen(karte);
+    stand.karten[id] = karte;
+  }
+  if (roh.entfernt && typeof roh.entfernt === 'object' && !Array.isArray(roh.entfernt)) {
+    for (const [id, t] of Object.entries(roh.entfernt)) {
+      if (zeit(t) && !stand.karten[id]) stand.entfernt[id] = zeit(t);
+    }
   }
   if (Array.isArray(roh.verlauf)) {
-    stand.verlauf = roh.verlauf
-      .filter((e) => e && typeof e.datum === 'string' && Number.isFinite(Number(e.wert)))
-      .map((e) => ({ datum: e.datum, wert: Number(e.wert), karten: Number(e.karten) || 0 }))
-      .sort((a, b) => a.datum.localeCompare(b.datum));
+    const jeTag = new Map();
+    for (const e of roh.verlauf) {
+      if (!e || !istDatum(e.datum) || !Number.isFinite(Number(e.wert))) continue;
+      jeTag.set(e.datum, { datum: e.datum, wert: Number(e.wert), karten: Math.max(0, Math.floor(Number(e.karten) || 0)) });
+    }
+    stand.verlauf = [...jeTag.values()].sort((a, b) => a.datum.localeCompare(b.datum));
   }
-  if (Number(roh.preiseStand) > 0) stand.preiseStand = Number(roh.preiseStand);
+  if (zeit(roh.preiseStand)) stand.preiseStand = zeit(roh.preiseStand);
   return stand;
 }
 
 export function setIdAusKartenId(id) {
   const i = String(id).lastIndexOf('-');
-  return i > 0 ? id.slice(0, i) : '';
+  return i > 0 ? String(id).slice(0, i) : '';
 }
 
 export function anzahl(karte) {
@@ -62,49 +131,111 @@ export function anzahl(karte) {
 
 // Welche Variante ein schnelles „+“ hinzufügt.
 export function standardVariante(verfuegbar) {
-  for (const v of ['normal', 'holo', 'reverse', 'firstEdition']) {
+  for (const v of VARIANTEN) {
     if (verfuegbar?.includes(v)) return v;
   }
   return 'normal';
 }
 
-// Setzt die Anzahl einer Variante. info: {id, name, nr, setId, setName, bild, selten, verfuegbar}
+// Varianten, die im Kartenblatt angeboten werden: was es von der Karte gibt plus alles, was man schon hat.
+export function angeboteneVarianten(verfuegbar, karte) {
+  const liste = VARIANTEN.filter((v) => verfuegbar?.includes(v) || karte?.varianten[v] > 0);
+  return liste.length ? liste : ['normal'];
+}
+
+function neueKarte(info, jetzt) {
+  return {
+    id: info.id,
+    name: info.name || info.id,
+    nr: info.nr || '',
+    setId: info.setId || setIdAusKartenId(info.id),
+    setName: info.setName || '',
+    bild: info.bild || null,
+    selten: info.selten || '',
+    verfuegbar: info.verfuegbar || [],
+    varianten: {},
+    merkmale: [],
+    preis: info.preis || null,
+    seit: jetzt,
+    geaendert: jetzt,
+  };
+}
+
+// Setzt die Anzahl einer Variante. info: {id, name, nr, setId, setName, bild, selten, verfuegbar, preis}
 export function setzeAnzahl(stand, info, variante, n, jetzt = Date.now()) {
   if (!VARIANTEN.includes(variante)) throw new Error('Unbekannte Variante: ' + variante);
+  if (!info?.id) throw new Error('Karte ohne Kennung');
   n = Math.max(0, Math.min(999, Math.floor(Number(n) || 0)));
   let karte = stand.karten[info.id];
   if (!karte) {
     if (n === 0) return stand;
-    karte = stand.karten[info.id] = {
-      id: info.id,
-      name: info.name || info.id,
-      nr: info.nr || '',
-      setId: info.setId || setIdAusKartenId(info.id),
-      setName: info.setName || '',
-      bild: info.bild || null,
-      selten: info.selten || '',
-      verfuegbar: info.verfuegbar || [],
-      varianten: {},
-      preis: info.preis || null,
-      seit: jetzt,
-    };
+    karte = stand.karten[info.id] = neueKarte(info, jetzt);
+    delete stand.entfernt[info.id];
   }
+  if ((karte.varianten[variante] || 0) === n) return stand;
   if (n === 0) delete karte.varianten[variante];
   else karte.varianten[variante] = n;
-  if (anzahl(karte) === 0) delete stand.karten[info.id];
+  karte.geaendert = jetzt;
+  merkmaleKuerzen(karte);
+  if (anzahl(karte) === 0) {
+    delete stand.karten[info.id];
+    stand.entfernt[info.id] = jetzt;
+  }
   return stand;
 }
 
 // Ergänzt Stammdaten/Preis einer vorhandenen Karte (z. B. nach dem Nachladen).
+// Leere Angaben überschreiben nichts; ein fehlender Preis löscht keinen vorhandenen.
+// Zählt nicht als Änderung der Sammlung (geaendert bleibt).
 export function aktualisiereKarte(stand, id, info, preis) {
   const karte = stand.karten[id];
   if (!karte) return stand;
   if (info) {
-    for (const feld of ['name', 'nr', 'setId', 'setName', 'bild', 'selten', 'verfuegbar']) {
+    for (const feld of ['name', 'nr', 'setId', 'setName', 'bild', 'selten']) {
       if (info[feld] !== undefined && info[feld] !== null && info[feld] !== '') karte[feld] = info[feld];
     }
+    if (Array.isArray(info.verfuegbar) && info.verfuegbar.length) {
+      karte.verfuegbar = info.verfuegbar;
+      // Beim schnellen „+“ war die Variante nur geraten. Gibt es sie von dieser Karte gar nicht
+      // (z. B. Karte existiert nur als Holo), werden die geratenen Exemplare auf die richtige umgebucht.
+      const geraten = karte.geraten;
+      if (geraten && karte.varianten[geraten] && !info.verfuegbar.includes(geraten)) {
+        const richtig = standardVariante(info.verfuegbar);
+        karte.varianten[richtig] = Math.min(999, (karte.varianten[richtig] || 0) + karte.varianten[geraten]);
+        delete karte.varianten[geraten];
+        for (const m of karte.merkmale) if (m.v === geraten) m.v = richtig;
+      }
+      delete karte.geraten;
+    }
   }
-  if (preis !== undefined) karte.preis = preis;
+  if (preis) karte.preis = preis;
+  return stand;
+}
+
+// Führt importierte Karten in den Stand ein. modus: 'ersetzen' (Sammlung wird ersetzt) oder 'hinzu' (Mengen addieren).
+export function einfuegen(stand, karten, modus, jetzt = Date.now()) {
+  if (modus === 'ersetzen') {
+    for (const id of Object.keys(stand.karten)) {
+      if (!karten[id]) stand.entfernt[id] = jetzt;
+    }
+    stand.karten = {};
+  }
+  for (const [id, neu] of Object.entries(karten)) {
+    const vorhanden = stand.karten[id];
+    if (!vorhanden) {
+      stand.karten[id] = { ...neueKarte(neu, neu.seit || jetzt), varianten: { ...neu.varianten }, merkmale: [...(neu.merkmale || [])], geaendert: jetzt };
+      delete stand.entfernt[id];
+      continue;
+    }
+    for (const v of VARIANTEN) {
+      if (neu.varianten[v]) vorhanden.varianten[v] = Math.min(999, (vorhanden.varianten[v] || 0) + neu.varianten[v]);
+    }
+    vorhanden.merkmale = [...vorhanden.merkmale, ...(neu.merkmale || [])];
+    merkmaleKuerzen(vorhanden);
+    if (neu.seit && (!vorhanden.seit || neu.seit < vorhanden.seit)) vorhanden.seit = neu.seit;
+    if (!vorhanden.preis && neu.preis) vorhanden.preis = neu.preis;
+    vorhanden.geaendert = jetzt;
+  }
   return stand;
 }
 
@@ -116,6 +247,11 @@ export function kennzahlen(stand) {
     stueck += anzahl(k);
   }
   return { stueck, verschiedene };
+}
+
+// Karten, deren Stammdaten noch nie aus der Kartendatenbank bestätigt wurden (z. B. offline eingetragen).
+export function unvollstaendige(stand) {
+  return Object.values(stand.karten).filter((k) => !k.verfuegbar.length).map((k) => k.id);
 }
 
 // Anzahl verschiedener Karten je Set: { setId: n }

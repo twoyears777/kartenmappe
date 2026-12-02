@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { lesen, schreiben, vorherMerken, vorherLesen, vorherVergessen, SCHLUESSEL, belegung } from '../js/daten/speicher.js';
+import { leererStand, setzeAnzahl } from '../js/logik/sammlung.js';
+
+// Nachbau von localStorage; grenze = höchste Gesamtzahl Zeichen, danach wirft setItem wie ein voller Speicher.
+function lager(grenze = Infinity) {
+  const daten = new Map();
+  return {
+    daten,
+    getItem: (k) => (daten.has(k) ? daten.get(k) : null),
+    setItem(k, v) {
+      const groesse = [...daten.entries()].reduce((s, [a, b]) => s + (a === k ? 0 : b.length), 0) + String(v).length;
+      if (groesse > grenze) throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+      daten.set(k, String(v));
+    },
+    removeItem: (k) => daten.delete(k),
+  };
+}
+const mit = (n) => {
+  const s = leererStand();
+  for (let i = 1; i <= n; i++) setzeAnzahl(s, { id: 'a-' + i, name: 'Karte ' + i }, 'normal', 1, 1000);
+  return s;
+};
+
+test('Neu: leerer Speicher ergibt einen leeren Stand', () => {
+  assert.deepEqual(lesen(lager()), { stand: leererStand(), zustand: 'neu' });
+});
+
+test('Schreiben und Lesen ergeben denselben Stand', () => {
+  const l = lager();
+  const s = mit(3);
+  assert.deepEqual(schreiben(l, s, '2026-12-02'), { ok: true });
+  assert.deepEqual(lesen(l), { stand: s, zustand: 'ok' });
+  assert.ok(belegung(l) > 0);
+});
+
+test('Tagessicherung: einmal täglich wird der Stand vom Tagesbeginn aufgehoben', () => {
+  const l = lager();
+  schreiben(l, mit(1), '2026-12-01');
+  assert.equal(l.getItem(SCHLUESSEL.tag), null, 'beim allerersten Schreiben gibt es noch nichts zu sichern');
+  schreiben(l, mit(2), '2026-12-01');
+  assert.equal(l.getItem(SCHLUESSEL.tag), null, 'am selben Tag bleibt die Sicherung unberührt');
+  schreiben(l, mit(3), '2026-12-02');
+  assert.equal(Object.keys(JSON.parse(l.getItem(SCHLUESSEL.tag)).karten).length, 2, 'Stand von gestern Abend');
+  schreiben(l, mit(4), '2026-12-02');
+  assert.equal(Object.keys(JSON.parse(l.getItem(SCHLUESSEL.tag)).karten).length, 2, 'wird am selben Tag nicht überschrieben');
+});
+
+test('Beschädigter Stand: Rohtext wird aufgehoben und die Tagessicherung geladen', () => {
+  const l = lager();
+  schreiben(l, mit(2), '2026-12-01');
+  schreiben(l, mit(3), '2026-12-02');
+  l.setItem(SCHLUESSEL.stand, '{"karten":{"a-1":{"varian');
+  const ergebnis = lesen(l);
+  assert.equal(ergebnis.zustand, 'wiederhergestellt');
+  assert.equal(Object.keys(ergebnis.stand.karten).length, 2);
+  assert.equal(l.getItem(SCHLUESSEL.defekt), '{"karten":{"a-1":{"varian');
+});
+
+test('Beschädigter Stand ohne Sicherung: leer starten, aber den Rohtext nicht wegwerfen', () => {
+  for (const kaputt of ['kein json', '[]', '"text"', '{"andere":"app"}', 'null']) {
+    const l = lager();
+    l.setItem(SCHLUESSEL.stand, kaputt);
+    const ergebnis = lesen(l);
+    assert.equal(ergebnis.zustand, 'defekt', kaputt);
+    assert.deepEqual(ergebnis.stand, leererStand());
+    assert.equal(l.getItem(SCHLUESSEL.defekt), kaputt);
+  }
+});
+
+test('Voller Speicher: Fehler wird gemeldet, der bisherige Stand bleibt erhalten', () => {
+  const l = lager(700);
+  assert.deepEqual(schreiben(l, mit(1), '2026-12-02'), { ok: true });
+  const vorher = l.getItem(SCHLUESSEL.stand);
+  assert.deepEqual(schreiben(l, mit(40), '2026-12-02'), { ok: false, grund: 'voll' });
+  assert.equal(l.getItem(SCHLUESSEL.stand), vorher, 'kein halb geschriebener Stand');
+  assert.equal(lesen(l).zustand, 'ok');
+});
+
+test('Voller Speicher: Hilfskopien werden geopfert, damit die Sammlung selbst gespeichert werden kann', () => {
+  const l = lager(2000);
+  schreiben(l, mit(4), '2026-12-01');
+  vorherMerken(l, 'Test', 5);
+  assert.ok(l.getItem(SCHLUESSEL.vorher));
+  const ergebnis = schreiben(l, mit(7), '2026-12-01');
+  assert.deepEqual(ergebnis, { ok: true });
+  assert.equal(l.getItem(SCHLUESSEL.vorher), null);
+  assert.equal(Object.keys(lesen(l).stand.karten).length, 7);
+});
+
+test('Speicher, der gar nicht schreiben lässt, wird als gesperrt gemeldet', () => {
+  const l = { getItem: () => null, setItem: () => { throw new Error('SecurityError'); }, removeItem: () => {} };
+  assert.deepEqual(schreiben(l, mit(1), '2026-12-02'), { ok: false, grund: 'gesperrt' });
+  const stumm = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  assert.deepEqual(schreiben(stumm, mit(1), '2026-12-02'), { ok: false, grund: 'gesperrt' }, 'Gegenprobe erkennt stilles Verwerfen');
+  const wirft = { getItem: () => { throw new Error('zu'); }, setItem: () => { throw new Error('zu'); }, removeItem: () => { throw new Error('zu'); } };
+  assert.equal(lesen(wirft).zustand, 'neu');
+  assert.equal(schreiben(wirft, mit(1), '2026-12-02').ok, false);
+});
+
+test('Vorher-Stand: merken, lesen, vergessen', () => {
+  const l = lager();
+  assert.equal(vorherMerken(l, 'Import', 5), false, 'ohne gespeicherten Stand gibt es nichts zu merken');
+  assert.equal(vorherLesen(l), null);
+  schreiben(l, mit(2), '2026-12-02');
+  assert.equal(vorherMerken(l, 'Import', 5), true);
+  schreiben(l, mit(9), '2026-12-02');
+  const v = vorherLesen(l);
+  assert.equal(v.grund, 'Import');
+  assert.equal(v.zeit, 5);
+  assert.equal(Object.keys(v.stand.karten).length, 2);
+  vorherVergessen(l);
+  assert.equal(vorherLesen(l), null);
+  l.setItem(SCHLUESSEL.vorher, 'kaputt');
+  assert.equal(vorherLesen(l), null);
+});

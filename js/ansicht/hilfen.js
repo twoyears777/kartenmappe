@@ -33,7 +33,8 @@ export function kachel(k, opt = {}) {
 }
 
 let meldungZeit = null;
-export function melden(text) {
+// Kurze Meldung am unteren Rand. aktion: { text, tun } zeigt einen Knopf (z. B. „Rückgängig“).
+export function melden(text, aktion) {
   let el = document.querySelector('.meldung');
   if (!el) {
     el = document.createElement('div');
@@ -41,10 +42,53 @@ export function melden(text) {
     el.setAttribute('role', 'status');
     document.body.append(el);
   }
-  el.textContent = text;
+  el.textContent = '';
+  const span = document.createElement('span');
+  span.textContent = text;
+  el.append(span);
+  if (aktion) {
+    const knopf = document.createElement('button');
+    knopf.type = 'button';
+    knopf.textContent = aktion.text;
+    knopf.addEventListener('click', () => {
+      el.classList.remove('sichtbar');
+      aktion.tun();
+    });
+    el.append(knopf);
+  }
   el.classList.add('sichtbar');
   clearTimeout(meldungZeit);
-  meldungZeit = setTimeout(() => el.classList.remove('sichtbar'), 2200);
+  meldungZeit = setTimeout(() => el.classList.remove('sichtbar'), aktion ? 5000 : 2400);
+}
+
+// Dauerhafter Hinweisbalken oben auf der Seite (z. B. Speicherproblem, neue Version). text = null entfernt ihn.
+export function banner(kennung, text, aktion) {
+  let el = document.querySelector(`.banner[data-kennung="${kennung}"]`);
+  if (!text) return el?.remove();
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'banner';
+    el.dataset.kennung = kennung;
+    el.setAttribute('role', 'alert');
+    document.querySelector('#banner').append(el);
+  }
+  el.textContent = '';
+  const span = document.createElement('span');
+  span.textContent = text;
+  el.append(span);
+  if (aktion) {
+    const knopf = document.createElement('button');
+    knopf.type = 'button';
+    knopf.textContent = aktion.text;
+    knopf.addEventListener('click', aktion.tun);
+    el.append(knopf);
+  }
+}
+
+export function fehlerText(fehler) {
+  return fehler?.art === 'server'
+    ? 'Die Kartendatenbank hat gerade ein Problem. Versuch es in ein paar Minuten noch einmal.'
+    : 'Keine Verbindung zur Kartendatenbank. Prüfe dein Internet und versuch es noch einmal.';
 }
 
 export function entprellen(fn, ms) {

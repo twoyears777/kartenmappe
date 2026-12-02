@@ -4,6 +4,6 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "start": "node werkzeuge/server.mjs",
-    "ansehen": "node werkzeuge/ansehen.mjs"
+    "pruefen": "node werkzeuge/pruefen.mjs"
   }
 }

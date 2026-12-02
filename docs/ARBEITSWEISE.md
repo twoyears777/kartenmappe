@@ -4,21 +4,17 @@ Lukas ist der Kunde, Claude das Entwicklungsstudio. Ziel: Die App wird so gut, d
 
 ## Der Kreislauf
 
-1. **Plan.** Claude schreibt den Plan fürs nächste Update in `docs/NAECHSTES-UPDATE.md`: Ziel, Umfang, was bewusst nicht drin ist, offene Fragen mit Vorschlag.
-2. **Freigabe.** Lukas liest den Plan und schreibt „Go“ (gern mit Änderungen). Ohne Go wird kein neues Update gebaut.
-3. **Bau.** Zweig `vX.Y.Z` von `main`. Logik mit Tests (`npm test`), sichtbare Änderungen mit dem Browser-Durchlauf (`npm run ansehen`, iPhone-Breite hell und dunkel sowie breit, mit echten Kartendaten). Beides muss fehlerfrei sein.
-4. **Veröffentlichung.** `version.json` hochzählen, `CHANGELOG.md` ergänzen, Zweig per Fast-Forward auf `main` (= live über GitHub Pages). Kein `--force`. Der Zweig `vX.Y.Z` bleibt als Marke der Version stehen.
-5. **Zwischenbericht.** Kurz im Chat: was neu ist, was Lukas ausprobieren soll, bekannte Grenzen, Bildschirmfotos. Im selben Bericht steht der Plan fürs nächste Update zur Freigabe (zurück zu Schritt 1).
+Seit 2.12.2026 arbeitet Claude automatisch von Update zu Update weiter; Lukas prüft im Nachhinein.
 
-## Was ohne Freigabe geht
+1. **Plan.** Der Plan fürs nächste Update steht in `docs/NAECHSTES-UPDATE.md`: Ziel, Umfang, was bewusst nicht drin ist. Die Reihenfolge folgt dem Fahrplan unten; Wünsche von Lukas haben Vorrang.
+2. **Bau.** Zweig `vX.Y.Z` von `main`. Logik mit Tests (`npm test`), Abläufe und Fehlerfälle mit der Browser-Prüfung (`npm run pruefen`: iPhone-Breite hell und dunkel, breit, Import, Sicherung, beschädigter Speicher, ohne Verbindung). Vor der Veröffentlichung einmal gegen die echte Kartendatenbank (`LIVE=1`). Alles muss fehlerfrei sein; dazu eine zweite, unabhängige Durchsicht des Codes.
+3. **Veröffentlichung.** `version.json` hochzählen, `CHANGELOG.md` ergänzen, Zweig per Fast-Forward auf `main` (= live über GitHub Pages). Kein `--force`. Der Zweig `vX.Y.Z` bleibt als Marke der Version stehen.
+4. **Zwischenbericht.** Kurz im Chat: was neu ist, was Lukas ausprobieren soll, bekannte Grenzen, Bildschirmfotos, und was als Nächstes gebaut wird.
 
-- Fehlerbehebungen an bereits freigegebenen Funktionen (`0.X.Y`), mit Eintrag im Changelog.
-- Aufräumen, Tests, Doku.
+## Wo Claude vorher fragt
 
-## Was immer eine Freigabe braucht
-
-- Neue Funktionen und alles, was sichtbar anders funktioniert als bisher.
-- Alles, was Geld kostet, ein Konto braucht oder Daten das Gerät verlassen lässt (z. B. Abgleich über einen Server).
+- Alles, was Geld kostet oder einen neuen Dienst oder ein neues Konto braucht.
+- Alles, wodurch Daten das Gerät verlassen (z. B. Abgleich über einen Server), und jeder Eingriff in die gemeinsame Supabase-Datenbank „manna“.
 - Änderungen am Speicherformat, die alte Sicherungen unlesbar machen würden (grundsätzlich vermeiden; `ergaenzen()` hält alte Stände lesbar).
 
 ## Rückmeldungen von Lukas
@@ -28,10 +24,13 @@ Lukas ist der Kunde, Claude das Entwicklungsstudio. Ziel: Die App wird so gut, d
 
 ## Fahrplan (Vorschlag Claude, wird pro Update neu bestätigt)
 
+Vorrang laut Lukas (2.12.2026): erst stabil und sicher, dann neue Funktionen.
+
 | Version | Thema |
 |---|---|
 | 0.1.0 | Grundgerüst: suchen, eintragen, Sets, Wert (erledigt) |
-| 0.2.0 | Schneller eintragen und besser finden |
-| 0.3.0 | Sammlung auf mehreren Geräten, automatische Sicherung |
-| 0.4.0 | Wertentwicklung: Diagramme, Gewinner und Verlierer, Kaufpreise |
+| 0.2.0 | Sammlung aus Arca übernehmen, Daten absichern (erledigt) |
+| 0.3.0 | Konto: Sammlung automatisch sichern und zwischen Geräten abgleichen |
+| 0.4.0 | Schneller eintragen und besser finden (Suche nach Nummer, Filter, Varianten-Auswahl) |
+| 0.5.0 | Wertentwicklung: Diagramme, Gewinner und Verlierer, Kaufpreise und Zustand bearbeiten |
 | später | Wunschliste, Karten per Kamera erkennen, japanische und englische Karten, bewertete Karten (PSA) |

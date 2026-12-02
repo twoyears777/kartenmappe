@@ -1,8 +1,8 @@
 // Set-Übersicht mit Fortschritt und die Ansicht eines einzelnen Sets.
 import * as api from '../daten/api.js';
-import { holeStand, schnellHinzu } from '../zustand.js';
+import { holeStand, schnellHinzu, einsWeniger } from '../zustand.js';
 import { anzahl, fortschrittJeSet } from '../logik/sammlung.js';
-import { esc, kachel, melden, datumKurz, kachelnAbgleichen } from './hilfen.js';
+import { esc, kachel, melden, datumKurz, kachelnAbgleichen, fehlerText } from './hilfen.js';
 
 let wurzel = null;
 let alleSets = null;
@@ -29,10 +29,14 @@ export async function zeigen(el) {
   });
   try {
     alleSets = alleSets || (await api.sets());
-  } catch {
-    el.querySelector('#setliste').innerHTML = '<p class="hinweis">Die Sets konnten nicht geladen werden. Prüfe deine Verbindung.</p>';
+  } catch (fehler) {
+    const ziel = el.querySelector('#setliste');
+    if (!ziel) return;
+    ziel.innerHTML = `<p class="hinweis">${esc(fehlerText(fehler))}</p><p class="mitte"><button class="knopf zweit" id="nochmal">Noch einmal versuchen</button></p>`;
+    ziel.querySelector('#nochmal').addEventListener('click', () => zeigen(el));
     return;
   }
+  if (!el.querySelector('#setliste')) return; // inzwischen wurde eine andere Ansicht geöffnet
   aktualisieren();
 }
 
@@ -71,14 +75,17 @@ export async function zeigenSet(el, id) {
   gezeichnet = null;
   el.innerHTML = '<p><a class="zurueck" href="#/sets">‹ Alle Sets</a></p><p class="hinweis">Lade Set …</p>';
   let daten;
+  let grund = '';
   try {
     daten = await api.set(id);
-  } catch {
+  } catch (fehler) {
     daten = undefined;
+    grund = fehlerText(fehler);
   }
   if (!wurzel.isConnected || location.hash.indexOf('#/set/' + encodeURIComponent(id)) !== 0) return;
   if (!daten) {
-    el.innerHTML = `<p><a class="zurueck" href="#/sets">‹ Alle Sets</a></p><p class="hinweis">${daten === null ? 'Dieses Set gibt es nicht.' : 'Das Set konnte nicht geladen werden. Prüfe deine Verbindung.'}</p>`;
+    el.innerHTML = `<p><a class="zurueck" href="#/sets">‹ Alle Sets</a></p><p class="hinweis">${daten === null ? 'Dieses Set gibt es nicht.' : esc(grund)}</p>${daten === null ? '' : '<p class="mitte"><button class="knopf zweit" id="nochmal">Noch einmal versuchen</button></p>'}`;
+    el.querySelector('#nochmal')?.addEventListener('click', () => zeigenSet(el, id));
     return;
   }
   aktuellesSet = daten;
@@ -104,8 +111,8 @@ export async function zeigenSet(el, id) {
     if (!knopf) return;
     const k = aktuellesSet.cards.find((c) => c.id === knopf.dataset.plus);
     if (!k) return;
-    schnellHinzu(k, { id: aktuellesSet.id, name: aktuellesSet.name });
-    melden(`${k.name} hinzugefügt`);
+    const eingetragen = schnellHinzu(k, { id: aktuellesSet.id, name: aktuellesSet.name });
+    melden(`${k.name} hinzugefügt`, { text: 'Rückgängig', tun: () => einsWeniger(k.id, eingetragen) });
   });
   aktualisieren();
 }

@@ -1,10 +1,11 @@
 // Einstieg: Navigation über den Hash, Ansichten wechseln, Kartenblatt öffnen.
-import { beiAenderung } from './zustand.js';
+import { beiAenderung, vervollstaendigen } from './zustand.js';
 import * as sammlung from './ansicht/sammlung.js';
 import * as suche from './ansicht/suche.js';
 import * as sets from './ansicht/sets.js';
 import * as mehr from './ansicht/mehr.js';
 import * as blatt from './ansicht/karte.js';
+import * as wache from './wache.js';
 
 const haupt = document.querySelector('#haupt');
 const ansichten = {
@@ -36,7 +37,12 @@ function route() {
   if (schluessel !== aktuell) {
     aktuell = schluessel;
     aktiv = ansichten[name];
-    aktiv.zeigen(haupt, arg);
+    try {
+      aktiv.zeigen(haupt, arg);
+    } catch (fehler) {
+      console.error(fehler);
+      haupt.innerHTML = '<p class="hinweis">Diese Ansicht konnte nicht aufgebaut werden. Lade die Seite neu.</p>';
+    }
     window.scrollTo(0, 0);
     for (const a of document.querySelectorAll('.tabs a')) {
       a.toggleAttribute('aria-current', a.dataset.tab === aktiv.tab);
@@ -62,9 +68,12 @@ beiAenderung(() => {
   blatt.aktualisieren();
 });
 
+wache.starten();
+vervollstaendigen(); // holt nach, was beim letzten Mal ohne Netz eingetragen wurde
+
 window.addEventListener('hashchange', route);
 route();
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

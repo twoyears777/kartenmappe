@@ -3,9 +3,22 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm test
+      - name: Logik-Tests
+        run: npm test
+      - name: Browser-Prüfung (mit aufgezeichneten Antworten, ohne Zugriff auf TCGdex)
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          npm run pruefen
+      - name: Bildschirmfotos aufheben, falls etwas fehlschlägt
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilder-pruefung
+          path: bilder-pruefung

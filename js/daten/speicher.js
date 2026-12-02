@@ -1,0 +1,131 @@
+// Dauerhaftes Speichern der Sammlung im Browser – so gebaut, dass nichts still verloren geht.
+// Alle Funktionen bekommen den Speicher (localStorage) übergeben und sind damit ohne Browser prüfbar.
+import { ergaenzen, leererStand } from '../logik/sammlung.js';
+
+export const SCHLUESSEL = {
+  stand: 'kartenmappe_stand',          // die Sammlung
+  tag: 'kartenmappe_sicherung_tag',    // Stand vom Beginn des heutigen Tages (wird einmal täglich erneuert)
+  tagDatum: 'kartenmappe_sicherung_datum',
+  vorher: 'kartenmappe_vorher',        // Stand vor dem letzten großen Eingriff (Import, Ersetzen, Löschen)
+  defekt: 'kartenmappe_defekt',        // unlesbarer Rohtext, falls je einer gefunden wird
+};
+
+function roh(speicher, schluessel) {
+  try {
+    return speicher.getItem(schluessel);
+  } catch {
+    return null;
+  }
+}
+
+function alsStand(rohtext) {
+  if (!rohtext) return null;
+  try {
+    const daten = JSON.parse(rohtext);
+    return daten && typeof daten === 'object' && daten.karten && typeof daten.karten === 'object' ? ergaenzen(daten) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Liest die Sammlung. Rückgabe: { stand, zustand } mit zustand:
+//   'ok' | 'neu' (noch nichts gespeichert) | 'wiederhergestellt' (aus der Tagessicherung) | 'defekt' (nicht lesbar, leer gestartet)
+export function lesen(speicher) {
+  const text = roh(speicher, SCHLUESSEL.stand);
+  if (text === null || text === '') return { stand: leererStand(), zustand: 'neu' };
+  const stand = alsStand(text);
+  if (stand) return { stand, zustand: 'ok' };
+  // Unlesbar: Rohtext aufheben, damit er nicht überschrieben wird, dann die Tagessicherung versuchen.
+  try {
+    speicher.setItem(SCHLUESSEL.defekt, text);
+  } catch { /* dann eben ohne Kopie */ }
+  const sicherung = alsStand(roh(speicher, SCHLUESSEL.tag)) || alsStand(roh(speicher, SCHLUESSEL.vorher));
+  if (sicherung) return { stand: sicherung, zustand: 'wiederhergestellt' };
+  return { stand: leererStand(), zustand: 'defekt' };
+}
+
+// Schreibt die Sammlung. Vor dem ersten Schreiben eines Tages wird der bisherige Stand als Tagessicherung abgelegt.
+// Rückgabe: { ok: true } oder { ok: false, grund: 'voll' | 'gesperrt' }
+export function schreiben(speicher, stand, heute) {
+  let text;
+  try {
+    text = JSON.stringify(stand);
+  } catch {
+    return { ok: false, grund: 'gesperrt' };
+  }
+  try {
+    if (roh(speicher, SCHLUESSEL.tagDatum) !== heute) {
+      const bisher = roh(speicher, SCHLUESSEL.stand);
+      if (alsStand(bisher)) {
+        try {
+          speicher.setItem(SCHLUESSEL.tag, bisher);
+          speicher.setItem(SCHLUESSEL.tagDatum, heute);
+        } catch {
+          // Kein Platz für die Sicherung: lieber die alte Sicherung opfern als die eigentliche Sammlung nicht zu speichern.
+          entfernen(speicher, SCHLUESSEL.tag);
+          entfernen(speicher, SCHLUESSEL.defekt);
+        }
+      } else {
+        speicher.setItem(SCHLUESSEL.tagDatum, heute);
+      }
+    }
+    speicher.setItem(SCHLUESSEL.stand, text);
+    // Gegenprobe: steht wirklich drin, was drinstehen soll?
+    if (speicher.getItem(SCHLUESSEL.stand) !== text) return { ok: false, grund: 'gesperrt' };
+    return { ok: true };
+  } catch (fehler) {
+    const voll = fehler && (fehler.name === 'QuotaExceededError' || fehler.code === 22 || /quota/i.test(String(fehler.message)));
+    if (voll) {
+      // Platz schaffen und es genau einmal erneut versuchen.
+      entfernen(speicher, SCHLUESSEL.defekt);
+      entfernen(speicher, SCHLUESSEL.vorher);
+      try {
+        speicher.setItem(SCHLUESSEL.stand, text);
+        return { ok: true };
+      } catch {
+        return { ok: false, grund: 'voll' };
+      }
+    }
+    return { ok: false, grund: 'gesperrt' };
+  }
+}
+
+function entfernen(speicher, schluessel) {
+  try {
+    speicher.removeItem(schluessel);
+  } catch { /* egal */ }
+}
+
+// Hält den jetzigen Stand fest, bevor etwas Großes passiert (Import, Ersetzen, Löschen).
+export function vorherMerken(speicher, grund, jetzt) {
+  const bisher = roh(speicher, SCHLUESSEL.stand);
+  if (!alsStand(bisher)) return false;
+  try {
+    speicher.setItem(SCHLUESSEL.vorher, JSON.stringify({ grund, zeit: jetzt, stand: JSON.parse(bisher) }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Der Stand vor dem letzten großen Eingriff: { grund, zeit, stand } oder null.
+export function vorherLesen(speicher) {
+  try {
+    const daten = JSON.parse(roh(speicher, SCHLUESSEL.vorher));
+    if (!daten || typeof daten !== 'object' || !daten.stand) return null;
+    return { grund: String(daten.grund || ''), zeit: Number(daten.zeit) || 0, stand: ergaenzen(daten.stand) };
+  } catch {
+    return null;
+  }
+}
+
+export function vorherVergessen(speicher) {
+  entfernen(speicher, SCHLUESSEL.vorher);
+}
+
+// Ungefährer Platzbedarf der App-Daten in Bytes (für die Diagnose).
+export function belegung(speicher) {
+  let summe = 0;
+  for (const s of Object.values(SCHLUESSEL)) summe += (roh(speicher, s) || '').length * 2;
+  return summe;
+}

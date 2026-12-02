@@ -1,0 +1,416 @@
+// Prüfung im echten Browser: Rundgang, Import, Sicherung, Fehlerfälle.
+// Aufruf: npm run pruefen        – mit aufgezeichneten Antworten der Kartendatenbank (tests/muster/api),
+//                                  dadurch immer gleich und ohne Last für TCGdex. Bilder sind Platzhalter.
+//         LIVE=1 npm run pruefen – gegen die echte Kartendatenbank (für Bildschirmfotos und vor Veröffentlichungen)
+//         LIVE=1 ARCA_DATEI=/pfad/export.csv npm run pruefen – zusätzlich mit einem echten Arca-Export
+// Bildschirmfotos landen in bilder-pruefung/.
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+// require statt import: findet auch ein global installiertes Playwright.
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const PORT = 8137;
+const LIVE = Boolean(process.env.LIVE);
+const CORS = { 'access-control-allow-origin': '*' };
+const musterDatei = (pfad) => 'tests/muster/api/' + pfad.replace(/^\//, '').replace(/[^A-Za-z0-9.-]+/g, '_') + '.json';
+const URL_APP = `http://localhost:${PORT}/`;
+const ZIEL = 'bilder-pruefung';
+const HANDY = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const server = spawn('node', ['werkzeuge/server.mjs'], { env: { ...process.env, PORT }, stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 600));
+await rm(ZIEL, { recursive: true, force: true });
+await mkdir(ZIEL, { recursive: true });
+
+const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+const browser = await chromium.launch(proxy ? { proxy: { server: proxy, bypass: 'localhost,127.0.0.1' } } : {});
+const ergebnisse = [];
+let bildNr = 0;
+
+// Führt eine benannte Prüfung in einem frischen Browser-Profil aus.
+async function pruefung(name, ablauf, optionen = HANDY) {
+  const kontext = await browser.newContext({ serviceWorkers: 'block', ...optionen, acceptDownloads: true });
+  if (!LIVE) {
+    await kontext.route(/^https:\/\/api\.tcgdex\.net\//, async (r) => {
+      const u = new URL(r.request().url());
+      const pfad = decodeURIComponent(u.pathname.replace('/v2/de', '') + u.search);
+      try {
+        await r.fulfill({ contentType: 'application/json', headers: CORS, body: await readFile(musterDatei(pfad)) });
+      } catch {
+        await r.fulfill({ status: 404, contentType: 'application/json', headers: CORS, body: '{"fehler":"kein Muster für ' + pfad + '"}' });
+      }
+    });
+    await kontext.route(/^https:\/\/assets\.tcgdex\.net\//, (r) => r.fulfill({ path: 'icons/icon-192.png', contentType: 'image/png' }));
+  }
+  const seite = await kontext.newPage();
+  const fehler = [];
+  // Fehlende Bilder bei TCGdex (404) fängt die App selbst ab; gemeldet werden nur eigene Fehler.
+  seite.on('console', (m) => m.type() === 'error' && !m.text().includes('Failed to load resource') && fehler.push('Konsole: ' + m.text()));
+  seite.on('pageerror', (e) => fehler.push('Skriptfehler: ' + e.message));
+  seite.on('response', (a) => a.status() >= 400 && a.url().includes('localhost') && fehler.push(`${a.status()} ${a.url()}`));
+  const bild = async (titel) => {
+    await seite.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    await seite.waitForTimeout(300);
+    const breit = await seite.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    if (breit) fehler.push(`${titel}: Seite läuft seitlich über`);
+    await seite.screenshot({ path: `${ZIEL}/${String(++bildNr).padStart(2, '0')}-${titel}.png` });
+  };
+  const start = Date.now();
+  try {
+    await ablauf(seite, bild, kontext, fehler);
+    if (fehler.length) throw new Error(fehler.join('\n'));
+    ergebnisse.push({ name, ok: true, ms: Date.now() - start });
+    console.log(`ok   ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
+  } catch (e) {
+    await seite.screenshot({ path: `${ZIEL}/FEHLER-${name.replace(/[^a-z0-9]+/gi, '-')}.png` }).catch(() => {});
+    ergebnisse.push({ name, ok: false, grund: e.message });
+    console.log(`FEHLER ${name}\n     ${e.message.split('\n').join('\n     ')}`);
+  }
+  await kontext.close();
+}
+
+const stand = (seite) => seite.evaluate(() => JSON.parse(localStorage.getItem('kartenmappe_stand')));
+const text = (seite, wahl) => seite.locator(wahl).first().innerText();
+const dialoge = (seite, annehmen = true) => seite.on('dialog', (d) => (annehmen ? d.accept() : d.dismiss()));
+
+// ---------- 1. Rundgang: suchen, eintragen, rückgängig, Kartenblatt, Set, neu laden ----------
+async function rundgang(seite, bild) {
+  await seite.goto(URL_APP);
+  await seite.waitForSelector('.leer');
+  await bild('leer');
+  await seite.click('text=Karte suchen');
+  await seite.fill('#suchfeld', 'Glurak');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-006"]');
+  await bild('suche');
+  await seite.click('[data-plus="sv03.5-006"]');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-006"] .marke');
+  assert.equal(await text(seite, '.kachel[data-id="sv03.5-006"] .marke'), '1×');
+  // Rückgängig nimmt das Exemplar wieder heraus
+  await seite.click('.meldung button');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-006"] .marke', { state: 'detached' });
+  assert.equal(Object.keys((await stand(seite)).karten).length, 0, 'Rückgängig leert die Sammlung wieder');
+  await seite.click('[data-plus="sv03.5-006"]');
+  // Die Karte gibt es nur als Holo: das schnelle Plus muss nach dem Nachladen auf Holo umbuchen.
+  await seite.waitForFunction(() => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-006']?.preis, null, { timeout: 90000 });
+  assert.deepEqual((await stand(seite)).karten['sv03.5-006'].varianten, { holo: 1 });
+  // Kartenblatt
+  await seite.click('.kachel[data-id="sv03.5-006"] .kachel-bild');
+  await seite.waitForSelector('.varianten');
+  await seite.click('[data-variante="holo"][data-schritt="1"]');
+  assert.equal(await text(seite, '.variante output'), '2');
+  assert.match(await text(seite, '.blatt-summe'), /€/);
+  await bild('kartenblatt');
+  await seite.keyboard.press('Escape');
+  await seite.waitForSelector('#blatt', { state: 'hidden' });
+  assert.ok(!seite.url().includes('/karte/'), 'Schließen führt zur Suche zurück');
+  assert.equal(await seite.inputValue('#suchfeld'), 'Glurak', 'Suchbegriff bleibt erhalten');
+  // Sets
+  await seite.click('.tabs [data-tab="sets"]');
+  await seite.waitForSelector('.setzeile');
+  assert.match(await text(seite, '.setzeile'), /151/, 'angefangenes Set steht oben');
+  await bild('sets');
+  await seite.click('.setzeile');
+  await seite.waitForSelector('#setkarten .kachel');
+  for (const id of ['sv03.5-001', 'sv03.5-004', 'sv03.5-007', 'sv03.5-025']) await seite.click(`[data-plus="${id}"]`);
+  await seite.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('kartenmappe_stand')).karten).every((k) => k.preis), null, { timeout: 90000 });
+  assert.match(await text(seite, '#setstand'), /5 von \d+ Karten/);
+  await bild('set');
+  await seite.click('[data-filter="fehlt"]');
+  assert.equal(await seite.locator('#setkarten .kachel[data-id="sv03.5-001"]').count(), 0, 'Filter „Fehlt“ blendet vorhandene aus');
+  await seite.click('[data-filter="habe"]');
+  assert.equal(await seite.locator('#setkarten .kachel').count(), 5);
+  // Sammlung, neu laden: alles noch da
+  await seite.click('.tabs [data-tab="sammlung"]');
+  await seite.waitForSelector('#liste .kachel');
+  await seite.reload();
+  await seite.waitForSelector('#liste .kachel');
+  assert.equal(await seite.locator('#liste .kachel').count(), 5, 'nach dem Neuladen sind alle Karten da');
+  assert.match(await text(seite, '.kopf-zahlen'), /6 Karten · 5 verschiedene/);
+  await seite.selectOption('#sortierung', 'wert');
+  assert.equal(await seite.locator('#liste .kachel').first().getAttribute('data-id'), 'sv03.5-006', 'teuerste Karte zuerst');
+  await seite.fill('#filter', 'pika');
+  assert.equal(await seite.locator('#liste .kachel').count(), 1);
+  await seite.fill('#filter', '');
+  await bild('sammlung');
+  // Direkter Link auf ein Kartenblatt, Schließen ohne Verlauf
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-025');
+  await seite.waitForSelector('.varianten');
+  await seite.click('.blatt-zu');
+  await seite.waitForSelector('#blatt', { state: 'hidden' });
+  assert.ok(seite.url().endsWith('#/sammlung'));
+}
+
+// ---------- 2. Import aus Arca: Vorschau, Übernehmen, Vervollständigen, Zurückholen ----------
+async function importPruefen(seite, bild) {
+  dialoge(seite);
+  await seite.goto(URL_APP + '#/mehr');
+  await seite.setInputFiles('#csv', 'tests/muster/arca-beispiel.csv');
+  await seite.waitForSelector('.bericht');
+  const bericht = await text(seite, '.bericht');
+  assert.match(bericht, /8 Karten \(6 verschiedene\) aus 2 Sets/);
+  assert.match(bericht, /1 Zeile wird nicht übernommen/);
+  await bild('import-vorschau');
+  await seite.click('#uebernehmen-ersetzen');
+  await seite.waitForSelector('#liste .kachel');
+  // Vervollständigen: jede Karte bekommt Bild und echten Preis
+  await seite.waitForFunction(() => {
+    const s = JSON.parse(localStorage.getItem('kartenmappe_stand'));
+    return s.preiseStand && Object.values(s.karten).every((k) => k.bild && k.preis && k.preis.quelle !== 'import');
+  }, null, { timeout: 60000 });
+  const s = await stand(seite);
+  assert.equal(Object.keys(s.karten).length, 6);
+  assert.deepEqual(s.karten['sv03.5-001'].varianten, { normal: 1, reverse: 1 });
+  assert.deepEqual(s.karten['sv03.5-004'].varianten, { normal: 2 });
+  assert.equal(s.karten['sv03.5-004'].merkmale.length, 2);
+  assert.deepEqual(s.karten['sv03.5-006'].varianten, { holo: 1 });
+  assert.equal(s.karten['sv03.5-006'].merkmale[0].erwerb, 'gekauft');
+  assert.equal(new Date(s.karten['sv03.5-001'].seit).getDate(), 20);
+  assert.match(await text(seite, '.kopf-zahlen'), /8 Karten · 6 verschiedene/);
+  await bild('import-sammlung');
+  // Angaben je Exemplar im Kartenblatt
+  await seite.click('.kachel[data-id="sv03.5-004"] .kachel-bild');
+  await seite.waitForSelector('.merkmale');
+  assert.match(await text(seite, '.merkmale'), /Zustand Played \(PL\)/);
+  await bild('import-kartenblatt');
+  await seite.click('.blatt-zu');
+  // Zweiter Import „hinzufügen“ verdoppelt die Mengen
+  await seite.goto(URL_APP + '#/mehr');
+  await seite.setInputFiles('#csv', 'tests/muster/arca-beispiel.csv');
+  await seite.click('#uebernehmen-hinzu');
+  await seite.waitForSelector('#liste .kachel');
+  assert.match(await text(seite, '.kopf-zahlen'), /16 Karten · 6 verschiedene/);
+  // Zurückholen
+  await seite.click('.tabs [data-tab="mehr"]');
+  await seite.click('#zurueck');
+  await seite.click('.tabs [data-tab="sammlung"]');
+  assert.match(await text(seite, '.kopf-zahlen'), /8 Karten · 6 verschiedene/);
+  // Falsche Datei wird abgelehnt, nichts ändert sich
+  await seite.click('.tabs [data-tab="mehr"]');
+  let meldung = '';
+  seite.once('dialog', (d) => { meldung = d.message(); });
+  await seite.setInputFiles('#csv', 'package.json');
+  await seite.waitForTimeout(400);
+  assert.match(meldung, /kenne ich noch nicht/);
+  assert.equal(Object.keys((await stand(seite)).karten).length, 6);
+}
+
+// ---------- 3. Sicherungsdatei: speichern, löschen, einspielen ----------
+async function sicherungPruefen(seite) {
+  dialoge(seite);
+  await seite.goto(URL_APP + '#/mehr');
+  await seite.setInputFiles('#csv', 'tests/muster/arca-beispiel.csv');
+  await seite.click('#uebernehmen-ersetzen');
+  await seite.waitForFunction(() => JSON.parse(localStorage.getItem('kartenmappe_stand')).preiseStand, null, { timeout: 60000 });
+  const vorher = await stand(seite);
+  await seite.click('.tabs [data-tab="mehr"]');
+  const [download] = await Promise.all([seite.waitForEvent('download'), seite.click('#export')]);
+  assert.match(download.suggestedFilename(), /^kartenmappe-\d{4}-\d{2}-\d{2}\.json$/);
+  const pfad = await download.path();
+  const inhalt = JSON.parse(await readFile(pfad, 'utf8'));
+  assert.equal(Object.keys(inhalt.karten).length, 6);
+  assert.match(await text(seite, 'main'), /Letzte Sicherungsdatei: heute/);
+  await seite.click('#leeren');
+  await seite.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('kartenmappe_stand')).karten).length === 0);
+  await seite.setInputFiles('#import', pfad);
+  await seite.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('kartenmappe_stand')).karten).length === 6);
+  const nachher = await stand(seite);
+  for (const id of Object.keys(vorher.karten)) {
+    assert.deepEqual(nachher.karten[id].varianten, vorher.karten[id].varianten);
+    assert.deepEqual(nachher.karten[id].merkmale, vorher.karten[id].merkmale);
+    assert.deepEqual(nachher.karten[id].preis, vorher.karten[id].preis);
+  }
+}
+
+// ---------- 4. Beschädigter Speicher ----------
+async function defektPruefen(seite, bild) {
+  await seite.goto(URL_APP);
+  await seite.evaluate(() => {
+    const gut = { version: 2, karten: { 'sv03.5-025': { id: 'sv03.5-025', name: 'Pikachu', setId: 'sv03.5', setName: '151', nr: '025', varianten: { normal: 3 }, seit: 1, preis: { trend: 0.23 } } }, verlauf: [] };
+    localStorage.setItem('kartenmappe_sicherung_tag', JSON.stringify(gut));
+    localStorage.setItem('kartenmappe_sicherung_datum', '2000-01-01');
+    localStorage.setItem('kartenmappe_stand', '{"karten":{"sv03.5-025":{"varian');
+  });
+  await seite.reload();
+  await seite.waitForSelector('.banner');
+  assert.match(await text(seite, '.banner'), /beschädigt/);
+  await seite.waitForSelector('#liste .kachel');
+  assert.match(await text(seite, '.kopf-zahlen'), /3 Karten/);
+  await bild('wiederhergestellt');
+  assert.equal(await seite.evaluate(() => localStorage.getItem('kartenmappe_defekt')), '{"karten":{"sv03.5-025":{"varian');
+  // Ganz ohne Sicherung: leer starten, deutlich sagen, Rohdaten aufheben
+  await seite.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem('kartenmappe_stand', 'kaputt');
+  });
+  await seite.reload();
+  await seite.waitForSelector('.banner');
+  assert.match(await text(seite, '.banner'), /nicht wiederherstellen/);
+  await seite.waitForSelector('.leer');
+  assert.equal(await seite.evaluate(() => localStorage.getItem('kartenmappe_defekt')), 'kaputt');
+}
+
+// ---------- 5. Ohne Verbindung zur Kartendatenbank ----------
+async function offlinePruefen(seite, bild, kontext) {
+  await seite.goto(URL_APP + '#/sets');
+  await seite.waitForSelector('.setzeile');
+  await seite.goto(URL_APP + '#/set/sv03.5');
+  await seite.waitForSelector('#setkarten .kachel');
+  await seite.click('[data-plus="sv03.5-025"]');
+  await seite.waitForFunction(() => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-025']?.preis, null, { timeout: 90000 });
+  await seite.reload();
+  await seite.waitForSelector('#setkarten .kachel');
+  await kontext.route(/tcgdex\.net/, (r) => r.abort());
+  // Ein noch nie geladenes Set zeigt einen verständlichen Fehler
+  await seite.goto(URL_APP + '#/set/sv04');
+  await seite.waitForSelector('#nochmal', { timeout: 30000 });
+  assert.match(await text(seite, 'main'), /Keine Verbindung/);
+  // Bereits geladene Sets kommen aus dem Cache
+  await seite.goto(URL_APP + '#/sets');
+  await seite.waitForSelector('.setzeile');
+  await seite.click('.setzeile');
+  await seite.waitForSelector('#setkarten .kachel', { timeout: 20000 });
+  // Eintragen geht auch ohne Netz, der Preis kommt später
+  await seite.click('[data-plus="sv03.5-001"]');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-001"] .marke');
+  // Eigene Karte lässt sich mit gespeicherten Daten öffnen und zählen
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-025');
+  await seite.waitForSelector('.varianten', { timeout: 30000 });
+  assert.match(await text(seite, '.blatt-inhalt'), /gespeicherten Daten/);
+  await seite.click('[data-variante="normal"][data-schritt="1"]');
+  assert.equal(await text(seite, '.variante output'), '2');
+  await bild('offline-kartenblatt');
+  await seite.click('.blatt-zu');
+  // Suche zeigt einen verständlichen Fehler mit „Noch einmal“
+  await seite.click('.tabs [data-tab="suche"]');
+  await seite.fill('#suchfeld', 'Evoli');
+  await seite.waitForSelector('#nochmal', { timeout: 30000 });
+  assert.match(await text(seite, '#treffer'), /Keine Verbindung/);
+  await bild('offline-suche');
+  // Preise aktualisieren: bricht ab, alte Preise bleiben
+  await seite.click('.tabs [data-tab="sammlung"]');
+  await seite.waitForSelector('#aktualisieren:not([disabled])', { timeout: 60000 });
+  await seite.click('#aktualisieren');
+  await seite.waitForSelector('#aktualisieren:not([disabled])', { timeout: 60000 });
+  const s = await stand(seite);
+  assert.ok(s.karten['sv03.5-025'].preis.trend > 0, 'vorhandener Preis bleibt trotz Fehler erhalten');
+  assert.deepEqual(s.karten['sv03.5-025'].varianten, { normal: 2 });
+  assert.deepEqual(s.karten['sv03.5-001'].verfuegbar, [], 'offline eingetragene Karte ist noch unbestätigt');
+  // Netz wieder da: die offline eingetragene Karte wird von selbst vervollständigt, „Noch einmal“ funktioniert
+  await kontext.unroute(/tcgdex\.net/);
+  await seite.evaluate(() => window.dispatchEvent(new Event('online')));
+  await seite.waitForFunction(() => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-001']?.preis, null, { timeout: 90000 });
+  await seite.click('.tabs [data-tab="suche"]');
+  await seite.click('#nochmal');
+  await seite.waitForSelector('#treffer .kachel', { timeout: 30000 });
+}
+
+// ---------- 6. Zwei Fenster gleichzeitig ----------
+async function zweiFenster(seite, bild, kontext) {
+  await seite.goto(URL_APP + '#/set/sv03.5');
+  await seite.waitForSelector('#setkarten .kachel');
+  const zweite = await kontext.newPage();
+  await zweite.goto(URL_APP + '#/set/sv03.5');
+  await zweite.waitForSelector('#setkarten .kachel');
+  await seite.click('[data-plus="sv03.5-001"]');
+  await zweite.waitForSelector('.kachel[data-id="sv03.5-001"] .marke');
+  await zweite.click('[data-plus="sv03.5-004"]');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-004"] .marke');
+  await seite.waitForTimeout(1500);
+  const s = await stand(seite);
+  assert.deepEqual(Object.keys(s.karten).sort(), ['sv03.5-001', 'sv03.5-004'], 'kein Fenster überschreibt das andere');
+}
+
+// ---------- 7. Hinweis auf neue Version ----------
+async function versionPruefen(seite, bild) {
+  await seite.goto(URL_APP);
+  await seite.waitForSelector('.leer');
+  await seite.waitForTimeout(500);
+  assert.equal(await seite.locator('.banner').count(), 0, 'ohne neue Version kein Hinweis');
+  await seite.route('**/version.json*', (r) => r.fulfill({ contentType: 'application/json', body: '{"version":"9.9.9"}' }));
+  await seite.evaluate(() => window.dispatchEvent(new Event('online')));
+  await seite.waitForSelector('.banner');
+  assert.match(await text(seite, '.banner'), /Version 9\.9\.9 ist da/);
+  await bild('neue-version');
+}
+
+// ---------- 8. App startet ohne Internet (Service Worker) ----------
+async function offlineStart(seite, bild, kontext) {
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-025');
+  await seite.waitForSelector('.varianten');
+  await seite.click('[data-variante="normal"][data-schritt="1"]');
+  await seite.click('.blatt-zu');
+  await seite.waitForSelector('#liste .kachel img');
+  await seite.evaluate(() => navigator.serviceWorker.ready);
+  await seite.reload(); // zweiter Aufruf: jetzt läuft alles über den Service Worker und landet in dessen Cache
+  await seite.waitForSelector('#liste .kachel img');
+  await seite.waitForFunction(() => { const b = document.querySelector('#liste .kachel img'); return b && b.complete && b.naturalWidth > 0; }, null, { timeout: 30000 });
+  await seite.waitForLoadState('networkidle');
+  await kontext.setOffline(true);
+  await seite.reload();
+  await seite.waitForSelector('#liste .kachel', { timeout: 20000 });
+  assert.match(await text(seite, '.kopf-zahlen'), /1 Karte · 1 verschiedene/);
+  await seite.waitForFunction(() => { const b = document.querySelector('#liste .kachel img'); return b && b.complete && b.naturalWidth > 0; }, null, { timeout: 10000 });
+  await seite.click('.tabs [data-tab="mehr"]');
+  await seite.waitForSelector('#export');
+  await seite.click('.tabs [data-tab="suche"]');
+  await seite.waitForSelector('#suchfeld');
+  await bild('offline-start');
+  await kontext.setOffline(false);
+}
+
+// ---------- 9. Echter Export (nur wenn angegeben) ----------
+async function echterExport(seite, bild) {
+  dialoge(seite);
+  await seite.goto(URL_APP + '#/mehr');
+  await seite.setInputFiles('#csv', process.env.ARCA_DATEI);
+  await seite.waitForSelector('.bericht');
+  console.log('     Vorschau: ' + (await text(seite, '.bericht')).replace(/\n+/g, ' | '));
+  await bild('echt-vorschau');
+  await seite.click('#uebernehmen-ersetzen');
+  await seite.waitForFunction(() => JSON.parse(localStorage.getItem('kartenmappe_stand')).preiseStand, null, { timeout: 300000 });
+  const s = await stand(seite);
+  const karten = Object.values(s.karten);
+  const stueck = karten.reduce((n, k) => n + Object.values(k.varianten).reduce((a, b) => a + b, 0), 0);
+  console.log(`     ${stueck} Karten, ${karten.length} verschiedene, ohne Bild ${karten.filter((k) => !k.bild).length}, noch Import-Preis ${karten.filter((k) => k.preis?.quelle === 'import').length}, ohne Preis ${karten.filter((k) => !k.preis).length}, Speicher ${Math.round(JSON.stringify(s).length / 1024)} KB`);
+  console.log('     ' + (await text(seite, '.kopf-wert')) + ' · ' + (await text(seite, '.kopf-zahlen')));
+  await seite.waitForTimeout(1500);
+  assert.equal(await text(seite, '#aktualisieren'), 'Preise aktualisieren', 'Knopf ist nach dem Laden wieder frei');
+  await bild('echt-sammlung');
+  await seite.selectOption('#sortierung', 'wert');
+  await bild('echt-sammlung-nach-wert');
+  await seite.click('.tabs [data-tab="sets"]');
+  await seite.waitForSelector('.setzeile');
+  await bild('echt-sets');
+  // Tempo: Kartenblatt öffnen und zählen in einer großen Sammlung
+  await seite.click('.tabs [data-tab="sammlung"]');
+  await seite.waitForSelector('#liste .kachel');
+  const t0 = Date.now();
+  await seite.click('#liste .kachel .kachel-bild');
+  await seite.waitForSelector('.varianten');
+  await seite.click('[data-schritt="1"]');
+  await seite.click('[data-schritt="-1"]');
+  console.log(`     Kartenblatt öffnen und zweimal zählen: ${Date.now() - t0} ms`);
+  await seite.reload();
+  await seite.waitForSelector('#liste .kachel');
+  assert.equal(await seite.locator('#liste .kachel').count(), karten.length);
+}
+
+await pruefung('Rundgang', rundgang);
+await pruefung('Rundgang dunkel', rundgang, { ...HANDY, colorScheme: 'dark' });
+await pruefung('Rundgang breit', rundgang, { viewport: { width: 1100, height: 800 } });
+await pruefung('Import aus Arca', importPruefen);
+await pruefung('Sicherungsdatei', sicherungPruefen);
+await pruefung('Beschädigter Speicher', defektPruefen);
+await pruefung('Ohne Verbindung', offlinePruefen);
+await pruefung('Zwei Fenster', zweiFenster);
+await pruefung('Neue Version', versionPruefen);
+await pruefung('Start ohne Internet', offlineStart, { ...HANDY, serviceWorkers: 'allow' });
+if (process.env.ARCA_DATEI && LIVE) await pruefung('Echter Export', echterExport);
+else if (process.env.ARCA_DATEI) console.log('Echter Export übersprungen: braucht LIVE=1');
+
+await browser.close();
+server.kill();
+const fehl = ergebnisse.filter((e) => !e.ok);
+console.log(fehl.length ? `\n${fehl.length} von ${ergebnisse.length} Prüfungen fehlgeschlagen.` : `\nAlle ${ergebnisse.length} Prüfungen bestanden.`);
+process.exit(fehl.length ? 1 : 0);

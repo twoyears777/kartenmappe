@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, anzahl, kennzahlen, fortschrittJeSet, standardVariante, setIdAusKartenId } from '../js/logik/sammlung.js';
+import { unvollstaendige, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, merkmalPruefen, setIdAusKartenId } from '../js/logik/sammlung.js';
 
 const glurak = { id: 'sv03.5-006', name: 'Glurak-ex', nr: '006', setId: 'sv03.5', setName: '151', verfuegbar: ['holo'] };
 const bisasam = { id: 'sv03.5-001', name: 'Bisasam', nr: '001', setId: 'sv03.5', setName: '151', verfuegbar: ['normal', 'reverse'] };
@@ -13,8 +13,20 @@ test('Karte hinzufügen, erhöhen und wieder entfernen', () => {
   setzeAnzahl(s, glurak, 'holo', 3, 2000);
   assert.equal(anzahl(s.karten[glurak.id]), 3);
   assert.equal(s.karten[glurak.id].seit, 1000, 'Hinzufüge-Zeitpunkt bleibt');
-  setzeAnzahl(s, glurak, 'holo', 0);
+  assert.equal(s.karten[glurak.id].geaendert, 2000, 'Änderungszeit wandert mit');
+  setzeAnzahl(s, glurak, 'holo', 0, 3000);
   assert.equal(s.karten[glurak.id], undefined, 'Karte ohne Exemplare verschwindet');
+  assert.equal(s.entfernt[glurak.id], 3000, 'Entfernen wird für den Geräte-Abgleich festgehalten');
+  setzeAnzahl(s, glurak, 'holo', 1, 4000);
+  assert.equal(s.entfernt[glurak.id], undefined, 'Wieder hinzugefügt: kein Entfernt-Vermerk mehr');
+});
+
+test('Gleiche Anzahl noch einmal setzen ändert nichts', () => {
+  const s = leererStand();
+  setzeAnzahl(s, glurak, 'holo', 2, 1000);
+  setzeAnzahl(s, glurak, 'holo', 2, 9000);
+  assert.equal(s.karten[glurak.id].geaendert, 1000);
+  assert.throws(() => setzeAnzahl(s, {}, 'holo', 1), /Kennung/);
 });
 
 test('Varianten werden getrennt gezählt', () => {
@@ -68,6 +80,58 @@ test('aktualisiereKarte überschreibt nicht mit leeren Werten', () => {
   assert.equal(k.selten, 'Doppelselten');
   assert.equal(k.preis.trend, 7.5);
   aktualisiereKarte(s, 'gibt-es-nicht', { name: 'x' }, null); // darf nicht werfen
+  aktualisiereKarte(s, glurak.id, { verfuegbar: [] }, null);
+  assert.equal(k.preis.trend, 7.5, 'fehlender Preis löscht keinen vorhandenen');
+  assert.deepEqual(k.verfuegbar, ['holo'], 'leere Variantenliste überschreibt nicht');
+});
+
+test('Angebotene Varianten: was es gibt plus was man hat', () => {
+  const s = leererStand();
+  setzeAnzahl(s, bisasam, 'holo', 1);
+  assert.deepEqual(angeboteneVarianten(['normal', 'reverse'], s.karten[bisasam.id]), ['normal', 'holo', 'reverse']);
+  assert.deepEqual(angeboteneVarianten([], undefined), ['normal']);
+  assert.deepEqual(angeboteneVarianten(undefined, undefined), ['normal']);
+});
+
+test('Merkmale: nur gültige Angaben, nie mehr als Exemplare', () => {
+  assert.equal(merkmalPruefen({ v: 'normal' }), null, 'ohne Aussage');
+  assert.equal(merkmalPruefen({ v: 'gold', zustand: 'PL' }), null);
+  assert.deepEqual(merkmalPruefen({ v: 'holo', zustand: 'PL', kaufpreis: '2.499', kaufdatum: '2026-13-99x', erwerb: 'gekauft', quatsch: 1 }),
+    { v: 'holo', zustand: 'PL', kaufpreis: 2.5, erwerb: 'gekauft' });
+  assert.deepEqual(merkmalPruefen({ v: 'holo', zustand: 'XX', kaufpreis: -1, kaufdatum: '2026-10-20' }), { v: 'holo', kaufdatum: '2026-10-20' });
+  const s = ergaenzen({ karten: { 'a-1': { varianten: { reverse: 2 }, merkmale: [{ v: 'reverse', zustand: 'PL' }, { v: 'reverse', zustand: 'PO' }, { v: 'reverse', zustand: 'LP' }, { v: 'holo', zustand: 'PL' }, null] } } });
+  assert.deepEqual(s.karten['a-1'].merkmale.map((m) => m.zustand), ['PL', 'PO']);
+  setzeAnzahl(s, { id: 'a-1' }, 'reverse', 1);
+  assert.deepEqual(s.karten['a-1'].merkmale.map((m) => m.zustand), ['PL'], 'weniger Exemplare: Merkmale werden gekürzt');
+});
+
+test('einfuegen: ersetzen und hinzufügen', () => {
+  const neu = () => ({
+    'a-1': { id: 'a-1', name: 'A', varianten: { normal: 2 }, merkmale: [{ v: 'normal', zustand: 'PL' }], seit: 500, preis: { trend: 1 } },
+    'c-1': { id: 'c-1', name: 'C', varianten: { holo: 1 }, merkmale: [], seit: 0 },
+  });
+  const s = leererStand();
+  setzeAnzahl(s, { id: 'a-1', name: 'A alt' }, 'normal', 1, 1000);
+  setzeAnzahl(s, { id: 'b-1', name: 'B' }, 'normal', 1, 1000);
+  einfuegen(s, neu(), 'hinzu', 2000);
+  assert.deepEqual(s.karten['a-1'].varianten, { normal: 3 });
+  assert.equal(s.karten['a-1'].name, 'A alt', 'vorhandene Stammdaten bleiben');
+  assert.equal(s.karten['a-1'].seit, 500, 'früheres Hinzufüge-Datum gewinnt');
+  assert.equal(s.karten['a-1'].preis.trend, 1);
+  assert.equal(s.karten['a-1'].merkmale.length, 1);
+  assert.equal(s.karten['c-1'].seit, 2000, 'ohne Datum zählt der Import-Zeitpunkt');
+  assert.ok(s.karten['b-1']);
+
+  const t = leererStand();
+  setzeAnzahl(t, { id: 'a-1', name: 'A alt' }, 'normal', 7, 1000);
+  setzeAnzahl(t, { id: 'b-1', name: 'B' }, 'normal', 1, 1000);
+  const quelle = neu();
+  einfuegen(t, quelle, 'ersetzen', 2000);
+  assert.deepEqual(Object.keys(t.karten).sort(), ['a-1', 'c-1']);
+  assert.deepEqual(t.karten['a-1'].varianten, { normal: 2 });
+  assert.equal(t.entfernt['b-1'], 2000);
+  t.karten['a-1'].varianten.normal = 99;
+  assert.equal(quelle['a-1'].varianten.normal, 2, 'die Quelle wird nicht mitverändert');
 });
 
 test('ergaenzen repariert kaputte und fremde Daten', () => {
@@ -87,6 +151,21 @@ test('ergaenzen repariert kaputte und fremde Daten', () => {
   assert.equal(s.karten['base1-4'].setId, 'base1');
   assert.deepEqual(s.verlauf.map((e) => e.datum), ['2026-12-01', '2026-12-02']);
   assert.equal(s.preiseStand, 123);
+  assert.equal(s.version, 2);
+  assert.deepEqual(ergaenzen({ karten: [1, 2], verlauf: 'x', entfernt: [1] }), leererStand());
+  const doppelt = ergaenzen({ karten: {}, verlauf: [{ datum: '2026-12-01', wert: 1 }, { datum: '2026-12-01', wert: 2 }, { datum: 'gestern', wert: 3 }] });
+  assert.deepEqual(doppelt.verlauf, [{ datum: '2026-12-01', wert: 2, karten: 0 }], 'ein Eintrag je Tag, der letzte gewinnt');
+});
+
+test('Stände aus Version 0.1.0 (ohne merkmale, geaendert, entfernt) bleiben lesbar', () => {
+  const alt = { version: 1, karten: { 'sv03.5-006': { id: 'sv03.5-006', name: 'Glurak-ex', nr: '006', setId: 'sv03.5', setName: '151', bild: 'https://assets.tcgdex.net/de/sv/sv03.5/006', selten: 'Doppelselten', verfuegbar: ['holo'], varianten: { holo: 2 }, preis: { trend: 7.53 }, seit: 1764676800000 } }, verlauf: [{ datum: '2026-12-02', wert: 15.06, karten: 2 }], preiseStand: 1764676900000 };
+  const s = ergaenzen(alt);
+  const k = s.karten['sv03.5-006'];
+  assert.deepEqual(k.varianten, { holo: 2 });
+  assert.deepEqual(k.merkmale, []);
+  assert.equal(k.geaendert, 1764676800000);
+  assert.deepEqual(s.entfernt, {});
+  assert.equal(s.verlauf.length, 1);
 });
 
 test('Export und Wieder-Einlesen ergeben denselben Stand', () => {
@@ -94,4 +173,25 @@ test('Export und Wieder-Einlesen ergeben denselben Stand', () => {
   setzeAnzahl(s, glurak, 'holo', 2, 5);
   setzeAnzahl(s, bisasam, 'reverse', 1, 6);
   assert.deepEqual(ergaenzen(JSON.parse(JSON.stringify(s))), s);
+});
+
+test('Geratene Variante wird beim Bestätigen umgebucht, wenn es sie von der Karte nicht gibt', () => {
+  const s = leererStand();
+  setzeAnzahl(s, { id: 'sv03.5-006', name: 'Glurak-ex' }, 'normal', 2);
+  s.karten['sv03.5-006'].geraten = 'normal';
+  assert.deepEqual(unvollstaendige(s), ['sv03.5-006']);
+  aktualisiereKarte(s, 'sv03.5-006', { verfuegbar: ['holo'] }, { trend: 7.5 });
+  assert.deepEqual(s.karten['sv03.5-006'].varianten, { holo: 2 });
+  assert.equal(s.karten['sv03.5-006'].geraten, undefined);
+  assert.deepEqual(unvollstaendige(s), []);
+
+  // Variante gibt es: nichts umbuchen. Bewusst gewählte Varianten (ohne „geraten“) bleiben immer unangetastet.
+  setzeAnzahl(s, { id: 'a-1', name: 'A' }, 'normal', 1);
+  s.karten['a-1'].geraten = 'normal';
+  aktualisiereKarte(s, 'a-1', { verfuegbar: ['normal', 'reverse'] });
+  assert.deepEqual(s.karten['a-1'].varianten, { normal: 1 });
+  setzeAnzahl(s, { id: 'b-1', name: 'B' }, 'normal', 1);
+  aktualisiereKarte(s, 'b-1', { verfuegbar: ['holo'] });
+  assert.deepEqual(s.karten['b-1'].varianten, { normal: 1 }, 'aus dem Import übernommene Angabe bleibt');
+  assert.equal(ergaenzen(JSON.parse(JSON.stringify({ karten: { 'c-1': { varianten: { normal: 1 }, geraten: 'normal' } } }))).karten['c-1'].geraten, 'normal');
 });

@@ -1,104 +1,233 @@
 // Zentraler Zustand: Sammlung laden, ändern, speichern, Ansichten benachrichtigen.
-import { leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante } from './logik/sammlung.js';
+import { ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige } from './logik/sammlung.js';
 import { preisAusApi, verlaufEintragen, datumHeute } from './logik/preise.js';
+import * as speicher from './daten/speicher.js';
 import * as api from './daten/api.js';
 
-const SCHLUESSEL = 'kartenmappe_stand';
 const hoerer = new Set();
-let stand = laden();
+const lager = speicherHolen();
+const geladen = speicher.lesen(lager);
+let stand = geladen.stand;
+let speicherProblem = null; // 'voll' | 'gesperrt' | null
+export const startZustand = geladen.zustand; // 'ok' | 'neu' | 'wiederhergestellt' | 'defekt'
 
-function laden() {
+// localStorage kann (z. B. im privaten Modus mancher Browser) schon beim Zugriff werfen.
+function speicherHolen() {
   try {
-    const roh = localStorage.getItem(SCHLUESSEL);
-    return roh ? ergaenzen(JSON.parse(roh)) : leererStand();
+    const l = window.localStorage;
+    l.getItem('kartenmappe_probe');
+    return l;
   } catch {
-    return leererStand();
+    const ersatz = new Map();
+    return {
+      getItem: (k) => (ersatz.has(k) ? ersatz.get(k) : null),
+      setItem: (k, v) => ersatz.set(k, String(v)),
+      removeItem: (k) => ersatz.delete(k),
+      fluechtig: true,
+    };
   }
 }
 
 function sichern() {
   verlaufEintragen(stand, datumHeute());
-  try {
-    localStorage.setItem(SCHLUESSEL, JSON.stringify(stand));
-  } catch (fehler) {
-    console.error('Speichern fehlgeschlagen', fehler);
+  const ergebnis = speicher.schreiben(lager, stand, datumHeute());
+  speicherProblem = ergebnis.ok ? (lager.fluechtig ? 'gesperrt' : null) : ergebnis.grund;
+  melden();
+}
+
+function melden() {
+  for (const h of hoerer) {
+    try {
+      h(stand);
+    } catch (fehler) {
+      console.error(fehler);
+    }
   }
-  for (const h of hoerer) h(stand);
 }
 
 export const holeStand = () => stand;
+export const holeSpeicherProblem = () => speicherProblem || (lager.fluechtig ? 'gesperrt' : null);
 export function beiAenderung(h) {
   hoerer.add(h);
   return () => hoerer.delete(h);
 }
+
+// Ein anderer Tab/ein anderes Fenster hat gespeichert: dessen Stand übernehmen, statt ihn zu überschreiben.
+window.addEventListener('storage', (e) => {
+  if (e.storageArea !== lager || (e.key !== null && e.key !== speicher.SCHLUESSEL.stand)) return;
+  const neu = speicher.lesen(lager);
+  if (neu.zustand === 'ok' || neu.zustand === 'neu') {
+    stand = neu.stand;
+    melden();
+  }
+});
 
 export function anzahlSetzen(info, variante, n) {
   setzeAnzahl(stand, info, variante, n);
   sichern();
 }
 
-// Schnelles „+“: sofort eintragen, Preis und Details im Hintergrund nachladen.
-export async function schnellHinzu(kurz, setInfo) {
+// Schnelles „+“: sofort eintragen; Preis und Details werden im Hintergrund nachgeladen.
+// Gibt die eingetragene Variante zurück.
+export function schnellHinzu(kurz, setInfo) {
   const vorhanden = stand.karten[kurz.id];
   const info = vorhanden || api.infoAusApi(kurz, setInfo);
-  const variante = standardVariante(vorhanden?.verfuegbar);
-  const bisher = vorhanden?.varianten[variante] || 0;
-  setzeAnzahl(stand, info, variante, bisher + 1);
+  const variante = vorhanden?.geraten || standardVariante(vorhanden?.verfuegbar);
+  setzeAnzahl(stand, info, variante, (vorhanden?.varianten[variante] || 0) + 1);
+  const karte = stand.karten[kurz.id];
+  if (!karte.verfuegbar.length) karte.geraten = variante;
   sichern();
-  if (vorhanden?.preis) return;
+  vervollstaendigen();
+  return variante;
+}
+
+let vervollstaendigenLaeuft = false;
+// Lädt für Karten, die noch nie bestätigt wurden, Stammdaten und Preis nach. Läuft nie doppelt;
+// was diesmal nicht klappt (kein Netz), wird beim nächsten Anlass erneut versucht.
+export async function vervollstaendigen() {
+  if (vervollstaendigenLaeuft || preiseLaufen) return;
+  vervollstaendigenLaeuft = true;
   try {
-    const voll = await api.karte(kurz.id);
-    const karte = stand.karten[kurz.id];
-    if (!voll || !karte) return;
-    const neu = api.infoAusApi(voll);
-    // Falls „normal“ geraten war, die Karte aber z. B. nur als Holo existiert: umbuchen.
-    if (!vorhanden && neu.verfuegbar && !neu.verfuegbar.includes(variante)) {
-      const richtig = standardVariante(neu.verfuegbar);
-      const n = karte.varianten[variante] || 0;
-      delete karte.varianten[variante];
-      karte.varianten[richtig] = (karte.varianten[richtig] || 0) + n;
+    const versucht = new Set();
+    for (;;) {
+      const offen = unvollstaendige(stand).filter((id) => !versucht.has(id)).slice(0, 4);
+      if (!offen.length) break;
+      offen.forEach((id) => versucht.add(id));
+      const ergebnisse = await Promise.allSettled(offen.map((id) => api.karte(id)));
+      let geaendert = false;
+      let fehler = 0;
+      ergebnisse.forEach((e, i) => {
+        if (e.status === 'rejected') return void (fehler += 1);
+        if (!stand.karten[offen[i]]) return;
+        // Karte, die es in der Datenbank nicht gibt: als bestätigt behandeln, damit nicht endlos gefragt wird.
+        aktualisiereKarte(stand, offen[i], e.value ? api.infoAusApi(e.value) : { verfuegbar: Object.keys(stand.karten[offen[i]].varianten) }, e.value ? preisAusApi(e.value.pricing) : null);
+        geaendert = true;
+      });
+      if (geaendert) sichern();
+      if (fehler === offen.length) break; // offenbar kein Netz: später erneut
     }
-    aktualisiereKarte(stand, kurz.id, neu, preisAusApi(voll.pricing));
-    sichern();
-  } catch { /* Preis kommt beim nächsten Aktualisieren */ }
+  } finally {
+    vervollstaendigenLaeuft = false;
+  }
+}
+window.addEventListener('online', () => vervollstaendigen());
+
+// Nimmt ein schnelles „+“ zurück: ein Exemplar weniger, bevorzugt von der genannten Variante.
+export function einsWeniger(id, variante) {
+  const karte = stand.karten[id];
+  if (!karte) return;
+  const v = karte.varianten[variante]
+    ? variante
+    : [standardVariante(karte.verfuegbar), ...Object.keys(karte.varianten)].find((x) => karte.varianten[x]);
+  if (!v) return;
+  setzeAnzahl(stand, karte, v, karte.varianten[v] - 1);
+  sichern();
 }
 
 export function karteNachgeladen(voll) {
-  if (!stand.karten[voll.id]) return;
+  const karte = stand.karten[voll.id];
+  if (!karte) return;
+  const vorher = JSON.stringify([karte.preis, karte.bild, karte.verfuegbar, karte.name, karte.selten]);
   aktualisiereKarte(stand, voll.id, api.infoAusApi(voll), preisAusApi(voll.pricing));
-  sichern();
+  if (JSON.stringify([karte.preis, karte.bild, karte.verfuegbar, karte.name, karte.selten]) !== vorher) sichern();
 }
 
-// Holt für alle Karten frische Preise. fortschritt(erledigt, gesamt)
-export async function preiseAktualisieren(fortschritt) {
-  const ids = Object.keys(stand.karten);
-  let erledigt = 0;
-  let fehler = 0;
-  const schlange = [...ids];
-  async function arbeiter() {
-    while (schlange.length) {
-      const id = schlange.shift();
-      try {
-        const voll = await api.karte(id, { frisch: true });
-        if (voll) aktualisiereKarte(stand, id, api.infoAusApi(voll), preisAusApi(voll.pricing));
-      } catch {
-        fehler += 1;
+let preiseLaufen = null;
+export const preiseLaufenGerade = () => Boolean(preiseLaufen);
+
+// Holt für alle Karten frische Preise. fortschritt(erledigt, gesamt). Läuft nie doppelt.
+export function preiseAktualisieren(fortschritt) {
+  if (preiseLaufen) return preiseLaufen;
+  preiseLaufen = (async () => {
+    const ids = Object.keys(stand.karten);
+    let erledigt = 0;
+    let fehler = 0;
+    const schlange = [...ids];
+    async function arbeiter() {
+      while (schlange.length) {
+        const id = schlange.shift();
+        try {
+          const voll = await api.karte(id, { frisch: true });
+          if (voll) aktualisiereKarte(stand, id, api.infoAusApi(voll), preisAusApi(voll.pricing));
+        } catch {
+          fehler += 1;
+          // Ohne Verbindung nicht hunderte Anfragen ins Leere schicken.
+          if (fehler >= 8 && fehler === erledigt + 1) schlange.length = 0;
+        }
+        erledigt += 1;
+        fortschritt?.(erledigt, ids.length);
       }
-      erledigt += 1;
-      fortschritt?.(erledigt, ids.length);
     }
-  }
-  await Promise.all(Array.from({ length: Math.min(5, ids.length) }, arbeiter));
-  stand.preiseStand = Date.now();
-  sichern();
-  return { gesamt: ids.length, fehler };
+    await Promise.all(Array.from({ length: Math.min(5, ids.length) }, arbeiter));
+    const abgebrochen = erledigt < ids.length;
+    if (!abgebrochen && fehler < ids.length) stand.preiseStand = Date.now();
+    preiseLaufen = null; // vor dem Speichern, damit die Ansichten den Lauf schon als beendet sehen
+    sichern();
+    return { gesamt: ids.length, fehler: abgebrochen ? ids.length : fehler, abgebrochen };
+  })();
+  const lauf = preiseLaufen;
+  lauf.catch(() => {}).finally(() => {
+    if (preiseLaufen === lauf) preiseLaufen = null;
+  });
+  return lauf;
 }
 
-export function ersetzen(roh) {
-  stand = ergaenzen(roh);
+// Großer Eingriff: vorher den jetzigen Stand merken, damit er sich zurückholen lässt.
+function grosserEingriff(grund, aendern) {
+  speicher.vorherMerken(lager, grund, Date.now());
+  aendern();
   sichern();
+}
+
+export function importieren(karten, modus) {
+  grosserEingriff(modus === 'ersetzen' ? 'Import (Sammlung ersetzt)' : 'Import (hinzugefügt)', () => {
+    einfuegen(stand, karten, modus);
+  });
+}
+
+export function ersetzen(roh, grund = 'Sicherung eingespielt') {
+  grosserEingriff(grund, () => {
+    const neu = ergaenzen(roh);
+    // Was es bisher gab und im neuen Stand fehlt, gilt als entfernt (wichtig für den Abgleich zwischen Geräten).
+    for (const id of Object.keys(stand.karten)) if (!neu.karten[id]) neu.entfernt[id] = Date.now();
+    stand = neu;
+  });
+}
+
+export function leeren() {
+  ersetzen(leererStand(), 'Sammlung gelöscht');
+}
+
+export const holeVorher = () => speicher.vorherLesen(lager);
+
+// Holt den Stand vor dem letzten großen Eingriff zurück.
+export function zurueckholen() {
+  const vorher = speicher.vorherLesen(lager);
+  if (!vorher) return false;
+  const jetzt = Date.now();
+  for (const id of Object.keys(stand.karten)) if (!vorher.stand.karten[id]) vorher.stand.entfernt[id] = jetzt;
+  for (const k of Object.values(vorher.stand.karten)) k.geaendert = jetzt;
+  stand = vorher.stand;
+  speicher.vorherVergessen(lager);
+  sichern();
+  return true;
 }
 
 export function exportieren() {
   return JSON.stringify({ app: 'kartenmappe', exportiert: new Date().toISOString(), ...stand }, null, 1);
 }
+
+export function sicherungGespeichert() {
+  try {
+    lager.setItem('kartenmappe_export_zeit', String(Date.now()));
+  } catch { /* nur eine Erinnerungshilfe */ }
+}
+export function letzteSicherung() {
+  try {
+    return Number(lager.getItem('kartenmappe_export_zeit')) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export const speicherBelegung = () => speicher.belegung(lager);
