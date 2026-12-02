@@ -18,6 +18,12 @@ Live: https://twoyears777.github.io/kartenmappe/
 - Einsatz und Gewinn zählen nur Exemplare mit eingetragenem Kaufpreis. Gibt es bei Cardmarket noch gar keinen Preis, bleibt ein aus Arca übernommener Wert stehen, bis einer vorliegt.
 - Arca rechnet anders: mit dem 30-Tage-Schnitt und bei Holo-Karten mit dem Preis der Reverse-Ausführung. Dadurch zeigt Arca für dieselbe Sammlung einen höheren Wert (Stand 2.12.2026: 130,63 € gegenüber 107,50 € hier). Der Abgleich mit den TCGplayer-Preisen bestätigt, dass die zweite Preisspalte von Cardmarket die Reverse-Ausführung meint (43 von 44 geprüften Karten).
 
+## Grenzen und Bedienung
+
+- Getestet mit 3000 verschiedenen Karten (Lukas' Sammlung: rund 400). Die Sammlung wird in Blöcken zu 120 Karten gezeichnet, weitere beim Scrollen.
+- Eine Karte braucht im Gerätespeicher etwa 0,5 KB; der Browser erlaubt pro Seite rund 5 MB, darin liegen die Sammlung und eine Tagessicherung. Wird es eng, opfert die App zuerst die Hilfskopien, dann die Tagessicherung; erst danach erscheint der Hinweis, dass nicht mehr gespeichert werden kann.
+- Barrierefreiheit: Bedienelemente haben Namen für VoiceOver, Kontraste nach WCAG AA (hell und dunkel), auf iPhone und iPad folgt die Schrift der Einstellung „Textgröße“. `npm run pruefen` prüft das bei jedem Lauf mit.
+
 ## Entwickeln
 
 ```bash
