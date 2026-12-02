@@ -7,7 +7,7 @@ Live: https://twoyears777.github.io/kartenmappe/
 
 - Kartendaten und Bilder: [TCGdex](https://tcgdex.dev) (frei, deutsch)
 - Preise: Cardmarket-Trend in Euro (über TCGdex, täglich aktualisiert)
-- Die Sammlung liegt im Browser des Geräts (Sicherung als Datei unter „Mehr“)
+- Die Sammlung liegt im Browser des Geräts. Mit einem Konto (Nutzername und Passwort, unter „Mehr“) wird sie von selbst gesichert und zwischen Geräten abgeglichen; der Server ist in [supabase/README.md](supabase/README.md) beschrieben
 
 ## Wie der Wert berechnet wird
 

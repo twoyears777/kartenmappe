@@ -14,7 +14,7 @@ Seit 2.12.2026 arbeitet Claude automatisch von Update zu Update weiter; Lukas pr
 ## Wo Claude vorher fragt
 
 - Alles, was Geld kostet oder einen neuen Dienst oder ein neues Konto braucht.
-- Alles, wodurch Daten das Gerät verlassen (z. B. Abgleich über einen Server), und jeder Eingriff in die gemeinsame Supabase-Datenbank „manna“.
+- Alles, wodurch neue Arten von Daten das Gerät verlassen. Das Supabase-Projekt „manna“ (Manna, Idle Church) wird von der Kartenmappe aus nicht angefasst.
 - Änderungen am Speicherformat, die alte Sicherungen unlesbar machen würden (grundsätzlich vermeiden; `ergaenzen()` hält alte Stände lesbar).
 
 ## Rückmeldungen von Lukas
@@ -30,7 +30,7 @@ Vorrang laut Lukas (2.12.2026): erst stabil und sicher, dann neue Funktionen.
 |---|---|
 | 0.1.0 | Grundgerüst: suchen, eintragen, Sets, Wert (erledigt) |
 | 0.2.0 | Sammlung aus Arca übernehmen, Daten absichern (erledigt) |
-| 0.3.0 | Konto: Sammlung automatisch sichern und zwischen Geräten abgleichen |
+| 0.3.0 | Konto: Sammlung automatisch sichern und zwischen Geräten abgleichen (erledigt) |
 | 0.4.0 | Schneller eintragen und besser finden (Suche nach Nummer, Filter, Varianten-Auswahl) |
 | 0.5.0 | Wertentwicklung: Diagramme, Gewinner und Verlierer, Kaufpreise und Zustand bearbeiten |
 | später | Wunschliste, Karten per Kamera erkennen, japanische und englische Karten, bewertete Karten (PSA) |

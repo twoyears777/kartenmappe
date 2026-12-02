@@ -2,6 +2,30 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.3.0 – 2. Dezember 2026 – Konto, automatische Sicherung, Abgleich zwischen Geräten
+
+**Neu**
+- **Konto mit Nutzername und Passwort** unter „Mehr“, ohne E-Mail-Adresse. Ohne Konto funktioniert die App wie bisher.
+- **Automatische Sicherung:** Jede Änderung wird wenige Sekunden später ins Konto geschrieben. Der Zustand steht unter „Mehr“ („Gesichert um 14:32 Uhr“, „Wartet auf Internet“).
+- **Abgleich zwischen Geräten:** Handy und Rechner zeigen dieselbe Sammlung. Haben beide etwas geändert, wird Karte für Karte zusammengeführt: Es gilt je Karte die zuletzt geänderte Anzahl, Entferntes bleibt entfernt, nichts wird doppelt gezählt.
+- **Ohne Internet weiterarbeiten:** Änderungen bleiben auf dem Gerät und werden nachgereicht, sobald wieder Netz da ist.
+- **Frühere Stände:** Im Konto liegt der letzte Stand jedes Tages (bis zu 14 Tage) und lässt sich zurückholen.
+- **Nichts wird ungefragt vermischt:** Meldet sich ein Gerät mit eigener Sammlung an einem Konto mit anderer Sammlung an, fragt die App, ob zusammengeführt oder die Sammlung aus dem Konto genommen werden soll.
+- Passwort ändern, abmelden (die Sammlung bleibt auf dem Gerät), Konto samt gesicherter Sammlung löschen.
+
+**Gut zu wissen**
+- Weil das Konto keine E-Mail-Adresse hat, lässt sich ein vergessenes Passwort nicht selbst zurücksetzen. Lukas kann es im Supabase-Dashboard neu setzen.
+- Die Daten liegen in einem eigenen Supabase-Projekt „kartenmappe“ (kostenloser Tarif, Frankfurt), getrennt von Manna und Idle Church. Jedes Konto sieht nur die eigene Sammlung.
+- Wird das Passwort oder das Konto auf einem Gerät geändert oder gelöscht, können andere Geräte noch bis zu einer Stunde angemeldet bleiben.
+
+**Unter der Haube**
+- Server-Einrichtung und Registrierungs-Funktion liegen in `supabase/`. Eine GitHub-Action hält das Projekt wach.
+- 76 Logik-Tests (davon 31 für Konto und Abgleich, darunter eine Zufallsprobe mit drei Geräten) und 13 Browser-Prüfungen. Die Konto-Prüfungen liefen zusätzlich gegen den echten Server, mit Wegwerf-Konten, die danach gelöscht wurden.
+
+**Bekannte Grenzen**
+- Auf einem echten iPhone noch nicht ausprobiert (Anmeldung, Passwortmanager, Abgleich beim Wechsel zwischen Apps).
+- Höchstens 200 Konten und rund 4000 verschiedene Karten je Konto.
+
 ## 0.2.0 – 2. Dezember 2026 – Sammlung übernehmen, Daten absichern
 
 Schwerpunkt auf Wunsch von Lukas: Stabilität und Datensicherheit vor neuen Funktionen.

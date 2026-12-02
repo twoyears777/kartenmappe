@@ -3,6 +3,7 @@
 //                                  dadurch immer gleich und ohne Last für TCGdex. Bilder sind Platzhalter.
 //         LIVE=1 npm run pruefen – gegen die echte Kartendatenbank (für Bildschirmfotos und vor Veröffentlichungen)
 //         LIVE=1 ARCA_DATEI=/pfad/export.csv npm run pruefen – zusätzlich mit einem echten Arca-Export
+//         LIVE_KONTO=1 NUR=Konto npm run pruefen – Konto-Prüfungen gegen den echten Konto-Server, Kartendaten aus den Mustern
 //         NUR=Import npm run pruefen – nur Prüfungen, deren Name den Text enthält
 // Bildschirmfotos landen in bilder-pruefung/.
 import { createRequire } from 'node:module';
@@ -14,6 +15,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 
 const PORT = 8137;
 const LIVE = Boolean(process.env.LIVE);
+const KONTO_ECHT = LIVE || Boolean(process.env.LIVE_KONTO); // echter Konto-Server (legt Wegwerf-Konten an und löscht sie wieder)
 const CORS = { 'access-control-allow-origin': '*' };
 const musterDatei = (pfad) => 'tests/muster/api/' + pfad.replace(/^\//, '').replace(/[^A-Za-z0-9.-]+/g, '_') + '.json';
 const URL_APP = `http://localhost:${PORT}/`;
@@ -112,7 +114,7 @@ async function pruefung(name, ablauf, optionen = HANDY) {
       }
     });
     await kontext.route(/^https:\/\/assets\.tcgdex\.net\//, (r) => r.fulfill({ path: 'icons/icon-192.png', contentType: 'image/png' }));
-    await kontext.route(KONTO_SERVER, kontoServer);
+    if (!KONTO_ECHT) await kontext.route(KONTO_SERVER, kontoServer);
   }
   const seite = await kontext.newPage();
   const fehler = [];
@@ -141,7 +143,7 @@ async function pruefung(name, ablauf, optionen = HANDY) {
         }
       });
       await k.route(/^https:\/\/assets\.tcgdex\.net\//, (r) => r.fulfill({ path: 'icons/icon-192.png', contentType: 'image/png' }));
-      await k.route(KONTO_SERVER, kontoServer);
+      if (!KONTO_ECHT) await k.route(KONTO_SERVER, kontoServer);
     }
     const s2 = await k.newPage();
     s2.on('console', (m) => m.type() === 'error' && !m.text().includes('Failed to load resource') && fehler.push('Konsole (weiteres Gerät): ' + m.text()));
@@ -670,7 +672,7 @@ async function kontoBegegnung(handy, bild, kontext, fehler, neuesGeraet) {
   await anmelden(viertes, name, passwort + '-neu');
   await gesichert(viertes);
   assert.deepEqual(await kartenIds(viertes), ['sv03.5-001', 'sv03.5-007']);
-  if (!LIVE) {
+  if (!KONTO_ECHT) {
     // Der Server vergisst alle Zugänge (wie nach Ablauf): die App erneuert still und gleicht weiter ab
     konten.zugaenge.clear();
     await abgleichen(viertes);
@@ -693,9 +695,9 @@ async function kontoBegegnung(handy, bild, kontext, fehler, neuesGeraet) {
   await viertes.click('#konto-block summary');
   await viertes.click('[data-tun="loeschen"]');
   await viertes.waitForSelector('#konto-form');
-  if (!LIVE) assert.equal(konten.nutzer.has(name), false, 'Konto ist auf dem Server gelöscht');
+  if (!KONTO_ECHT) assert.equal(konten.nutzer.has(name), false, 'Konto ist auf dem Server gelöscht');
   // Ein Gerät mit abgelaufener Anmeldung, das sein Konto löschen will, bekommt eine klare Auskunft statt Stille
-  if (!LIVE) {
+  if (!KONTO_ECHT) {
     await zweites.goto(URL_APP + '#/mehr');
     await zweites.waitForSelector('[data-tun="abgleichen"]');
     await zweites.click('#konto-block summary');

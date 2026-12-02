@@ -1,34 +1,32 @@
-# Nächstes Update: 0.3.0 – Konto, automatische Sicherung, Abgleich zwischen Geräten
+# Nächstes Update: 0.4.0 – Schneller eintragen und besser finden
 
-Status: **Logik wird vorbereitet; der Server-Teil wartet auf zwei Entscheidungen von Lukas** (siehe unten)
+Status: **als Nächstes dran** (Plan: Vorschlag Claude, Reihenfolge laut Fahrplan)
 
 ## Ziel
 
-Die Sammlung ist nicht mehr an ein einzelnes Gerät gebunden. Wer angemeldet ist, verliert nichts, wenn das Handy kaputtgeht oder der Browser seine Daten löscht, und sieht auf Handy und Rechner denselben Stand.
+Neue Karten sollen sich zügig eintragen lassen, und jede Karte soll sich schnell wiederfinden lassen.
 
 ## Umfang
 
-1. **Konto.** Anmelden unter „Mehr“. Ohne Konto funktioniert die App weiter wie bisher (nur auf dem Gerät).
-2. **Automatische Sicherung.** Jede Änderung wird wenige Sekunden später ins Konto geschrieben; beim Öffnen wird der Stand aus dem Konto geholt.
-3. **Abgleich ohne Verluste.** Zwei Geräte, die beide etwas geändert haben, werden Karte für Karte zusammengeführt: Es gilt je Karte die jüngere Änderung, entfernte Karten bleiben entfernt. Grundlage sind die Felder `geaendert` und `entfernt` aus Speicherformat 2.
-4. **Ohne Internet weiterarbeiten.** Änderungen werden gemerkt und beim nächsten Kontakt abgeglichen.
-5. **Frühere Stände.** Im Konto bleiben die Stände der letzten Tage erhalten und lassen sich zurückholen.
-6. **Anzeige des Zustands:** „Gesichert um 14:32“, „Wartet auf Internet“, „Abgleich fehlgeschlagen“ mit Grund.
-7. **Abmelden** und **Konto-Daten löschen**.
+1. **Suche nach Nummer und Set.** „Glurak 006“, „006/165“ oder „151 Glurak“ finden die richtige Karte. Treffer lassen sich nach Set eingrenzen.
+2. **Bilder für Karten ohne deutsches Bild.** Wenn es kein deutsches Bild gibt, wird das englische gezeigt (mit kleinem Hinweis).
+3. **Varianten beim schnellen Eintragen.** Langes Drücken auf das Plus öffnet eine kleine Auswahl (Normal, Holo, Reverse) mit Anzahl, ohne das Kartenblatt zu öffnen.
+4. **Sammlung besser filtern.** Filter nach Set, Seltenheit und „mehrfach vorhanden“ (Tauschkarten); Listenansicht als Alternative zum Raster.
+5. **Sets nach Serie gruppiert** (Karmesin & Purpur, Schwert & Schild …), dazu Sortierung „fast vollständig zuerst“.
+6. **Set-Wert.** Im Set steht, was die vorhandenen Karten wert sind.
+7. **Zustand und Kaufangaben bearbeiten** (bisher nur aus dem Arca-Import sichtbar).
 
-## Bewusst nicht in 0.3.0
+## Bewusst nicht in 0.4.0
 
-- Teilen der Sammlung mit anderen.
-- Mehrere Sammlungen in einem Konto.
+- Diagramme, Gewinner und Verlierer (0.5.0).
+- Karten per Kamera erkennen.
 
-## Entscheidungen, die Lukas treffen muss
+## Offene Punkte aus 0.2.0 und 0.3.0, die Lukas auf dem iPhone ausprobieren sollte
 
-1. **Wo liegen die Konten?** Manna und Idle Church nutzen dasselbe Supabase-Projekt „manna“ (kostenloser Tarif).
-   - Vorschlag Claude: dasselbe Projekt mitbenutzen, mit einer eigenen, abgeschotteten Tabelle für die Kartenmappe. Vorteil: ein Konto für alle deine Apps, der E-Mail-Versand und das „Wachhalten“ sind schon eingerichtet, der zweite kostenlose Projektplatz bleibt frei. Nachteil: Die Kartenmappe hängt an derselben Datenbank wie die beiden öffentlichen Apps.
-   - Alternative: eigenes Supabase-Projekt „kartenmappe“ (belegt den zweiten und letzten kostenlosen Platz, E-Mail-Versand und Wachhalten müssen neu eingerichtet werden).
-2. **Wie meldet man sich an?**
-   - Vorschlag Claude: E-Mail und Passwort wie bei Manna (dieselben Konten). Der Code per E-Mail wird dann nur einmal bei der Registrierung gebraucht.
-   - Alternative: nur E-Mail und jedes Mal ein Code per E-Mail wie bei Idle Church.
+1. Arca-Export übernehmen: „Mehr“ → „CSV-Datei auswählen“ (die Datei liegt in deinem Drive: `arca_collection_export_20261202_1258.csv`).
+2. Konto anlegen, dann am Rechner anmelden: erscheint dieselbe Sammlung?
+3. „Sicherungsdatei speichern“ als Homebildschirm-App: öffnet sich „Teilen“ und klappt „In Dateien sichern“?
+4. Bietet das iPhone an, das Passwort zu speichern?
 
 ## Wünsche
 
