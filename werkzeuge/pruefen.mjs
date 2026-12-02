@@ -1225,23 +1225,155 @@ async function grosseSammlung(seite, bild) {
   await seite.click('.blatt-zu');
   await seite.waitForSelector('#blatt', { state: 'hidden' });
   assert.match(await text(seite, '.kopf-zahlen'), /3999 Karten · 2999 verschiedene/);
-  // Voller Speicher: Der Browser nimmt nichts mehr an. Die App sagt es deutlich, statt still Änderungen zu verlieren.
-  await seite.evaluate(() => {
+  // Voller Speicher. Stufe 1: Die Tagessicherung (Kopie von gestern) weicht, die Änderung selbst wird gespeichert.
+  const fuellen = () => seite.evaluate(() => {
     // bis auf das letzte Zeichen füllen: erst große, dann immer kleinere Stücke
-    let nr = 0;
+    let nr = Object.keys(localStorage).length;
     for (let groesse = 1 << 20; groesse >= 1; groesse >>= 1) {
       try { for (;;) localStorage.setItem('fueller' + nr++, 'x'.repeat(groesse)); } catch { /* voll für diese Größe */ }
     }
-    window.fuellerZahl = nr;
   });
-  await seite.goto(URL_APP + '#/sammlung/karte/' + Object.keys(karten)[0]);
+  const erste = Object.keys(karten)[0];
+  assert.ok(await seite.evaluate(() => localStorage.getItem('kartenmappe_sicherung_tag')), 'Tagessicherung liegt vor');
+  await fuellen();
+  await seite.goto(URL_APP + '#/sammlung/karte/' + erste);
   await seite.waitForSelector('.varianten');
   await seite.click('[data-variante="reverse"][data-schritt="1"]'); // neue Ausführung: der Stand wird länger
+  await seite.waitForFunction((id) => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten[id].varianten.reverse === 1, erste);
+  assert.equal(await seite.evaluate(() => localStorage.getItem('kartenmappe_sicherung_tag')), null, 'die Tagessicherung musste weichen');
+  assert.equal(await seite.locator('#banner .banner').count(), 0, 'gespeichert: keine Warnung');
+  // Stufe 2: Es ist nichts mehr zu opfern. Die App sagt es deutlich, statt still Änderungen zu verlieren.
+  await fuellen();
+  await seite.goto(URL_APP + '#/sammlung/karte/' + Object.keys(karten)[1]);
+  await seite.waitForSelector('.varianten');
+  await seite.click('[data-variante="reverse"][data-schritt="1"]'); // wieder eine neue Ausführung
   await seite.click('.blatt-zu');
-  await seite.waitForSelector('#banner', { timeout: 5000 });
+  await seite.waitForSelector('#banner .banner', { timeout: 5000 });
   assert.match(await text(seite, '#banner'), /Speicher des Browsers ist voll/);
   await bild('gross-voll');
   await seite.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('fueller')) localStorage.removeItem(k); });
+}
+
+// ---------- 19. Barrierefreiheit: Namen, Bildtexte, Überschriften, Kontrast, Tippflächen, große Schrift ----------
+// Eigene, schlanke Regeln (ohne Zusatzpaket) nach WCAG 2.2 AA. Eine einmalige Prüfung mit axe-core fand bei 0.7.0
+// darüber hinaus nichts.
+function zugangPruefenImBrowser() {
+  const maengel = [];
+  const sichtbar = (e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && !e.closest('[hidden], [aria-hidden="true"]'); };
+  const wer = (e) => (e.id ? '#' + e.id : e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : '')) + ' „' + (e.textContent || '').trim().slice(0, 30) + '“';
+  const name = (e) => (e.getAttribute('aria-label') || (e.getAttribute('aria-labelledby') || '').split(' ').map((i) => document.getElementById(i)?.textContent || '').join(' ')
+    || (e.id && document.querySelector(`label[for="${e.id}"]`)?.textContent) || e.closest('label')?.textContent || e.textContent
+    || [...e.querySelectorAll('img[alt]')].map((i) => i.alt).join(' ') || e.title || '').trim();
+  const bedien = [...document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [tabindex]:not([tabindex="-1"])')].filter(sichtbar);
+  for (const e of bedien) {
+    if (!name(e)) maengel.push('ohne Namen: ' + wer(e));
+    const r = e.getBoundingClientRect();
+    // Mindestgröße 24 × 24 (WCAG 2.5.8); Links im Fließtext sind ausgenommen
+    const imText = e.tagName === 'A' && getComputedStyle(e).display === 'inline';
+    if (!imText && (r.width < 24 || r.height < 24)) maengel.push(`Tippfläche ${Math.round(r.width)}×${Math.round(r.height)}: ${wer(e)}`);
+  }
+  for (const i of document.querySelectorAll('img')) if (!i.hasAttribute('alt')) maengel.push('Bild ohne alt: ' + i.src.slice(-40));
+  const h1 = [...document.querySelectorAll('h1')].filter(sichtbar).length;
+  if (h1 !== 1 && !document.querySelector('#blatt:not([hidden])')) maengel.push(`${h1} Hauptüberschriften statt einer`);
+  // Kontrast: Textfarbe gegen die tatsächliche Hintergrundfarbe (durchscheinende Flächen werden verrechnet)
+  const farbe = (t) => {
+    // rgb(…)/rgba(…) in 0–255, color(srgb …) (z. B. aus color-mix) in 0–1
+    const m = t.replace(/^color\(srgb/, '').match(/[\d.]+/g)?.map(Number) || [0, 0, 0, 0];
+    const f = t.startsWith('color(') ? 255 : 1;
+    return [m[0] * f, m[1] * f, m[2] * f, m[3] ?? 1];
+  };
+  const misch = (o, u) => [0, 1, 2].map((i) => o[i] * o[3] + u[i] * (1 - o[3])).concat(1);
+  const hintergrund = (e) => {
+    const schichten = [];
+    for (let x = e; x; x = x.parentElement) {
+      const c = farbe(getComputedStyle(x).backgroundColor);
+      if (c[3] > 0) schichten.push(c);
+      if (c[3] >= 1) break;
+    }
+    return schichten.reverse().reduce((u, o) => misch(o, u), farbe(getComputedStyle(document.body).backgroundColor));
+  };
+  const hell = (c) => { const [r, g, b] = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  for (const e of document.querySelectorAll('body *')) {
+    if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || !sichtbar(e) || e.closest('svg, .kachel.fehlt, option')) continue;
+    const st = getComputedStyle(e);
+    if (e.closest('[disabled]') || Number(st.opacity) < 1) continue;
+    const vorne = farbe(st.color);
+    const hinten = hintergrund(e);
+    const v = misch(vorne, hinten);
+    const [a, b] = [hell(v), hell(hinten)].sort((x, y) => y - x);
+    const verh = (a + 0.05) / (b + 0.05);
+    const gross = parseFloat(st.fontSize) >= 24 || (parseFloat(st.fontSize) >= 18.66 && Number(st.fontWeight) >= 700);
+    if (verh < (gross ? 3 : 4.5)) maengel.push(`Kontrast ${verh.toFixed(2)}: ${wer(e)}`);
+  }
+  return [...new Set(maengel)];
+}
+async function barrierefreiheit(seite, bild) {
+  await seite.goto(URL_APP + '#/mehr');
+  await seite.evaluate((s) => localStorage.setItem('kartenmappe_stand', JSON.stringify(s)), { ...wertStand(), preiseStand: Date.now() });
+  const ansichten = [
+    ['Sammlung', '#/sammlung', '#liste .kachel'],
+    ['Liste', null, '#liste .zeile', () => seite.click('#darstellung')],
+    ['Suche', '#/suche', '.kachel[data-id="sv03.5-006"]', () => seite.fill('#suchfeld', 'Glurak')],
+    ['Sets', '#/sets', '.setzeile'],
+    ['Set', '#/set/sv03.5', '#setkarten .kachel'],
+    ['Wert', '#/wert', '#w-sets .setwert'],
+    ['Mehr', '#/mehr', '.tabs [aria-current]'],
+    ['Kartenblatt', '#/sammlung/karte/sv03.5-006', '.varianten'],
+    ['Angabe bearbeiten', null, '#angabe-form', () => seite.click('[data-angabe="0"]')],
+  ];
+  const alle = [];
+  await seite.reload();
+  for (const [name, adresse, wahl, tun] of ansichten) {
+    if (adresse) await seite.goto(URL_APP + adresse);
+    await tun?.();
+    await seite.waitForSelector(wahl);
+    await seite.waitForTimeout(300);
+    for (const m of await seite.evaluate(zugangPruefenImBrowser)) alle.push(`${name}: ${m}`);
+    // Große Schrift (etwa die größte Stufe ohne „Größerer Text“ unter Bedienungshilfen, doppelte Grundgröße):
+    // nichts darf seitlich überstehen. Die Set-Knöpfe der Suche sind eine absichtlich seitlich scrollbare Leiste.
+    const stil = await seite.addStyleTag({ content: 'html { font-size: 34px !important }' });
+    await seite.waitForTimeout(150);
+    const breite = await seite.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    if (breite > 1) alle.push(`${name}: bei großer Schrift ${breite}px zu breit`);
+    if (name === 'Sammlung' || name === 'Kartenblatt') await bild('gross-schrift-' + name.toLowerCase());
+    await stil.evaluate((e) => e.remove());
+  }
+  assert.deepEqual(alle, [], 'Mängel bei der Barrierefreiheit:\n' + alle.join('\n'));
+}
+
+// ---------- 20. Diagramm mit dem Finger: waagerecht ziehen liest ab, senkrecht wischen scrollt die Seite ----------
+async function diagrammFinger(seite, bild, kontext) {
+  await seite.goto(URL_APP + '#/mehr');
+  await seite.evaluate((s) => localStorage.setItem('kartenmappe_stand', JSON.stringify(s)), { ...wertStand(), preiseStand: Date.now() });
+  await seite.goto(URL_APP + '#/wert');
+  await seite.reload();
+  await seite.waitForSelector('#diagramm svg');
+  const cdp = await kontext.newCDPSession(seite);
+  const finger = async (punkte) => {
+    const [erster, ...rest] = punkte;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: erster[0], y: erster[1] }] });
+    for (const [x, y] of rest) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+      await seite.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await seite.waitForTimeout(300);
+  };
+  const box = await seite.locator('#diagramm svg').boundingBox();
+  const mitte = box.y + box.height / 2;
+  // Waagerecht ziehen: der abgelesene Tag wandert mit, die Seite bleibt stehen
+  const schritte = (x0, x1, y0, y1, n = 12) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n]);
+  await finger(schritte(box.x + 20, box.x + box.width * 0.4, mitte, mitte));
+  const tag1 = await text(seite, '.ablesen');
+  await finger(schritte(box.x + box.width * 0.4, box.x + box.width - 10, mitte, mitte));
+  const tag2 = await text(seite, '.ablesen');
+  assert.notEqual(tag1, tag2, 'Ziehen wählt einen anderen Tag');
+  assert.equal(await seite.evaluate(() => window.scrollY), 0, 'waagerechtes Ziehen scrollt nicht');
+  await bild('diagramm-finger');
+  // Senkrecht wischen, auf dem Diagramm beginnend: die Seite scrollt
+  await finger(schritte(box.x + box.width / 2, box.x + box.width / 2, mitte, mitte - 300, 15));
+  await seite.waitForTimeout(500);
+  assert.ok(await seite.evaluate(() => window.scrollY) > 50, 'senkrechtes Wischen über dem Diagramm scrollt die Seite');
 }
 
 await pruefung('Rundgang', rundgang);
@@ -1263,6 +1395,9 @@ await pruefung('Wertentwicklung breit', wertPruefen, { viewport: { width: 1100, 
 await pruefung('Bilder bei Störung', eigeneBilder, { ...HANDY, serviceWorkers: 'allow' });
 await pruefung('Wert: Ansichtswechsel während Preisabruf', ansichtWaehrendAbruf);
 await pruefung('Große Sammlung', grosseSammlung);
+await pruefung('Diagramm mit dem Finger', diagrammFinger);
+await pruefung('Barrierefreiheit', barrierefreiheit);
+await pruefung('Barrierefreiheit dunkel', barrierefreiheit, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Konto: zwei Geräte', kontoZweiGeraete);
 await pruefung('Konto: erste Begegnung', kontoBegegnung);
 if (process.env.ARCA_DATEI && LIVE) await pruefung('Echter Export', echterExport);

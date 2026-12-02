@@ -85,6 +85,7 @@ export async function zeigen(id) {
     blatt.hidden = true;
     blatt.innerHTML = '';
     document.body.classList.remove('blatt-offen');
+    hintergrundSperren(false);
     if (vorherFokus?.isConnected) vorherFokus.focus({ preventScroll: true });
     vorherFokus = null;
     return;
@@ -96,6 +97,7 @@ export async function zeigen(id) {
   bearbeite = null;
   blatt.hidden = false;
   document.body.classList.add('blatt-offen');
+  hintergrundSperren(true);
   const bekannt = holeStand().karten[id];
   blatt.innerHTML = huelle(`<h2>${esc(bekannt?.name || 'Lade Karte …')}</h2><p class="hinweis">Lade …</p>`);
   blatt.querySelector('.blatt-zu').focus({ preventScroll: true });
@@ -124,6 +126,11 @@ export async function zeigen(id) {
   geladen = { info: { ...info, verfuegbar: info.verfuegbar || [] }, preis: preisAusApi(voll.pricing) || bekannt?.preis || null, voll };
   karteNachgeladen(voll); // hält gespeicherte Karten nebenbei aktuell
   if (offeneId === id) zeichnen();
+}
+
+// Solange das Blatt offen ist, ist der Rest der Seite für Tastatur und VoiceOver nicht erreichbar (wie bei einem Dialog).
+function hintergrundSperren(an) {
+  for (const el of document.querySelectorAll('#haupt, .tabs')) el.inert = an;
 }
 
 const huelle = (inhalt) => `<div class="blatt-inhalt" role="dialog" aria-modal="true" aria-label="Karte">

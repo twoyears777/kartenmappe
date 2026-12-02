@@ -24,7 +24,7 @@ select { flex: 0 1 auto; max-width: 52%; text-overflow: ellipsis; }
   background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--rund);
   padding: 18px 18px 14px; margin-bottom: 16px; box-shadow: var(--schatten);
 }
-.kopf-titel { font-size: 0.82rem; color: var(--leise); margin: 0; letter-spacing: 0.02em; }
+.kopf-titel { font-family: inherit; font-size: 0.82rem; font-weight: 400; color: var(--leise); margin: 0; letter-spacing: 0.02em; }
 .kopf-wert { font-family: var(--serife); font-size: 2.5rem; line-height: 1.1; font-weight: 700; margin: 2px 0 4px; font-variant-numeric: tabular-nums; }
 .kopf-aenderung { font-size: 0.9rem; font-weight: 600; margin: 0 0 6px; }
 .kopf-zahlen { font-size: 0.9rem; color: var(--leise); margin: 6px 0 12px; }
@@ -50,7 +50,7 @@ select { flex: 0 1 auto; max-width: 52%; text-overflow: ellipsis; }
 .kachel-bild img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .kachel-ersatz {
   height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  padding: 8px; text-align: center; font-size: 0.78rem; color: var(--leise); overflow-wrap: anywhere;
+  padding: 8px; text-align: center; font-size: 0.78rem; color: var(--tinte); overflow-wrap: anywhere;
   border: 1px dashed color-mix(in srgb, var(--leise) 60%, transparent); border-radius: inherit;
 }
 .kachel-ersatz b { font-family: var(--serife); font-size: 1.1rem; color: var(--tinte); }
@@ -87,7 +87,7 @@ select { flex: 0 1 auto; max-width: 52%; text-overflow: ellipsis; }
 .balken { display: block; height: 6px; border-radius: 3px; background: var(--linie); overflow: hidden; }
 .balken > span { display: block; height: 100%; background: var(--gut); border-radius: 3px; }
 .zurueck { text-decoration: none; font-weight: 600; display: inline-block; padding: 6px 0; }
-.wahl { display: flex; gap: 6px; margin-bottom: 16px; }
+.wahl { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
 .wahl button {
   min-height: 40px; padding: 0 16px; border: 1px solid var(--linie); border-radius: 999px;
   background: var(--flaeche); color: var(--tinte); font: inherit; font-size: 0.9rem; cursor: pointer;
@@ -112,7 +112,7 @@ select { flex: 0 1 auto; max-width: 52%; text-overflow: ellipsis; }
 .blatt-bild {
   position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden;
   width: min(62%, 260px); aspect-ratio: 63 / 88; margin: 4px auto 16px; padding: 12px; text-align: center;
-  border-radius: 4.5% / 3.2%; box-shadow: 0 10px 30px rgb(0 0 0 / 28%); background: var(--linie); color: var(--leise); font-size: 0.85rem;
+  border-radius: 4.5% / 3.2%; box-shadow: 0 10px 30px rgb(0 0 0 / 28%); background: var(--linie); color: var(--tinte); font-size: 0.85rem;
 }
 .blatt-bild img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .blatt-bild.ohne { box-shadow: none; border: 1px dashed var(--leise); background: transparent; }

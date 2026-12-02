@@ -34,8 +34,16 @@ body {
   margin: 0;
   background: var(--grund);
   color: var(--tinte);
-  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
+}
+/* iPhone/iPad: Grundgröße folgt der Einstellung „Textgröße“ (Dynamic Type), alle rem-Größen wachsen mit.
+   Standard sind dort 17px; der Fließtext bleibt mit 0,94rem bei 16px. Am Rechner bleibt es bei 16px. */
+@media (pointer: coarse) {
+  @supports (font: -apple-system-body) {
+    html { font: -apple-system-body; }
+    body { font-size: 0.94rem; }
+  }
 }
 body.blatt-offen { overflow: hidden; }
 main {
@@ -66,7 +74,8 @@ a { color: var(--akzent); }
 .tabs a {
   flex: 1; max-width: 140px; min-height: 50px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  font-size: 0.72rem; font-weight: 600; color: var(--leise); text-decoration: none; border-radius: 10px;
+  font-size: min(0.72rem, 14px); font-weight: 600; color: var(--leise); text-decoration: none; border-radius: 10px;
+  /* wächst mit großer Schrift mit, aber nur so weit, dass fünf Reiter nebeneinander passen (wie bei iOS selbst) */
 }
 .tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .tabs a[aria-current] { color: var(--akzent); }

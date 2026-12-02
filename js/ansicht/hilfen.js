@@ -181,7 +181,13 @@ export function melden(text, aktion) {
   }
   el.classList.add('sichtbar');
   clearTimeout(meldungZeit);
-  meldungZeit = setTimeout(() => el.classList.remove('sichtbar'), aktion ? 5000 : 2400);
+  // Eine Meldung mit Knopf („Rückgängig“) bleibt stehen, solange der Finger, die Maus oder der Fokus darauf ist
+  // (sonst verschwindet sie mit VoiceOver oft, bevor man den Knopf erreicht).
+  const ausblenden = () => {
+    if (aktion && (el.contains(document.activeElement) || el.matches(':hover'))) meldungZeit = setTimeout(ausblenden, 1500);
+    else el.classList.remove('sichtbar');
+  };
+  meldungZeit = setTimeout(ausblenden, aktion ? 5000 : 2400);
 }
 
 // Dauerhafter Hinweisbalken oben auf der Seite (z. B. Speicherproblem, neue Version). text = null entfernt ihn.

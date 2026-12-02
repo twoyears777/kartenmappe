@@ -113,7 +113,7 @@ function kopf() {
   const fehlend = ohnePreis(stand);
   const laeuft = preiseLaufenGerade();
   const el = wurzel.querySelector('#kopf');
-  el.innerHTML = `<p class="kopf-titel">Wert deiner Sammlung</p>
+  el.innerHTML = `<h1 class="kopf-titel">Wert deiner Sammlung</h1>
     <p class="kopf-wert">${euro(gesamtwert(stand, basis))}</p>
     ${aenderung && aenderung.differenz !== 0
       ? `<p class="kopf-aenderung ${aenderung.differenz > 0 ? 'steigt' : 'faellt'}">${aenderung.differenz > 0 ? '+' : '−'}${euro(Math.abs(aenderung.differenz))} seit ${datumKurz(aenderung.datum)}</p>`
