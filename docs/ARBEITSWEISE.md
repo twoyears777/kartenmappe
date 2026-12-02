@@ -7,7 +7,7 @@ Lukas ist der Kunde, Claude das Entwicklungsstudio. Ziel: Die App wird so gut, d
 1. **Plan.** Claude schreibt den Plan fürs nächste Update in `docs/NAECHSTES-UPDATE.md`: Ziel, Umfang, was bewusst nicht drin ist, offene Fragen mit Vorschlag.
 2. **Freigabe.** Lukas liest den Plan und schreibt „Go“ (gern mit Änderungen). Ohne Go wird kein neues Update gebaut.
 3. **Bau.** Zweig `vX.Y.Z` von `main`. Logik mit Tests (`npm test`), sichtbare Änderungen mit dem Browser-Durchlauf (`npm run ansehen`, iPhone-Breite hell und dunkel sowie breit, mit echten Kartendaten). Beides muss fehlerfrei sein.
-4. **Veröffentlichung.** `version.json` hochzählen, `CHANGELOG.md` ergänzen, Zweig per Fast-Forward auf `main` (= live über GitHub Pages), Tag `vX.Y.Z`. Kein `--force`.
+4. **Veröffentlichung.** `version.json` hochzählen, `CHANGELOG.md` ergänzen, Zweig per Fast-Forward auf `main` (= live über GitHub Pages). Kein `--force`. Der Zweig `vX.Y.Z` bleibt als Marke der Version stehen.
 5. **Zwischenbericht.** Kurz im Chat: was neu ist, was Lukas ausprobieren soll, bekannte Grenzen, Bildschirmfotos. Im selben Bericht steht der Plan fürs nächste Update zur Freigabe (zurück zu Schritt 1).
 
 ## Was ohne Freigabe geht

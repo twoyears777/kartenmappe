@@ -20,7 +20,7 @@ Alles auf Deutsch. Antworten kurz und kompakt.
 6. Gespeicherte Sammlungen müssen lesbar bleiben: Änderungen am Format über `ergaenzen()` in `js/logik/sammlung.js` abfangen.
 
 ## Ablauf pro Update (Kurzform)
-Zweig `vX.Y.Z` → bauen → `npm test` und `npm run ansehen` fehlerfrei → `version.json` + `CHANGELOG.md` → Fast-Forward auf `main`, Tag → Bericht + nächster Plan.
+Zweig `vX.Y.Z` → bauen → `npm test` und `npm run ansehen` fehlerfrei → `version.json` + `CHANGELOG.md` → Fast-Forward auf `main` → Bericht + nächster Plan.
 
 ## Technik
 - Daten: TCGdex `https://api.tcgdex.net/v2/de` (kein Schlüssel). Preise stehen an der einzelnen Karte unter `pricing.cardmarket` (EUR). Bilder: `<image>/low.webp` bzw. `/high.webp`; manche gelisteten Bilder gibt es nicht (404), die Kacheln fangen das ab.
