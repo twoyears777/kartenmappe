@@ -6,13 +6,16 @@ Läuft im Browser und als Homebildschirm-App auf dem Handy.
 Live: https://twoyears777.github.io/kartenmappe/
 
 - Kartendaten und Bilder: [TCGdex](https://tcgdex.dev) (frei, deutsch)
-- Preise: Cardmarket-Trend in Euro (über TCGdex, täglich aktualisiert)
+- Preise: Cardmarket in Euro (über TCGdex, täglich aktualisiert), wahlweise Trend oder 30-Tage-Schnitt
 - Die Sammlung liegt im Browser des Geräts. Mit einem Konto (Nutzername und Passwort, unter „Mehr“) wird sie von selbst gesichert und zwischen Geräten abgeglichen; der Server ist in [supabase/README.md](supabase/README.md) beschrieben
 
 ## Wie der Wert berechnet wird
 
 - Normal und Holo zählen mit dem Cardmarket-Trendpreis der Karte, Reverse Holo mit dem Trendpreis der Reverse-Ausführung.
-- Fehlt der Trendpreis, gilt der 30-Tage-Schnitt. Gibt es bei Cardmarket noch gar keinen Preis, bleibt ein aus Arca übernommener Wert stehen, bis einer vorliegt.
+- Unter „Wert“ → „Preisbasis“ lässt sich stattdessen der 30-Tage-Schnitt wählen (gilt auf diesem Gerät für die ganze App). Fehlt der Wert der gewählten Basis, gilt der andere.
+- Wertverlauf: je Tag ein Eintrag mit beiden Werten (Trend und 30-Tage-Schnitt; Einträge vor 0.5.0 kennen nur den Trend). Der Verlauf enthält auch neu eingetragene Karten, er misst also nicht nur Preisänderungen.
+- Gewinner und Verlierer: Die App merkt sich bei jedem Preisabruf die Preise der eigenen Karten (nur auf dem Gerät, IndexedDB `kartenmappe-preise`) und vergleicht mit dem vorletzten Abruf bzw. mit dem Preis von vor 30 Tagen, jeweils mit der heutigen Anzahl.
+- Einsatz und Gewinn zählen nur Exemplare mit eingetragenem Kaufpreis. Gibt es bei Cardmarket noch gar keinen Preis, bleibt ein aus Arca übernommener Wert stehen, bis einer vorliegt.
 - Arca rechnet anders: mit dem 30-Tage-Schnitt und bei Holo-Karten mit dem Preis der Reverse-Ausführung. Dadurch zeigt Arca für dieselbe Sammlung einen höheren Wert (Stand 2.12.2026: 130,63 € gegenüber 107,50 € hier). Der Abgleich mit den TCGplayer-Preisen bestätigt, dass die zweite Preisspalte von Cardmarket die Reverse-Ausführung meint (43 von 44 geprüften Karten).
 
 ## Entwickeln
