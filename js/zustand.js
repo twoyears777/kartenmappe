@@ -89,7 +89,9 @@ export function anzahlSetzen(info, variante, n) {
 export function schnellHinzu(kurz, setInfo) {
   const vorhanden = stand.karten[kurz.id];
   const info = vorhanden || api.infoAusApi(kurz, setInfo);
-  const variante = vorhanden?.geraten || standardVariante(vorhanden?.verfuegbar);
+  // Noch nicht nachgeladen: die mitgelieferte Tabelle kennt die Ausführungen oft schon (ex-Karte → gleich Holo).
+  const bekannt = vorhanden?.verfuegbar?.length ? vorhanden.verfuegbar : api.tabellenVarianten(kurz.id);
+  const variante = vorhanden?.geraten || standardVariante(bekannt);
   setzeAnzahl(stand, info, variante, (vorhanden?.varianten[variante] || 0) + 1);
   const karte = stand.karten[kurz.id];
   if (!karte.verfuegbar.length) karte.geraten = variante;

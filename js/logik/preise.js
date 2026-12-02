@@ -37,6 +37,13 @@ export function stueckpreis(preis, variante, basis = 'trend') {
   return normal ?? folie ?? null;
 }
 
+// true, wenn für Reverse kein eigener Preis vorliegt und stueckpreis() deshalb den normalen nimmt.
+export function preisWieNormal(preis, variante, basis = 'trend') {
+  if (!preis || variante !== 'reverse') return false;
+  const folie = basis === 'schnitt30' ? preis.schnitt30Folie ?? preis.trendFolie : preis.trendFolie ?? preis.schnitt30Folie;
+  return folie == null && stueckpreis(preis, 'normal', basis) != null;
+}
+
 export function kartenwert(karte, basis = 'trend') {
   let summe = 0;
   for (const v of VARIANTEN) {

@@ -398,10 +398,10 @@ async function offlinePruefen(seite, bild, kontext) {
   // Eintragen geht auch ohne Netz, der Preis kommt später
   await seite.click('[data-plus="sv03.5-001"]');
   await seite.waitForSelector('.kachel[data-id="sv03.5-001"] .marke');
-  // Ohne Netz ist unbekannt, welche Ausführungen es gibt: Normal, Holo und Reverse stehen zur Wahl
+  // Ohne Netz noch nie nachgeladen: Die mitgelieferte Tabelle sagt, was es gibt (Bisasam: Normal und Reverse)
   await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-001');
   await seite.waitForSelector('.varianten', { timeout: 30000 });
-  assert.deepEqual(await seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante)), ['normal', 'holo', 'reverse']);
+  assert.deepEqual(await seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante)), ['normal', 'reverse']);
   await seite.click('#andere-ausfuehrung');
   assert.deepEqual(await seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante)), ['normal', 'holo', 'reverse', 'firstEdition']);
   assert.match(await text(seite, '.blatt-inhalt'), /weiß die App noch nicht/);
@@ -415,7 +415,7 @@ async function offlinePruefen(seite, bild, kontext) {
   await bild('offline-kartenblatt');
   await seite.click('.blatt-zu');
   // Gespeicherte Ausführungen sind veraltet (Fall DLR 001: nur „Normal“ gemerkt, es gibt sie auch als Reverse).
-  // „Andere Ausführung eintragen“ muss alle Ausführungen anbieten, auch ohne Netz.
+  // Die Tabelle ergänzt Reverse; „Andere Ausführung eintragen“ bietet alle Ausführungen an, auch ohne Netz.
   await seite.evaluate(() => {
     const st = JSON.parse(localStorage.getItem('kartenmappe_stand'));
     st.karten['sv03.5-025'].verfuegbar = ['normal'];
@@ -425,11 +425,11 @@ async function offlinePruefen(seite, bild, kontext) {
   await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-025');
   await seite.waitForSelector('.varianten', { timeout: 30000 });
   const plusVarianten = () => seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante));
-  assert.deepEqual(await plusVarianten(), ['normal']);
+  assert.deepEqual(await plusVarianten(), ['normal', 'reverse'], 'Tabelle ergänzt Reverse');
   await seite.click('#andere-ausfuehrung');
   assert.deepEqual(await plusVarianten(), ['normal', 'holo', 'reverse', 'firstEdition']);
   assert.equal(await seite.evaluate(() => document.activeElement?.dataset.variante), 'holo', 'Fokus springt auf die erste weitere Ausführung');
-  assert.match(await text(seite, '.blatt-inhalt'), /nur als Normal/);
+  assert.match(await text(seite, '.blatt-inhalt'), /nur als Normal und Reverse Holo\./);
   await seite.click('[data-variante="reverse"][data-schritt="1"]');
   await warteBis(seite, () => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-025'].varianten.reverse === 1, null, 10000, 'Reverse eingetragen');
   assert.deepEqual(await plusVarianten(), ['normal', 'holo', 'reverse', 'firstEdition'], 'nach dem Eintragen bleibt die Auswahl offen');
@@ -470,6 +470,37 @@ async function offlinePruefen(seite, bild, kontext) {
   // Beim Wechsel zurück zur Suche wird von selbst neu gesucht (kein Tipp auf „Noch einmal“ nötig).
   await seite.click('.tabs [data-tab="suche"]');
   await seite.waitForSelector('#treffer .kachel', { timeout: 30000 });
+}
+
+// ---------- 5b. Kartendatenbank mit veralteten Ausführungen (Fall DLR 001, Dezember 2026) ----------
+// TCGdex meldete Skaraborn (DLR 001) nur als „Normal“ und ohne Reverse-Preis, obwohl es die Karte als Reverse gibt.
+async function veralteteAusfuehrungen(seite, bild, kontext) {
+  const antwort = {
+    id: 'me06-001', localId: '001', name: 'Skaraborn', rarity: 'Häufig', category: 'Pokemon',
+    set: { id: 'me06', name: 'Delta-Herrschaft', cardCount: { official: 103, total: 191 } },
+    variants: { firstEdition: false, holo: false, normal: true, reverse: false, wPromo: false },
+    pricing: { cardmarket: { updated: '2026-12-01T16:33:31.859Z', unit: 'EUR', idProduct: 918810, avg: 0.03, low: 0.02, trend: 0.03, avg7: 0.03, avg30: 0.03 } },
+  };
+  await kontext.route(/api\.tcgdex\.net\/v2\/de\/cards\/me06-001$/, (r) => r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify(antwort) }));
+  await seite.goto(URL_APP);
+  await seite.evaluate(() => {
+    localStorage.setItem('kartenmappe_stand', JSON.stringify({ version: 2, karten: { 'me06-001': { id: 'me06-001', name: 'Skaraborn', setId: 'me06', setName: 'Delta-Herrschaft', nr: '001', varianten: { normal: 1 }, verfuegbar: ['normal'], seit: 1, geaendert: 1, preis: { trend: 0.03, schnitt30: 0.03, stand: '2026-12-01' } } }, verlauf: [], preiseStand: Date.now() }));
+  });
+  await seite.reload();
+  await seite.goto(URL_APP + '#/sammlung/karte/me06-001');
+  await seite.waitForSelector('.varianten');
+  await warteBis(seite, () => !!document.querySelector('.blatt-inhalt h2') && document.querySelector('.blatt-inhalt').innerText.includes('001/103'), null, 10000, 'Karte frisch geladen');
+  assert.doesNotMatch(await text(seite, '.blatt-inhalt'), /gespeicherten Daten/, 'frisch von der Kartendatenbank');
+  assert.deepEqual(await seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante)), ['normal', 'reverse'], 'Reverse steht ohne Umweg da');
+  assert.match(await text(seite, '.variante:nth-child(2)'), /wie Normal, kein Reverse-Preis bekannt/);
+  assert.doesNotMatch(await text(seite, '.variante:nth-child(1)'), /wie Normal/);
+  assert.doesNotMatch(await text(seite, '.preise'), /Reverse/, 'keine erfundene Reverse-Preiszeile');
+  await warteBis(seite, () => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['me06-001'].verfuegbar.join() === 'normal,reverse', null, 10000, 'gespeicherte Ausführungen erneuert');
+  await seite.click('[data-variante="reverse"][data-schritt="1"]');
+  await warteBis(seite, () => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['me06-001'].varianten.reverse === 1, null, 10000, 'Reverse eingetragen');
+  assert.deepEqual((await stand(seite)).karten['me06-001'].varianten, { normal: 1, reverse: 1 });
+  assert.match(await text(seite, '.blatt-summe'), /0,06/, 'Reverse zählt mit dem normalen Preis');
+  await bild('dlr001-reverse');
 }
 
 // ---------- 6. Zwei Fenster gleichzeitig ----------
@@ -1458,6 +1489,7 @@ await pruefung('Import aus Arca', importPruefen);
 await pruefung('Sicherungsdatei', sicherungPruefen);
 await pruefung('Beschädigter Speicher', defektPruefen);
 await pruefung('Ohne Verbindung', offlinePruefen);
+await pruefung('Veraltete Ausführungen', veralteteAusfuehrungen);
 await pruefung('Zwei Fenster', zweiFenster);
 await pruefung('Neue Version', versionPruefen);
 await pruefung('Start ohne Internet', offlineStart, { ...HANDY, serviceWorkers: 'allow' });

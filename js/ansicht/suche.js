@@ -37,7 +37,7 @@ export function zeigen(el) {
   plusBedienung(el.querySelector('#treffer'), {
     beimTipp: (id) => eintragen(id),
     beiWahl: (id, variante) => eintragen(id, variante),
-    variantenVon: (id) => api.karte(id).then((k) => (k ? api.infoAusApi(k).verfuegbar : null)),
+    variantenVon: (id) => api.karte(id).then((k) => (k ? api.infoAusApi(k).verfuegbar : null), () => api.tabellenVarianten(id) || null),
   });
   // Set-Namen und Serien werden für Trefferzeilen, Eingrenzung und Ersatzbilder gebraucht.
   Promise.all([api.sets(), api.setVerzeichnis()]).then(([liste]) => {

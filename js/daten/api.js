@@ -2,6 +2,8 @@
 import { setIdAusKartenId } from '../logik/sammlung.js';
 import { serieVonSet, istPocket, ersatzBild } from '../logik/suche.js';
 import { SET_KUERZEL } from './kuerzel.js';
+import { VARIANTEN_TABELLE } from './varianten-tabelle.js';
+import { variantenLautTabelle, variantenZusammen } from '../logik/varianten.js';
 
 const BASIS = 'https://api.tcgdex.net/v2/de';
 const TAG = 24 * 60 * 60 * 1000;
@@ -199,6 +201,14 @@ export function bildUrl(bild, groesse = 'low') {
   return bild ? `${bild}/${groesse}.webp` : null;
 }
 
+// Ausführungen laut mitgelieferter Tabelle (undefined, wenn sie die Karte nicht kennt). Hilft auch ohne Verbindung.
+export const tabellenVarianten = (id) => variantenLautTabelle(VARIANTEN_TABELLE, id);
+
+// Ergänzt die Ausführungen einer Karte um die aus der mitgelieferten Tabelle (Kartendatenbank hinkt manchmal hinterher).
+export function variantenErgaenzt(id, verfuegbar) {
+  return variantenZusammen(verfuegbar, variantenLautTabelle(VARIANTEN_TABELLE, id));
+}
+
 // Macht aus einer API-Karte (voll oder Kurzform) die Stammdaten für die Sammlung.
 // verfuegbar ist nur gesetzt, wenn die Karte Varianten-Angaben mitbringt (also bei der vollen Karte).
 export function infoAusApi(k, setInfo) {
@@ -213,6 +223,6 @@ export function infoAusApi(k, setInfo) {
     setName: k.set?.name || setInfo?.name || '',
     bild: k.image || null,
     selten: k.rarity || '',
-    verfuegbar: verfuegbar && verfuegbar.length ? verfuegbar : verfuegbar ? ['normal'] : undefined,
+    verfuegbar: variantenErgaenzt(k.id, verfuegbar && verfuegbar.length ? verfuegbar : verfuegbar ? ['normal'] : undefined),
   };
 }

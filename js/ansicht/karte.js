@@ -2,7 +2,7 @@
 import * as api from '../daten/api.js';
 import { holeStand, anzahlSetzen, karteNachgeladen, merkmalAendern } from '../zustand.js';
 import { VARIANTEN, VARIANTEN_NAMEN, ZUSTAENDE, angeboteneVarianten, weitereVarianten, freieVarianten } from '../logik/sammlung.js';
-import { preisAusApi, stueckpreis, kartenwert } from '../logik/preise.js';
+import { preisAusApi, stueckpreis, preisWieNormal, kartenwert } from '../logik/preise.js';
 import { preisbasis } from '../daten/einstellungen.js';
 import { esc, euro, datumKurz, fehlerText, melden } from './hilfen.js';
 
@@ -122,7 +122,7 @@ export async function zeigen(id) {
     // Ebenso eine eigene Karte, die die Kartendatenbank nicht (mehr) kennt: Sie muss sich zählen und entfernen lassen.
     if (bekannt) {
       if (voll === null) grund = 'Diese Karte gibt es in der Kartendatenbank nicht (mehr).';
-      geladen = { info: { ...bekannt }, preis: bekannt.preis, voll: null, offline: grund };
+      geladen = { info: { ...bekannt, verfuegbar: api.variantenErgaenzt(id, bekannt.verfuegbar) || [] }, preis: bekannt.preis, voll: null, offline: grund };
       return zeichnen();
     }
     blatt.innerHTML = huelle(`<h2>${esc(bekannt?.name || 'Karte')}</h2><p class="hinweis">${voll === null ? 'Diese Karte gibt es in der Kartendatenbank nicht (mehr).' : esc(grund)}</p>
@@ -208,8 +208,11 @@ function zeichnen() {
   const englisch = !deutsch && kette.length > 0;
   const beiFehler = "var e=(this.dataset.ersatz||'').split(' ').filter(Boolean);if(e.length){this.dataset.ersatz=e.slice(1).join(' ');this.src=e[0]}else{this.remove()}";
   const offiziell = Math.max(0, Math.floor(Number(voll?.set?.cardCount?.official) || 0));
-  const angeboten = angeboteneVarianten(info.verfuegbar, eigene);
-  const weitere = weitereVarianten(info.verfuegbar, eigene);
+  // Noch nie nachgeladen (z. B. ohne Netz eingetragen): Für die Anzeige hilft die mitgelieferte Tabelle.
+  // Nur für die Anzeige – gespeichert wird sie so nicht, sonst gälte die Karte als nachgeladen und bekäme keinen Preis.
+  const bekannt = info.verfuegbar?.length ? info.verfuegbar : api.tabellenVarianten(info.id) || [];
+  const angeboten = angeboteneVarianten(bekannt, eigene);
+  const weitere = weitereVarianten(bekannt, eigene);
   // Feste Reihenfolge, damit nichts springt, wenn eine weitere Ausführung eingetragen wird.
   const varianten = alleAusfuehrungen ? VARIANTEN : angeboten;
   const ausImport = preis?.quelle === 'import';
@@ -245,14 +248,15 @@ function zeichnen() {
       .map((v) => {
         const n = eigene?.varianten[v] || 0;
         const p = stueckpreis(preis, v, preisbasis());
-        return `<div class="variante${weitere.includes(v) ? ' weitere' : ''}"><span><b>${VARIANTEN_NAMEN[v]}</b><span class="klein">${p ? euro(p) + ' je Stück' : 'kein Preis'}</span></span>
+        const wieNormal = p && preisWieNormal(preis, v, preisbasis());
+        return `<div class="variante${weitere.includes(v) ? ' weitere' : ''}"><span><b>${VARIANTEN_NAMEN[v]}</b><span class="klein">${p ? euro(p) + ' je Stück' + (wieNormal ? ' (wie Normal, kein Reverse-Preis bekannt)' : '') : 'kein Preis'}</span></span>
           <span class="zaehler"><button data-variante="${v}" data-schritt="-1" aria-label="${VARIANTEN_NAMEN[v]} weniger"${n ? '' : ' disabled'}>−</button>
           <output aria-label="Anzahl ${VARIANTEN_NAMEN[v]}">${n}</output><button data-variante="${v}" data-schritt="1" aria-label="${VARIANTEN_NAMEN[v]} mehr"${n >= 999 ? ' disabled' : ''}>+</button></span></div>`;
       })
       .join('')}</div>
     ${!weitere.length ? ''
       : alleAusfuehrungen
-        ? `<p class="klein">${esc(weitereHinweis(info.verfuegbar))}</p>`
+        ? `<p class="klein">${esc(weitereHinweis(info.verfuegbar?.length ? info.verfuegbar : null))}</p>`
         : '<p><button class="textknopf" id="andere-ausfuehrung">Andere Ausführung eintragen</button></p>'}
     ${eigene ? `<p class="blatt-summe">Wert deiner Exemplare: <b>${euro(kartenwert({ ...eigene, preis }, preisbasis()))}</b></p>` : ''}
     ${eigene ? angabenHtml(eigene, merkmale) : ''}

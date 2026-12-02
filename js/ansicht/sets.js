@@ -144,7 +144,7 @@ export async function zeigenSet(el, id) {
   plusBedienung(el.querySelector('#setkarten'), {
     beimTipp: (kartenId) => eintragen(kartenId),
     beiWahl: (kartenId, variante) => eintragen(kartenId, variante),
-    variantenVon: (kartenId) => api.karte(kartenId).then((k) => (k ? api.infoAusApi(k).verfuegbar : null)),
+    variantenVon: (kartenId) => api.karte(kartenId).then((k) => (k ? api.infoAusApi(k).verfuegbar : null), () => api.tabellenVarianten(kartenId) || null),
   });
   aktualisieren();
 }

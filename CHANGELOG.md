@@ -2,6 +2,22 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.7.3 – 3. Dezember 2026 – Ausführungen aus dem Datenarchiv
+
+Wunsch von Lukas (Fall DLR 001).
+
+- **Reverse Holo steht jetzt von selbst da,** wo es die Karte so gibt, auch wenn die Kartendatenbank nur „Normal“ meldet. Ursache: Die laufende Kartendatenbank von TCGdex liefert für Delta-Herrschaft noch die alten Angaben aus (DLR 001: nur Normal). Im öffentlichen Datenarchiv von TCGdex stehen die richtigen Angaben seit dem 15.11.2026. Die App bringt diese jetzt als feste Tabelle mit, für alle 5.144 Karten aus Karmesin & Purpur und Mega-Entwicklung (Stand 24.11.2026). Kein neuer Dienst, keine zusätzlichen Abfragen, klappt auch ohne Verbindung.
+- Schnelles „+“ ohne Verbindung trägt ex- und Illustrationskarten gleich als „Holo“ ein. Das Menü beim langen Drücken zeigt ohne Verbindung die passenden Ausführungen.
+- **Reverse-Preis:** Hat Cardmarket (über TCGdex) keinen eigenen Reverse-Preis, rechnet die App wie bisher mit dem normalen Preis und schreibt jetzt dazu: „wie Normal, kein Reverse-Preis bekannt“. Bei DLR 001 ist das im Moment so.
+- „Andere Ausführung eintragen“ bleibt für alles, was auch die Tabelle nicht kennt.
+
+**Unter der Haube**
+
+- `js/logik/varianten.js` (Lesen des Archivs, Nachschlagen, Zusammenführen) mit `tests/varianten.test.mjs`. Die Tabelle stimmt mit allen aufgezeichneten Antworten der Kartendatenbank überein.
+- `js/daten/varianten-tabelle.js` (43 KB), erzeugt mit `werkzeuge/varianten-holen.mjs` aus einem Klon von `tcgdex/cards-database`.
+- Die Tabelle markiert nie eine Karte als nachgeladen (sonst käme kein Preis): Ohne Antwort der Kartendatenbank hilft sie nur bei der Anzeige.
+- Neue Browser-Prüfung „Veraltete Ausführungen“ spielt die Antwort der Kartendatenbank zu DLR 001 nach.
+
 ## 0.7.2 – 2. Dezember 2026 – Jede Ausführung eintragbar
 
 Fehler gemeldet von Lukas.
