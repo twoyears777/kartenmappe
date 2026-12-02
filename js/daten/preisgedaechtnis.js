@@ -1,18 +1,19 @@
 // Preisgedächtnis: frühere Preise der eigenen Karten, dauerhaft auf dem Gerät (IndexedDB „kartenmappe-preise“).
 // Regeln (Strecken, Ausdünnen) in js/logik/wertentwicklung.js. Bleibt auf dem Gerät: Preise sind öffentlich und
 // lassen sich nicht aus dem Konto wiederherstellen, gehen bei Verlust des Gedächtnisses aber nur als Rückblick verloren.
-import { punktEintragen, punktePruefen, werteAusPreis, tagNr } from '../logik/wertentwicklung.js';
+import { punktEintragen, punktePruefen, werteAusPreis, tagNr, gleicheWerte } from '../logik/wertentwicklung.js';
 
 const DB = 'kartenmappe-preise';
 const ABLAGE = 'karten';
-const VERGESSEN_NACH = 60; // Tage: Gedächtnis von Karten, die nicht mehr in der Sammlung sind
+const VERGESSEN_NACH = 120; // Tage ohne Abruf: Karte gehört offenbar nicht mehr zur Sammlung
 
 const gedaechtnis = new Map(); // id → punkte
 let ladeVersprechen = null;
 let geladen = false;
 let dbVersprechen = null;
 const hoerer = new Set();
-let warteschlange = null; // Stand, der eingetragen werden soll, sobald geladen ist
+let warteschlange = []; // Abrufe, die eingetragen werden sollen, sobald geladen ist
+let nurArbeitsspeicher = false; // Lesen schlug fehl: nichts zurückschreiben, sonst gingen ungelesene Verläufe verloren
 
 function db() {
   if (dbVersprechen) return dbVersprechen;
@@ -48,18 +49,20 @@ export function laden() {
             if (punkte.length && !gedaechtnis.has(String(zeiger.key))) gedaechtnis.set(String(zeiger.key), punkte);
             zeiger.continue();
           };
-          anfrage.onerror = () => fertig();
+          anfrage.onerror = () => {
+            nurArbeitsspeicher = true;
+            fertig();
+          };
         } catch {
+          nurArbeitsspeicher = true;
           fertig();
         }
       });
     }
     geladen = true;
-    if (warteschlange) {
-      const { karten, datum } = warteschlange;
-      warteschlange = null;
-      beobachten(karten, datum);
-    }
+    const offen = warteschlange;
+    warteschlange = [];
+    for (const { abrufe, datum } of offen) eintragen(abrufe, datum);
     melden();
   })();
   return ladeVersprechen;
@@ -81,30 +84,33 @@ function melden() {
   }
 }
 
-// Trägt die heutigen Preise aller eigenen Karten ein (nach jedem Speichern der Sammlung aufgerufen).
-// Schreibt nur, was sich geändert hat, in einem Rutsch.
-export function beobachten(karten, datum) {
+// Trägt frisch abgerufene Preise ein. abrufe: [[kartenId, preis]], datum: Tag des Abrufs ('JJJJ-MM-TT').
+// Schreibt nur, was sich geändert hat, in einem Rutsch. Vergisst Karten, die lange nicht mehr abgerufen wurden
+// (weil sie nicht mehr zur Sammlung gehören).
+export function eintragen(abrufe, datum) {
   if (!geladen) {
-    warteschlange = { karten, datum };
+    warteschlange.push({ abrufe, datum });
     laden();
     return;
   }
   const tag = tagNr(datum);
   if (tag === null) return;
   const schreiben = new Map();
-  for (const karte of Object.values(karten)) {
-    const werte = werteAusPreis(karte.preis);
+  for (const [id, preis] of abrufe) {
+    const werte = werteAusPreis(preis);
     if (!werte) continue;
-    const alt = gedaechtnis.get(karte.id) || [];
+    const alt = gedaechtnis.get(id) || [];
+    const letzter = alt[alt.length - 1];
+    if (letzter && letzter[0] === tag && gleicheWerte(letzter, werte)) continue; // heute schon so eingetragen
     const neu = punktEintragen(alt, tag, werte);
-    if (neu !== alt && JSON.stringify(neu) !== JSON.stringify(alt)) {
-      gedaechtnis.set(karte.id, neu);
-      schreiben.set(karte.id, neu);
+    if (neu !== alt) {
+      gedaechtnis.set(id, neu);
+      schreiben.set(id, neu);
     }
   }
   const weg = [];
   for (const [id, punkte] of gedaechtnis) {
-    if (!karten[id] && punkte[punkte.length - 1][0] < tag - VERGESSEN_NACH) weg.push(id);
+    if (punkte[punkte.length - 1][0] < tag - VERGESSEN_NACH) weg.push(id);
   }
   for (const id of weg) gedaechtnis.delete(id);
   if (!schreiben.size && !weg.length) return;
@@ -113,6 +119,7 @@ export function beobachten(karten, datum) {
 }
 
 async function ablegen(schreiben, weg) {
+  if (nurArbeitsspeicher) return;
   const d = await db();
   if (!d) return;
   try {

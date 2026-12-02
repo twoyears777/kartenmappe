@@ -34,20 +34,20 @@ function sichern() {
   verlaufEintragen(stand, datumHeute());
   const ergebnis = speicher.schreiben(lager, stand, datumHeute());
   speicherProblem = ergebnis.ok ? (lager.fluechtig ? 'gesperrt' : null) : ergebnis.grund;
-  gedaechtnisFuettern();
   melden();
 }
 
-// Preise der eigenen Karten ins Preisgedächtnis (für Gewinner und Verlierer). Ein Fehler dort darf das Speichern
-// der Sammlung nie stören.
-function gedaechtnisFuettern() {
+// Frisch aus der Kartendatenbank geholte Preise ins Preisgedächtnis (für Gewinner und Verlierer).
+// Nur echte Abrufe zählen: gespeicherte, abgeglichene oder aus einer Sicherung eingespielte Preise sagen nichts
+// darüber, was ein Preis heute ist. Ein Fehler dort darf das Speichern der Sammlung nie stören.
+function gedaechtnisFuettern(abrufe) {
+  if (!abrufe.length) return;
   try {
-    gedaechtnis.beobachten(stand.karten, datumHeute());
+    gedaechtnis.eintragen(abrufe.filter(([id]) => stand.karten[id]), datumHeute());
   } catch (fehler) {
     console.error(fehler);
   }
 }
-gedaechtnisFuettern(); // beim Start: auch Preise, die vor 0.5.0 gespeichert wurden
 
 function melden() {
   for (const h of hoerer) {
@@ -72,7 +72,6 @@ window.addEventListener('storage', (e) => {
   const neu = speicher.lesen(lager);
   if (neu.zustand === 'ok' || neu.zustand === 'neu') {
     stand = neu.stand;
-    gedaechtnisFuettern();
     melden();
   }
 });
@@ -129,14 +128,18 @@ export async function vervollstaendigen() {
       const ergebnisse = await Promise.allSettled(offen.map((id) => api.karte(id)));
       let geaendert = false;
       let fehler = 0;
+      const abrufe = [];
       ergebnisse.forEach((e, i) => {
         if (e.status === 'rejected') return void (fehler += 1);
         if (!stand.karten[offen[i]]) return;
         // Karte, die es in der Datenbank nicht gibt: als bestätigt behandeln, damit nicht endlos gefragt wird.
-        aktualisiereKarte(stand, offen[i], e.value ? api.infoAusApi(e.value) : { verfuegbar: Object.keys(stand.karten[offen[i]].varianten) }, e.value ? preisAusApi(e.value.pricing) : null);
+        const preis = e.value ? preisAusApi(e.value.pricing) : null;
+        aktualisiereKarte(stand, offen[i], e.value ? api.infoAusApi(e.value) : { verfuegbar: Object.keys(stand.karten[offen[i]].varianten) }, preis);
+        if (preis) abrufe.push([offen[i], preis]);
         geaendert = true;
       });
       if (geaendert) sichern();
+      gedaechtnisFuettern(abrufe);
       if (fehler === offen.length) break; // offenbar kein Netz: später erneut
     }
   } finally {
@@ -161,7 +164,9 @@ export function karteNachgeladen(voll) {
   const karte = stand.karten[voll.id];
   if (!karte) return;
   const vorher = JSON.stringify([karte.preis, karte.bild, karte.verfuegbar, karte.name, karte.selten]);
-  aktualisiereKarte(stand, voll.id, api.infoAusApi(voll), preisAusApi(voll.pricing));
+  const preis = preisAusApi(voll.pricing);
+  aktualisiereKarte(stand, voll.id, api.infoAusApi(voll), preis);
+  if (preis) gedaechtnisFuettern([[voll.id, preis]]);
   if (JSON.stringify([karte.preis, karte.bild, karte.verfuegbar, karte.name, karte.selten]) !== vorher) sichern();
 }
 
@@ -175,13 +180,18 @@ export function preiseAktualisieren(fortschritt) {
     const ids = Object.keys(stand.karten);
     let erledigt = 0;
     let fehler = 0;
+    const abrufe = [];
     const schlange = [...ids];
     async function arbeiter() {
       while (schlange.length) {
         const id = schlange.shift();
         try {
           const voll = await api.karte(id, { frisch: true });
-          if (voll) aktualisiereKarte(stand, id, api.infoAusApi(voll), preisAusApi(voll.pricing));
+          if (voll) {
+            const preis = preisAusApi(voll.pricing);
+            aktualisiereKarte(stand, id, api.infoAusApi(voll), preis);
+            if (preis) abrufe.push([id, preis]);
+          }
         } catch {
           fehler += 1;
           // Ohne Verbindung nicht hunderte Anfragen ins Leere schicken.
@@ -197,6 +207,7 @@ export function preiseAktualisieren(fortschritt) {
     const abgebrochen = erledigt < ids.length || (ids.length > 0 && fehler === ids.length);
     if (!abgebrochen && fehler < ids.length) stand.preiseStand = Date.now();
     preiseLaufen = null; // vor dem Speichern, damit die Ansichten den Lauf schon als beendet sehen
+    gedaechtnisFuettern(abrufe);
     sichern();
     return { gesamt: ids.length, fehler: abgebrochen ? ids.length : fehler, abgebrochen };
   })();

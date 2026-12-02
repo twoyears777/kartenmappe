@@ -31,8 +31,7 @@ export function zeigen(el) {
   abmelden?.();
   // Das Preisgedächtnis lädt im Hintergrund; ist es da, werden Gewinner und Verlierer gezeichnet.
   abmelden = gedaechtnis.beiAenderung(() => {
-    if (wurzel?.isConnected) bewegungen();
-    else abmelden?.();
+    if (sichtbar()) bewegungen();
   });
   gedaechtnis.laden();
   el.innerHTML = `<h1>Wert</h1><div id="wert-inhalt"></div>`;
@@ -77,8 +76,10 @@ function aufbauen() {
   aktualisieren();
 }
 
+const sichtbar = () => wurzel?.isConnected && wurzel.dataset.ansicht === 'wert' && wurzel.querySelector('#wert-inhalt');
+
 export function aktualisieren() {
-  if (!wurzel?.isConnected) return;
+  if (!sichtbar()) return; // eine andere Ansicht ist offen
   const leerAnsicht = !wurzel.querySelector('#w-kopf');
   const leer = !Object.keys(holeStand().karten).length;
   if (leerAnsicht !== leer) return aufbauen();
@@ -93,7 +94,7 @@ export function aktualisieren() {
 
 // ---------- Kopf mit Diagramm ----------
 function kopf() {
-  const el = wurzel.querySelector('#w-kopf');
+  const el = sichtbar() && wurzel.querySelector('#w-kopf');
   if (!el) return;
   const stand = holeStand();
   const b = preisbasis();
@@ -102,7 +103,7 @@ function kopf() {
   // Das Diagramm endet immer beim Wert von jetzt (der heutige Eintrag kann älter sein, z. B. nach einem Abgleich).
   const jetzt = { datum: datumHeute(), wert: gesamtwert(stand, b), karten: Object.values(stand.karten).reduce((n, k) => n + anzahl(k), 0) };
   if (punkte.length && punkte[punkte.length - 1].datum === jetzt.datum) punkte[punkte.length - 1] = jetzt;
-  else if (punkte.length) punkte.push(jetzt);
+  else punkte.push(jetzt);
   if (gewaehlt !== null && !punkte[gewaehlt]) gewaehlt = null;
   const erster = punkte[0];
   const letzter = punkte[punkte.length - 1];
@@ -150,7 +151,7 @@ function diagramm() {
     return;
   }
   if (punkte.length === 1) {
-    el.innerHTML = `<p class="hinweis">Der Verlauf beginnt am ${datumKurz(punkte[0].datum)}. Ab dem nächsten Tag siehst du hier eine Linie.</p>`;
+    el.innerHTML = '<p class="hinweis">In diesem Zeitraum gibt es bisher nur den heutigen Wert. Ab dem nächsten Tag siehst du hier eine Linie.</p>';
     return;
   }
   const B = Math.max(260, Math.round(el.clientWidth || 340));
@@ -258,7 +259,7 @@ function einsatz() {
 
 // ---------- Gewinner und Verlierer ----------
 function bewegungen() {
-  const el = wurzel?.querySelector('#w-bewegung');
+  const el = sichtbar() && wurzel.querySelector('#w-bewegung');
   if (!el) return;
   const kopfHtml = `<h2>Gewinner und Verlierer</h2>
     <div class="wahl" role="group" aria-label="Vergleich"><button data-bewegung="abruf" aria-pressed="${bewegung === 'abruf'}">Seit letztem Abruf</button><button data-bewegung="30" aria-pressed="${bewegung === '30'}">30 Tage</button></div>`;
@@ -342,7 +343,7 @@ async function aktualisierenStarten() {
     const knopf = wurzel?.querySelector('#wert-aktualisieren');
     if (knopf) knopf.textContent = `Lade Preise … ${n} von ${von}`;
   });
-  if (wurzel?.isConnected) kopf();
+  kopf();
   const { gesamt, fehler, abgebrochen } = await lauf;
   if (abgebrochen) melden('Kartendatenbank nicht erreichbar – Preise nicht aktualisiert');
   else if (fehler) melden(`${gesamt - fehler} von ${gesamt} Preisen aktualisiert`);
@@ -356,7 +357,7 @@ document.addEventListener('toggle', (e) => {
 }, true);
 let breite = 0;
 window.addEventListener('resize', () => {
-  if (!wurzel?.isConnected || !wurzel.querySelector('#diagramm')) return;
+  if (!sichtbar() || !wurzel.querySelector('#diagramm')) return;
   const neu = wurzel.querySelector('#diagramm').clientWidth;
   if (Math.abs(neu - breite) < 2) return;
   breite = neu;

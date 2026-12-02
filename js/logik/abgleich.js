@@ -55,7 +55,15 @@ export function zusammenfuehren(einer, anderer, jetzt = Date.now()) {
   const tage = new Map();
   for (const e of [...a.verlauf, ...b.verlauf]) {
     const alt = tage.get(e.datum);
-    if (!alt || e.karten > alt.karten || (e.karten === alt.karten && e.wert > alt.wert)) tage.set(e.datum, { ...e });
+    if (!alt || e.karten > alt.karten || (e.karten === alt.karten && e.wert > alt.wert)) {
+      const neu = { ...e };
+      // Gleicher Tag, gleiche Werte, aber nur eine Seite kennt den 30-Tage-Wert (z. B. ein Gerät mit älterer Version):
+      // den Wert nicht verlieren.
+      if (alt && !Number.isFinite(neu.schnitt) && Number.isFinite(alt.schnitt) && alt.wert === neu.wert && alt.karten === neu.karten) neu.schnitt = alt.schnitt;
+      tage.set(e.datum, neu);
+    } else if (!Number.isFinite(alt.schnitt) && Number.isFinite(e.schnitt) && alt.wert === e.wert && alt.karten === e.karten) {
+      alt.schnitt = e.schnitt;
+    }
   }
   aus.verlauf = [...tage.values()].sort((x, y) => x.datum.localeCompare(y.datum)).slice(-730);
   const preiseStand = Math.max(a.preiseStand || 0, b.preiseStand || 0);

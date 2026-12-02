@@ -18,7 +18,8 @@ export function kandidaten(karten) {
 }
 
 // Ein Durchgang. Rückgabe: { geladen, entfernt, offen } oder null (kein Cache verfügbar / läuft schon).
-export function abgleichen(karten) {
+// entfernen: false, wenn die Liste der Adressen unvollständig sein kann (Set-Verzeichnis fehlt) – dann wird nichts gelöscht.
+export function abgleichen(karten, { entfernen = true } = {}) {
   if (laeuft) return laeuft;
   laeuft = (async () => {
     try {
@@ -26,7 +27,7 @@ export function abgleichen(karten) {
       const lager = await caches.open(LAGER);
       const vorhanden = new Set((await lager.keys()).map((a) => a.url));
       const plan = bildPlan(kandidaten(karten), vorhanden, fehlgeschlagen, JE_LAUF);
-      for (const url of plan.weg) await lager.delete(url);
+      if (entfernen) for (const url of plan.weg) await lager.delete(url);
       let geladen = 0;
       let netzFehler = []; // Adressen, die gerade am Netz scheiterten (nicht am Bild)
       for (const liste of plan.laden) {
@@ -34,19 +35,18 @@ export function abgleichen(karten) {
         for (const url of liste) {
           ergebnis = await holen(lager, url);
           if (ergebnis === 'ok') break;
-          fehlgeschlagen.add(url);
-          if (ergebnis === 'netz') netzFehler.push(url);
+          if (ergebnis === 'fehlt') fehlgeschlagen.add(url); // nur echte Lücken merken
+          else netzFehler.push(url);
         }
         if (ergebnis === 'ok') {
           geladen += 1;
           netzFehler = [];
         } else if (netzFehler.length >= 3) {
-          // Offenbar kein Netz: abbrechen und diese Bilder beim nächsten Lauf erneut versuchen.
-          for (const url of netzFehler) fehlgeschlagen.delete(url);
-          break;
+          break; // offenbar kein Netz oder Server überlastet: beim nächsten Lauf erneut
+
         }
       }
-      return { geladen, entfernt: plan.weg.length, offen: plan.laden.length };
+      return { geladen, entfernt: entfernen ? plan.weg.length : 0, offen: plan.laden.length };
     } catch {
       return null; // Speicher voll oder gesperrt: beim nächsten Anlass erneut
     }
@@ -57,7 +57,7 @@ export function abgleichen(karten) {
   return laeuft;
 }
 
-// Rückgabe: 'ok' | 'fehlt' (Server hat kein Bild) | 'netz' (keine Verbindung)
+// Rückgabe: 'ok' | 'fehlt' (Server hat dieses Bild nicht) | 'netz' (keine Verbindung, Server überlastet oder gestört)
 async function holen(lager, url) {
   // Liegt das Bild schon im allgemeinen Bilder-Cache (beim Ansehen geladen)? Dann ohne Netz übernehmen.
   const da = await caches.match(url);
@@ -72,7 +72,8 @@ async function holen(lager, url) {
   } catch {
     return 'netz';
   }
-  if (!antwort.ok) return 'fehlt';
+  if (antwort.status === 404 || antwort.status === 410) return 'fehlt';
+  if (!antwort.ok) return 'netz';
   await lager.put(url, antwort);
   await pause(150); // nicht drängeln: TCGdex ist ein freies Gemeinschaftsprojekt
   return 'ok';

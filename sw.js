@@ -100,6 +100,9 @@ async function bild(anfrage) {
   // Mit CORS laden (der Bildserver erlaubt das): nur so ist erkennbar, ob wirklich ein Bild kam.
   // Fehlerantworten (404, 429, 5xx) werden nicht gemerkt, sonst bliebe ein Bild dauerhaft kaputt.
   const antwort = await fetch(anfrage.url, { mode: 'cors', credentials: 'omit' });
+  // Abrufe des Bildlagers (fetch aus der App, kein <img>) legt die App selbst ab: nicht doppelt speichern
+  // und nicht die angesehenen Bilder aus dem allgemeinen Cache verdrängen.
+  if (anfrage.destination !== 'image') return antwort;
   if (antwort.ok) cache.put(anfrage.url, antwort.clone()).then(() => aufraeumen(cache)).catch(() => {});
   return antwort;
 }

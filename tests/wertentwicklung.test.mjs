@@ -208,3 +208,16 @@ test('bildPlan: vorhandene behalten, fehlende laden (mit Ausweichbild), fremde e
   assert.equal(bildPlan(kandidaten, new Set(), new Set(), 2).laden.length, 2);
   assert.deepEqual(bildPlan([['x']], new Set(), new Set(['x'])).laden, [], 'Fehlgeschlagenes nicht erneut');
 });
+
+test('achse: nie feiner als ein Cent, keine doppelten Teilstriche', () => {
+  const a = achse(100, 100.01, 3);
+  assert.equal(new Set(a.schritte).size, a.schritte.length, a.schritte.join(', '));
+  assert.ok(a.bis >= 100.01 && a.von <= 100);
+});
+
+test('preisAlterTage zählt Kalendertage, nicht 24-Stunden-Blöcke', () => {
+  const gestern23 = new Date(2026, 11, 1, 23, 0).getTime();
+  const heute8 = new Date(2026, 11, 2, 8, 0).getTime();
+  assert.equal(preisAlterTage(gestern23, heute8), 1);
+  assert.equal(preisAlterTage(new Date(2026, 11, 2, 0, 5).getTime(), new Date(2026, 11, 2, 23, 55).getTime()), 0);
+});

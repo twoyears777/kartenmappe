@@ -2,6 +2,34 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.5.0 – 2. Dezember 2026 – Wertentwicklung
+
+**Neu**
+- **Reiter „Wert“** mit allem rund um den Wert der Sammlung. Aus der Sammlung führt auch ein Tipp auf das kleine Diagramm dorthin.
+- **Wertverlauf als Diagramm** mit Zeitraum (30 Tage, 90 Tage, 1 Jahr, alles), Beschriftung in Euro und Datum. Antippen oder Ziehen zeigt Tag, Wert, Kartenzahl und die Änderung zum Vortag. Die Werte gibt es auch als Tabelle.
+- **Gewinner und Verlierer:** die Karten, deren Wert sich seit dem letzten Preisabruf oder über 30 Tage am stärksten verändert hat. Die App merkt sich dafür bei jedem Abruf die Preise deiner Karten.
+- **Einsatz und Gewinn:** was du für deine Karten bezahlt hast (soweit Kaufpreise eingetragen sind) und was sie heute wert sind.
+- **Wertvollste Karten** (die 10 wertvollsten) und **Wert je Set** mit Anteil am Gesamtwert.
+- **Preisbasis wählbar:** Cardmarket-Trend (wie bisher) oder 30-Tage-Schnitt, der weniger schwankt. Gilt für die ganze App.
+
+**Stabilität**
+- **Bei Störungen der Kartendatenbank:** Die Bilder deiner eigenen Karten werden nach und nach auf dem Gerät abgelegt und dort nicht mehr verdrängt. Preise sind ohnehin gespeichert. So bleibt die Sammlung auch bei einer längeren Störung vollständig zu sehen. Im Kartenblatt springt bei fehlendem großem Bild das gespeicherte kleine ein.
+- **Alte Preise sind erkennbar:** Sind die Preise älter als zwei Tage, steht deutlich da, von wann sie sind.
+- **Behoben (seit 0.4.0):** Stieg der Wert der Sammlung, wurde die Zeile „+… € seit …“ falsch gezeichnet, und auf dem iPhone wurde die ganze Sammlungsseite leicht verkleinert dargestellt. Die Browser-Prüfung erkennt so etwas jetzt.
+- Sind beim Preisabruf alle Anfragen gescheitert, meldet die App jetzt „nicht erreichbar“ statt „0 von 6 Preisen aktualisiert“.
+
+**Unter der Haube**
+- 110 Logik-Tests und 20 Browser-Prüfungen (neu: Wertentwicklung hell, dunkel und breit; Bilder bei Störung; Ansichtswechsel während des Preisabrufs).
+- Unabhängige Durchsicht: kein Datenverlust, keine Sicherheitslücke; 11 Mängel (3 mittlere, 8 kleine), alle behoben. Darunter: Ins Preisgedächtnis kommen nur echte Abrufe (sonst wäre „Seit letztem Abruf“ nach einem Start ohne Netz leer gewesen); eine offene Ansicht wird nicht mehr von einer anderen überschrieben, wenn im Hintergrund ein Preisabruf endet; englische Ersatzbilder werden bei gestörter Kartendatenbank nicht mehr aus dem Gerätespeicher gelöscht.
+- Eine ältere Browser-Prüfung („Start ohne Internet“) hat nicht wirklich gewartet, bis die App für den Offline-Start gespeichert war. Ist behoben.
+
+**Bekannte Grenzen**
+- Gewinner und Verlierer brauchen Preise von mindestens zwei Tagen. Das Preisgedächtnis beginnt mit dem ersten Abruf nach dem Update und liegt nur auf dem jeweiligen Gerät (nicht im Konto).
+- Der Wertverlauf enthält auch neu eingetragene oder entfernte Karten, er misst also nicht nur Preisänderungen.
+- Tage vor 0.5.0 kennen nur den Trend: Mit der Basis „30-Tage-Schnitt“ beginnt der Verlauf erst heute.
+- Die Preisbasis gilt je Gerät.
+- Die Kartendatenbank TCGdex war auch während dieser Version gestört. Geprüft wurde mit aufgezeichneten Antworten.
+
 ## 0.4.0 – 2. Dezember 2026 – Schneller eintragen und besser finden
 
 **Neu**

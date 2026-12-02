@@ -27,8 +27,6 @@ select { flex: 0 1 auto; max-width: 52%; text-overflow: ellipsis; }
 .kopf-titel { font-size: 0.82rem; color: var(--leise); margin: 0; letter-spacing: 0.02em; }
 .kopf-wert { font-family: var(--serife); font-size: 2.5rem; line-height: 1.1; font-weight: 700; margin: 2px 0 4px; font-variant-numeric: tabular-nums; }
 .kopf-aenderung { font-size: 0.9rem; font-weight: 600; margin: 0 0 6px; }
-.kopf-aenderung.plus { color: var(--gut); }
-.kopf-aenderung.minus { color: var(--schlecht); }
 .kopf-zahlen { font-size: 0.9rem; color: var(--leise); margin: 6px 0 12px; }
 .kopf .klein { margin: 4px 0 0; }
 .verlauf { display: block; width: 100%; height: 56px; margin: 6px 0; }

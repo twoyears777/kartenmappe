@@ -39,6 +39,7 @@ export function preisAusPunkt(p) {
 }
 
 const gleich = (p, w) => p[1] === w[0] && p[2] === w[1] && p[3] === w[2] && p[4] === w[3];
+export const gleicheWerte = gleich;
 
 // Ist das eine gültige Punktliste? Unbrauchbares (aus einem beschädigten Speicher) wird verworfen.
 export function punktePruefen(roh) {
@@ -202,9 +203,9 @@ export function achse(min, max, n = 4) {
     min -= rand;
     max += rand;
   }
-  const roh = (max - min) / Math.max(1, n);
+  const roh = Math.max(0.01, (max - min) / Math.max(1, n)); // feiner als ein Cent hat keinen Sinn
   const stufe = 10 ** Math.floor(Math.log10(roh));
-  const schritt = [1, 2, 2.5, 5, 10].map((f) => f * stufe).find((s) => s >= roh) || 10 * stufe;
+  const schritt = Math.max(0.01, [1, 2, 2.5, 5, 10].map((f) => f * stufe).find((s) => s >= roh) || 10 * stufe);
   const von = Math.floor(min / schritt) * schritt;
   const bis = Math.ceil(max / schritt) * schritt;
   const schritte = [];
@@ -214,9 +215,13 @@ export function achse(min, max, n = 4) {
   return { von: schritte[0], bis: schritte[schritte.length - 1], schritte };
 }
 
-// Wie alt sind die Preise? Ganze Tage seit dem letzten erfolgreichen Abruf, null wenn nie abgerufen.
+// Wie alt sind die Preise? Kalendertage (nach Ortszeit) seit dem letzten erfolgreichen Abruf, null wenn nie abgerufen.
 export function preisAlterTage(preiseStand, jetzt = Date.now()) {
   if (!preiseStand) return null;
-  return Math.max(0, Math.floor((jetzt - preiseStand) / TAG_MS));
+  const lokal = (ms) => {
+    const d = new Date(ms);
+    return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / TAG_MS);
+  };
+  return Math.max(0, lokal(jetzt) - lokal(preiseStand));
 }
 

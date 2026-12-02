@@ -32,5 +32,7 @@ Vorrang laut Lukas (2.12.2026): erst stabil und sicher, dann neue Funktionen.
 | 0.2.0 | Sammlung aus Arca übernehmen, Daten absichern (erledigt) |
 | 0.3.0 | Konto: Sammlung automatisch sichern und zwischen Geräten abgleichen (erledigt) |
 | 0.4.0 | Schneller eintragen und besser finden (erledigt) |
-| 0.5.0 | Wertentwicklung: Diagramme, Gewinner und Verlierer, Kaufpreise und Zustand bearbeiten |
-| später | Wunschliste, Karten per Kamera erkennen, japanische und englische Karten, bewertete Karten (PSA) |
+| 0.5.0 | Wertentwicklung: Diagramme, Gewinner und Verlierer, Einsatz und Gewinn, Preisbasis, Schutz bei Störungen der Kartendatenbank (erledigt) |
+| 0.6.0 | Wunschliste und Tauschliste |
+| 0.7.0 | Feinschliff und Abnahme: Lukas' offene iPhone-Punkte, echte Sammlung, Tempo, Barrierefreiheit – danach gilt die App als fertig |
+| später | Karten per Kamera erkennen (Kosten/Dienst klären), japanische und englische Karten, bewertete Karten (PSA) |

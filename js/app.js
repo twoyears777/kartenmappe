@@ -7,7 +7,7 @@ import * as mehr from './ansicht/mehr.js';
 import * as wert from './ansicht/wert.js';
 import * as bildlager from './daten/bildlager.js';
 import * as einstellungen from './daten/einstellungen.js';
-import { setVerzeichnis } from './daten/api.js';
+import { setVerzeichnis, holeVerzeichnis } from './daten/api.js';
 import * as blatt from './ansicht/karte.js';
 import * as wache from './wache.js';
 import * as abgleichDienst from './abgleich-dienst.js';
@@ -48,6 +48,8 @@ function route() {
   if (schluessel !== aktuell) {
     aktuell = schluessel;
     aktiv = ansichten[name];
+    // Woran Ansichten erkennen, ob sie gerade zu sehen sind (alle teilen sich dasselbe Element).
+    haupt.dataset.ansicht = aktiv.tab;
     try {
       aktiv.zeigen(haupt, arg);
     } catch (fehler) {
@@ -95,7 +97,8 @@ function bilderPlanen(ms) {
     if (navigator.onLine === false) return;
     // Das Set-Verzeichnis kennt die englischen Ersatzbilder; ohne es geht es auch (nur deutsche Bilder).
     await Promise.race([setVerzeichnis().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
-    const ergebnis = await bildlager.abgleichen(holeStand().karten);
+    // Ohne Verzeichnis fehlen die englischen Ersatzbilder in der Liste: dann nichts entfernen, nur ergänzen.
+    const ergebnis = await bildlager.abgleichen(holeStand().karten, { entfernen: Object.keys(holeVerzeichnis()).length > 0 });
     // Alles geladen, aber es fehlen noch mehr: in fünf Minuten die nächsten. Gab es Fehler: erst beim nächsten Anlass.
     if (ergebnis?.offen && ergebnis.geladen === ergebnis.offen) bilderPlanen(5 * 60 * 1000);
   }, ms);

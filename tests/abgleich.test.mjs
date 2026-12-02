@@ -150,3 +150,14 @@ test('Zufallsprobe: 300 Abläufe mit drei Geräten enden immer gleich, egal in w
     assert.deepEqual(ergaenzen(kopie(eins)), eins);
   }
 });
+
+test('Verlauf: der 30-Tage-Wert geht beim Abgleich mit einem Gerät älterer Version nicht verloren', async () => {
+  const { zusammenfuehren } = await import('../js/logik/abgleich.js');
+  const neu = { karten: {}, verlauf: [{ datum: '2026-12-01', wert: 10, schnitt: 9, karten: 2 }, { datum: '2026-12-02', wert: 11, schnitt: 10, karten: 2 }] };
+  const alt = { karten: {}, verlauf: [{ datum: '2026-12-01', wert: 10, karten: 2 }, { datum: '2026-12-02', wert: 12, karten: 3 }] };
+  for (const [a, b] of [[neu, alt], [alt, neu]]) {
+    const v = zusammenfuehren(a, b).verlauf;
+    assert.deepEqual(v[0], { datum: '2026-12-01', wert: 10, schnitt: 9, karten: 2 }, 'gleicher Eintrag: Schnitt bleibt');
+    assert.deepEqual(v[1], { datum: '2026-12-02', wert: 12, karten: 3 }, 'anderer Eintrag gewinnt: kein fremder Schnitt dazu');
+  }
+});

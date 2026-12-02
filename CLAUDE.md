@@ -1,7 +1,7 @@
 # Kartenmappe – Regeln für Claude Code
 
 Web-App für Lukas' Pokémon-Kartensammlung (suchen, eintragen, Set-Fortschritt, Wert). Fürs iPhone im Hochformat als Homebildschirm-App, läuft auch am Rechner.
-Live: https://twoyears777.github.io/kartenmappe/ (GitHub Pages aus `main`, Ordner `/`). Stand: 0.4.0 live, nächste Version 0.5.0.
+Live: https://twoyears777.github.io/kartenmappe/ (GitHub Pages aus `main`, Ordner `/`). Stand: 0.5.0 live, nächste Version 0.6.0.
 Alles auf Deutsch. Antworten kurz und kompakt.
 
 ## Wo was steht
@@ -26,7 +26,10 @@ Zweig `vX.Y.Z` → bauen → `npm test` und `npm run pruefen` fehlerfrei (vor de
 
 ## Technik
 - Daten: TCGdex `https://api.tcgdex.net/v2/de` (kein Schlüssel). Preise stehen an der einzelnen Karte unter `pricing.cardmarket` (EUR). Bilder: `<image>/low.webp` bzw. `/high.webp`; manche gelisteten Bilder gibt es nicht (404), die Kacheln fangen das ab.
-- Speicher: localStorage `kartenmappe_stand`; Cache für Set-Listen in IndexedDB `kartenmappe-cache`.
+- Speicher: localStorage `kartenmappe_stand`; Cache für Set-Listen in IndexedDB `kartenmappe-cache`; Preisgedächtnis (frühere Preise je Karte, nur Gerät, nur echte Abrufe) in IndexedDB `kartenmappe-preise`; Bilder der eigenen Karten im Cache `kartenmappe-eigene-bilder-v1` (wird vom Service Worker nie gelöscht).
+- Ansichten teilen sich `#haupt`; `haupt.dataset.ansicht` sagt, welche offen ist. `aktualisieren()` einer Ansicht muss das prüfen.
+- Preisbasis (Trend/30-Tage-Schnitt) ist eine Geräte-Einstellung (`js/daten/einstellungen.js`); Wertfunktionen bekommen sie als Parameter.
+- Browser-Prüfung: `page.waitForFunction` wartet bei async-Funktionen nicht – dafür `warteBis()` nehmen. `unroute` immer mit dem Handler aufrufen, sonst verschwinden auch die Muster-Antworten.
 - `npm run pruefen` braucht Playwright; läuft mit aufgezeichneten Antworten (`tests/muster/api`, neu holen mit `node werkzeuge/muster-holen.mjs`). `LIVE=1` braucht Zugriff auf `api.tcgdex.net` und `assets.tcgdex.net`. Bilder landen in `bilder-pruefung/` (nicht im Repo).
 - TCGdex ist ein freies Gemeinschaftsprojekt: keine Lasttests, keine Massenabfragen, Prüfungen laufen gegen die Muster.
 - Speicherformat 2 (`js/logik/sammlung.js`, Kopf der Datei): `geaendert` je Karte und `entfernt` sind für den Geräte-Abgleich da; Preis-Aktualisierungen zählen nicht als Änderung.

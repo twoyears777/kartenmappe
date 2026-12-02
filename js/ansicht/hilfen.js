@@ -1,6 +1,7 @@
 // Gemeinsame Helfer für alle Ansichten.
 import { bildUrl, ersatzBildFuer } from '../daten/api.js';
 import { setIdAusKartenId, VARIANTEN_NAMEN } from '../logik/sammlung.js';
+import { preisAlterTage } from '../logik/wertentwicklung.js';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (z) => ESC[z]);
@@ -14,8 +15,8 @@ export const prozentDiff = (p) => (p === null || p === undefined ? '' : (p > 0 ?
 
 // Wie alt sind die Preise? Ab drei Tagen als Hinweis hervorgehoben (z. B. bei einer Störung der Kartendatenbank).
 export function preisStandHtml(preiseStand, jetzt = Date.now()) {
-  if (!preiseStand) return '';
-  const tage = Math.max(0, Math.floor((jetzt - preiseStand) / 86400000));
+  const tage = preisAlterTage(preiseStand, jetzt);
+  if (tage === null) return '';
   const wann = tage === 0 ? 'heute' : tage === 1 ? 'gestern' : `vor ${tage} Tagen`;
   if (tage < 3) return `<p class="klein" id="preisalter">Preise vom ${datumKurz(preiseStand)} (${wann})</p>`;
   return `<p class="preis-alt" id="preisalter"><b>Preise vom ${datumKurz(preiseStand)}, also ${wann}.</b> Neue Preise kamen seitdem nicht an. Werte und Bilder deiner Karten bleiben trotzdem nutzbar; tippe auf „Preise aktualisieren“, um es erneut zu versuchen.</p>`;

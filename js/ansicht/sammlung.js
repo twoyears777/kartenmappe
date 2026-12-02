@@ -94,7 +94,7 @@ export function zeigen(el) {
 }
 
 export function aktualisieren() {
-  if (!wurzel?.isConnected) return;
+  if (!wurzel?.isConnected || wurzel.dataset.ansicht !== 'sammlung') return; // eine andere Ansicht ist offen
   const leerAnsicht = !wurzel.querySelector('#kopf');
   const leer = Object.keys(holeStand().karten).length === 0;
   if (leerAnsicht !== leer) return zeigen(wurzel);
@@ -114,7 +114,7 @@ function kopf() {
   el.innerHTML = `<p class="kopf-titel">Wert deiner Sammlung</p>
     <p class="kopf-wert">${euro(gesamtwert(stand, basis))}</p>
     ${aenderung && aenderung.differenz !== 0
-      ? `<p class="kopf-aenderung ${aenderung.differenz > 0 ? 'plus' : 'minus'}">${aenderung.differenz > 0 ? '+' : '−'}${euro(Math.abs(aenderung.differenz))} seit ${datumKurz(aenderung.datum)}</p>`
+      ? `<p class="kopf-aenderung ${aenderung.differenz > 0 ? 'steigt' : 'faellt'}">${aenderung.differenz > 0 ? '+' : '−'}${euro(Math.abs(aenderung.differenz))} seit ${datumKurz(aenderung.datum)}</p>`
       : ''}
     ${verlaufsBild(stand.verlauf, basis)}
     <p class="kopf-zahlen">${stueck} ${stueck === 1 ? 'Karte' : 'Karten'} · ${verschiedene} verschiedene${fehlend ? ` · ${fehlend} ohne Preis` : ''}</p>

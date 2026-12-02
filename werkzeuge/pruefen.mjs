@@ -125,7 +125,10 @@ async function pruefung(name, ablauf, optionen = HANDY) {
   const bild = async (titel) => {
     await seite.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
     await seite.waitForTimeout(300);
-    const breit = await seite.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    // Auf dem Handy wächst die Fensterbreite mit, wenn etwas übersteht (die Seite wird verkleinert): darum auch gegen
+    // die eingestellte Breite prüfen.
+    const soll = seite.viewportSize().width;
+    const breit = await seite.evaluate((soll) => document.documentElement.scrollWidth > window.innerWidth + 1 || window.innerWidth > soll + 1, soll);
     if (breit) fehler.push(`${titel}: Seite läuft seitlich über`);
     await seite.screenshot({ path: `${ZIEL}/${String(++bildNr).padStart(2, '0')}-${titel}.png` });
   };
@@ -1008,8 +1011,8 @@ async function wertPruefen(seite, bild, kontext) {
   await seite.waitForSelector('.leer');
   await seite.evaluate((s) => localStorage.setItem('kartenmappe_stand', JSON.stringify(s)), wertStand());
   await gedaechtnisSchreiben(seite, {
-    'sv03.5-006': [[T - 40, 500, 0, 600, 0], [T - 1, 700, 0, 750, 0]],
-    'sv04-001': [[T - 1, 10, 0, 0, 0]],
+    'sv03.5-006': [[T - 40, 500, 0, 600, 0], [T - 2, 700, 0, 750, 0], [T - 1, 753, 0, 794, 0]],
+    'sv04-001': [[T - 2, 10, 0, 0, 0], [T - 1, 3, 0, 0, 0]],
     'sv03.5-004': 'kaputt', // beschädigter Eintrag: wird verworfen, nichts stürzt ab
     'sv03.5-025': [[1, 2]],
   });
@@ -1074,6 +1077,7 @@ async function wertPruefen(seite, bild, kontext) {
   await seite.click('[data-zeitraum="alles"]');
   await seite.click('#w-tabelle summary');
   await tabellenZeilen(seite, 10);
+  assert.equal((await gedaechtnisLesen(seite))['sv03.5-006'].at(-1)[0], T - 1, 'Öffnen ohne Preisabruf trägt nichts ins Gedächtnis ein');
   // Kartendatenbank gestört: Preise lassen sich nicht holen, alles bleibt benutzbar
   const gestoert = (r) => r.abort('failed');
   await kontext.route(/^https:\/\/api\.tcgdex\.net\//, gestoert);
@@ -1098,7 +1102,7 @@ async function wertPruefen(seite, bild, kontext) {
   for (const id of ['sv03.5-006', 'sv03.5-001', 'sv03.5-004', 'sv03.5-007', 'sv03.5-025', 'sv04-001']) {
     assert.ok(Array.isArray(g[id]) && g[id].at(-1)[0] === T, `Gedächtnis hat heutigen Preis für ${id}`);
   }
-  assert.deepEqual(g['sv03.5-006'].slice(0, 2), [[T - 40, 500, 0, 600, 0], [T - 1, 700, 0, 750, 0]], 'frühere Punkte bleiben');
+  assert.deepEqual(g['sv03.5-006'].slice(0, 3), [[T - 40, 500, 0, 600, 0], [T - 2, 700, 0, 750, 0], [T - 1, 753, 0, 794, 0]], 'frühere Punkte bleiben');
   // Kleiner Verlauf in der Sammlung führt zur Wertentwicklung
   await seite.click('.verlauf-link');
   await seite.waitForSelector('#w-kopf');
@@ -1133,6 +1137,33 @@ async function eigeneBilder(seite, bild, kontext) {
   await kontext.unroute(/^https:\/\/(api|assets)\.tcgdex\.net\//, gestoert);
 }
 
+// ---------- 17. Ansicht wechseln, während Preise laden: keine Ansicht überschreibt die andere ----------
+async function ansichtWaehrendAbruf(seite, bild, kontext) {
+  const langsam = async (r) => { await new Promise((f) => setTimeout(f, 1200)); await r.fallback(); };
+  await kontext.route(/api\.tcgdex\.net\/v2\/de\/cards\//, langsam);
+  await seite.goto(URL_APP + '#/wert');
+  await seite.waitForSelector('.leer');
+  await seite.evaluate((s) => localStorage.setItem('kartenmappe_stand', JSON.stringify(s)), wertStand());
+  await seite.goto(URL_APP + '#/sammlung');
+  await seite.reload(); // Preise alt: der automatische Abruf startet
+  await seite.waitForSelector('#aktualisieren[disabled]');
+  await seite.click('.verlauf-link');
+  await seite.waitForSelector('#w-kopf');
+  await seite.waitForFunction(() => Date.now() - JSON.parse(localStorage.getItem('kartenmappe_stand')).preiseStand < 60000, null, { timeout: 60000 });
+  await seite.waitForTimeout(300);
+  assert.ok(await seite.locator('#w-kopf').count(), 'Wert-Ansicht steht noch');
+  assert.equal(await seite.locator('#kopf').count(), 0, 'Sammlung hat sich nicht darübergelegt');
+  // Und umgekehrt: Abruf in „Wert“ starten, dann zur Sammlung
+  await seite.click('#wert-aktualisieren');
+  await seite.click('.tabs [data-tab="sammlung"]');
+  await seite.waitForSelector('#kopf');
+  await seite.waitForFunction(() => !document.querySelector('#aktualisieren')?.disabled, null, { timeout: 60000 });
+  await seite.waitForTimeout(300);
+  assert.equal(await seite.locator('#w-kopf').count(), 0);
+  assert.ok(await seite.locator('#liste .kachel').count() === 6);
+  await kontext.unroute(/api\.tcgdex\.net\/v2\/de\/cards\//, langsam);
+}
+
 await pruefung('Rundgang', rundgang);
 await pruefung('Rundgang dunkel', rundgang, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Rundgang breit', rundgang, { viewport: { width: 1100, height: 800 } });
@@ -1150,6 +1181,7 @@ await pruefung('Wertentwicklung', wertPruefen);
 await pruefung('Wertentwicklung dunkel', wertPruefen, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Wertentwicklung breit', wertPruefen, { viewport: { width: 1100, height: 800 } });
 await pruefung('Bilder bei Störung', eigeneBilder, { ...HANDY, serviceWorkers: 'allow' });
+await pruefung('Wert: Ansichtswechsel während Preisabruf', ansichtWaehrendAbruf);
 await pruefung('Konto: zwei Geräte', kontoZweiGeraete);
 await pruefung('Konto: erste Begegnung', kontoBegegnung);
 if (process.env.ARCA_DATEI && LIVE) await pruefung('Echter Export', echterExport);
