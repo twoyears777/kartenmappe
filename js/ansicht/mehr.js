@@ -10,6 +10,10 @@ import { holeStatus } from '../abgleich-dienst.js';
 import { groesse as gedaechtnisGroesse } from '../daten/preisgedaechtnis.js';
 import { anzahl as bilderImLager } from '../daten/bildlager.js';
 import { preisbasis } from '../daten/einstellungen.js';
+import { holeVerzeichnis } from '../daten/api.js';
+import { SET_KUERZEL } from '../daten/kuerzel.js';
+import { alsCsv } from '../logik/tabelle.js';
+import { BASEN } from '../logik/preise.js';
 
 let lagerZahl = null; // Bilder der eigenen Karten auf dem Gerät (wird beim Öffnen ermittelt)
 
@@ -55,6 +59,11 @@ function zeichnen() {
          <label class="knopf zweit">Sicherung einspielen<input type="file" id="import" accept="application/json,.json" hidden></label></p>
     </section>
     <section class="karte-block">
+      <h2>Sammlung als Tabelle</h2>
+      <p>Alle Karten mit Ausführung, Anzahl, Preis (${esc(BASEN[preisbasis()])}), Wert und deinen Angaben zu einzelnen Exemplaren, zum Öffnen in Excel, Numbers oder Google Sheets.</p>
+      <p><button class="knopf zweit" id="tabelle"${stueck ? '' : ' disabled'}>Als Tabelle speichern (CSV)</button></p>
+    </section>
+    <section class="karte-block">
       <h2>Über die App</h2>
       <p>Kartenmappe${geladeneVersion() ? ' ' + esc(geladeneVersion()) : ''}. Kartendaten und Bilder kommen von <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a>, die Preise von Cardmarket (Trendpreis in Euro, täglich aktualisiert).</p>
       <p class="klein">Private, nicht kommerzielle App. Keine Verbindung zu Nintendo, The Pokémon Company oder Cardmarket. Pokémon und alle Kartenbilder sind Eigentum der jeweiligen Rechteinhaber.</p>
@@ -84,6 +93,7 @@ function zeichnen() {
     melden(zurueckholen() ? 'Stand zurückgeholt' : 'Es gibt keinen früheren Stand mehr');
   });
   beim('#export', 'click', sichern);
+  beim('#tabelle', 'click', tabelleSpeichern);
   beim('#import', 'change', einspielen);
   beim('#diagnose-kopieren', 'click', async () => {
     try {
@@ -167,32 +177,44 @@ function diagnose() {
   ].join('\n');
 }
 
-async function sichern() {
-  const name = `kartenmappe-${new Date().toISOString().slice(0, 10)}.json`;
-  const text = exportieren();
-  // Als Homebildschirm-App auf dem iPhone ist ein normaler Download unzuverlässig: dort über „Teilen“ (→ „In Dateien sichern“).
+// Bietet eine Datei zum Speichern an. Als Homebildschirm-App auf dem iPhone ist ein normaler Download unzuverlässig:
+// dort über „Teilen“ (→ „In Dateien sichern“). Rückgabe: false, wenn abgebrochen wurde (nichts gespeichert).
+async function dateiAnbieten(text, name, typ, titel) {
   if (navigator.standalone === true && navigator.canShare) {
     try {
-      const datei = new File([text], name, { type: 'application/json' });
+      const datei = new File([text], name, { type: typ });
       if (navigator.canShare({ files: [datei] })) {
-        await navigator.share({ files: [datei], title: 'Kartenmappe-Sicherung' });
-        sicherungGespeichert();
-        return zeichnen();
+        await navigator.share({ files: [datei], title: titel });
+        return true;
       }
     } catch (fehler) {
-      if (fehler?.name === 'AbortError') return; // abgebrochen: nichts gespeichert, nichts vermerken
+      if (fehler?.name === 'AbortError') return false; // abgebrochen: nichts gespeichert
       // sonst: auf dem normalen Weg versuchen
     }
   }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([text], { type: typ }));
   a.download = name;
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000); // spät freigeben: der Browser fragt evtl. erst nach
+  return true;
+}
+
+const heute = () => new Date().toISOString().slice(0, 10);
+
+async function sichern() {
+  if (!(await dateiAnbieten(exportieren(), `kartenmappe-${heute()}.json`, 'application/json', 'Kartenmappe-Sicherung'))) return;
   sicherungGespeichert();
   zeichnen();
+}
+
+// Sammlung als Tabelle (CSV) für Excel, Numbers oder Google Sheets. Zählt nicht als Sicherung (lässt sich nicht einspielen).
+async function tabelleSpeichern() {
+  const kuerzel = (setId) => holeVerzeichnis()[setId]?.kuerzel || SET_KUERZEL[setId] || '';
+  const text = alsCsv(holeStand(), { basis: preisbasis(), kuerzel });
+  if (await dateiAnbieten(text, `kartenmappe-${heute()}.csv`, 'text/csv', 'Kartenmappe-Tabelle')) melden('Tabelle gespeichert');
 }
 
 async function einspielen(e) {

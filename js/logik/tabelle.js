@@ -1,0 +1,65 @@
+// Sammlung als Tabelle (CSV) für Excel, Numbers oder Google Sheets. Reine Logik, in tests/ geprüft.
+//
+// Eine Zeile je Karte und Ausführung. Gibt es Angaben zu einzelnen Exemplaren (Zustand, Kaufpreis, Notiz …),
+// bekommt jedes davon eine eigene Zeile mit Anzahl 1; die übrigen Exemplare stehen in einer Zeile ohne Angaben.
+// So ergibt die Summe der Spalte „Anzahl“ immer die Zahl der Karten, und Kaufpreise gehören zum richtigen Exemplar.
+//
+// Format für deutsche Tabellenprogramme: Semikolon als Trenner, Komma als Dezimalzeichen, UTF-8 mit BOM
+// (sonst zeigt Excel Umlaute falsch), Zeilenende CRLF. Preise ohne „€“, damit sich mit ihnen rechnen lässt.
+import { VARIANTEN, VARIANTEN_NAMEN, ZUSTAENDE } from './sammlung.js';
+import { stueckpreis, runden } from './preise.js';
+
+export const SPALTEN = [
+  'Name', 'Set', 'Kürzel', 'Nummer', 'Ausführung', 'Anzahl', 'Seltenheit', 'Stückpreis (€)', 'Wert (€)',
+  'Zustand', 'Kaufpreis (€)', 'Kaufdatum', 'Erwerb', 'Notiz', 'Eingetragen am', 'TCGdex-ID',
+];
+
+const zahl = (x) => (Number.isFinite(x) ? String(runden(x)).replace('.', ',') : '');
+const datum = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.split('-').reverse().join('.') : '');
+const lokalDatum = (ms) => {
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const d = new Date(ms);
+  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+};
+const erwerbText = (m) => (m.erwerb === 'gezogen' && m.aus ? `gezogen aus ${m.aus}` : m.erwerb || '');
+
+// Eine Zelle: Anführungszeichen, wenn nötig. Text, der mit = + - @ (oder Tab/Wagenrücklauf) beginnt, würde ein
+// Tabellenprogramm als Formel ausführen (z. B. aus einer fremden Notiz): davor kommt ein Apostroph.
+export function zelle(wert) {
+  let t = String(wert ?? '').replace(/\r\n?/g, '\n');
+  if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+  return /[";\n]/.test(t) || /^\s|\s$/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+}
+
+// Zeilen (ohne Kopf) als Felder von Texten. kuerzel: (setId) => „DLR“ oder ''. basis: Preisbasis wie in den Einstellungen.
+export function tabellenZeilen(stand, { basis = 'trend', kuerzel = () => '' } = {}) {
+  const karten = Object.values(stand?.karten || {}).sort((a, b) =>
+    (a.setName || a.setId || '').localeCompare(b.setName || b.setId || '', 'de')
+    || String(a.nr || '').localeCompare(String(b.nr || ''), 'de', { numeric: true })
+    || (a.name || '').localeCompare(b.name || '', 'de'));
+  const zeilen = [];
+  for (const k of karten) {
+    for (const v of VARIANTEN) {
+      const n = k.varianten?.[v] || 0;
+      if (n <= 0) continue;
+      const preis = stueckpreis(k.preis, v, basis);
+      const basisZeile = (anzahl, m) => [
+        k.name || k.id, k.setName || k.setId || '', kuerzel(k.setId) || '', k.nr || '', VARIANTEN_NAMEN[v], String(anzahl),
+        k.selten || '', zahl(preis), preis == null ? '' : zahl(preis * anzahl),
+        m?.zustand ? `${m.zustand} (${ZUSTAENDE[m.zustand]})` : '', zahl(m?.kaufpreis), datum(m?.kaufdatum), m ? erwerbText(m) : '',
+        m?.notiz || '', lokalDatum(k.seit), k.id,
+      ];
+      // Nie mehr Angaben als Exemplare (ergaenzen() sorgt schon dafür; hier nur zur Sicherheit)
+      const angaben = (k.merkmale || []).filter((m) => m.v === v).slice(0, n);
+      for (const m of angaben) zeilen.push(basisZeile(1, m));
+      if (n > angaben.length) zeilen.push(basisZeile(n - angaben.length, null));
+    }
+  }
+  return zeilen;
+}
+
+// Der ganze Dateiinhalt (mit BOM).
+export function alsCsv(stand, optionen) {
+  const zeilen = [SPALTEN, ...tabellenZeilen(stand, optionen)];
+  return '﻿' + zeilen.map((z) => z.map(zelle).join(';')).join('\r\n') + '\r\n';
+}

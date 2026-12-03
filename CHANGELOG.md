@@ -2,6 +2,21 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.8.0 – 3. Dezember 2026 – Sammlung als Tabelle
+
+- **Neu: „Als Tabelle speichern (CSV)“** unter „Mehr“. Die Datei öffnet sich in Excel, Numbers oder Google Sheets, z. B. für die Hausratversicherung oder als zweiter Stand außerhalb der App. Spalten: Name, Set, Kürzel, Nummer, Ausführung, Anzahl, Seltenheit, Stückpreis, Wert, Zustand, Kaufpreis, Kaufdatum, Erwerb, Notiz, eingetragen am, TCGdex-ID.
+- Eine Zeile je Karte und Ausführung. Gibt es Angaben zu einzelnen Exemplaren, bekommt jedes davon eine eigene Zeile. So ergibt die Summe der Spalte „Anzahl“ immer die Zahl der Karten, und jeder Kaufpreis steht beim richtigen Exemplar. Sortiert nach Set und Nummer.
+- Für deutsche Tabellenprogramme: Semikolon als Trenner, Komma als Dezimalzeichen, Umlaute richtig (UTF-8 mit BOM). Preise ohne „€“, damit sich mit ihnen rechnen lässt. Unbekannte Preise bleiben leer statt 0. Die Preise folgen der eingestellten Preisbasis (Trend oder Ø 30 Tage).
+- Auf dem iPhone als Homebildschirm-App öffnet sich „Teilen“ (→ „In Dateien sichern“), wie bei der Sicherungsdatei. Die Datei entsteht auf dem Gerät; nichts geht an einen Server.
+- Die Tabelle ist keine Sicherung (sie lässt sich nicht einspielen) und zählt deshalb nicht für „Zuletzt als Datei exportiert“.
+
+**Unter der Haube**
+
+- `js/logik/tabelle.js` mit `tests/tabelle.test.mjs`: Format, Sonderzeichen, Summen gegen den Gesamtwert der App, Rücklesen mit dem eigenen CSV-Leser, alte und beschädigte Stände.
+- Schutz vor Formeln: Texte, die mit `=`, `+`, `-` oder `@` beginnen (z. B. eine aus Arca übernommene Notiz), bekommen ein Apostroph davor, damit das Tabellenprogramm sie nicht ausführt.
+- Speichern über „Teilen“ oder Download ist jetzt eine gemeinsame Funktion für Sicherung und Tabelle.
+- Neue Browser-Prüfungen „Tabelle“ und „Tabelle dunkel“: Inhalt der heruntergeladenen Datei, Preisbasis, der Weg über „Teilen“ (nachgestellt) für Tabelle und Sicherung, Abbrechen.
+
 ## 0.7.4 – 3. Dezember 2026 – Pflege nach dem Lauf gegen die echte Kartendatenbank
 
 TCGdex antwortet wieder. Damit lief zum ersten Mal seit 0.7.0 die Prüfung gegen die echte Kartendatenbank.

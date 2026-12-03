@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { leseCsv } from '../js/logik/import.js';
 // require statt import: findet auch ein global installiertes Playwright.
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -532,6 +533,81 @@ async function veralteteAusfuehrungen(seite, bild, kontext) {
   await seite.click('#andere-ausfuehrung');
   await warteBis(seite, () => document.querySelectorAll('[data-variante][data-schritt="1"]').length > 1, null, 10000, 'weitere Ausführungen');
   assert.deepEqual(await seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante)), ['holo', 'reverse', 'firstEdition']);
+}
+
+// ---------- Sammlung als Tabelle (CSV) ----------
+async function tabellePruefen(seite, bild) {
+  await seite.goto(URL_APP + '#/mehr');
+  assert.ok(await seite.locator('#tabelle').isDisabled(), 'leere Sammlung: nichts zu speichern');
+  // Sammlung mit Angaben zu einzelnen Exemplaren, einer Karte ohne Preis und einer Notiz, die wie eine Formel aussieht
+  await seite.evaluate(() => {
+    const k = (id, name, setId, setName, nr, varianten, merkmale, preis) => ({ id, name, setId, setName, nr, varianten, merkmale, preis, verfuegbar: Object.keys(varianten), seit: new Date(2026, 9, 20, 12).getTime(), geaendert: 1 });
+    localStorage.setItem('kartenmappe_stand', JSON.stringify({ version: 2, entfernt: {}, verlauf: [], preiseStand: Date.now(), karten: {
+      'me06-001': k('me06-001', 'Skaraborn', 'me06', 'Delta-Herrschaft', '001', { normal: 3, reverse: 1 }, [{ v: 'normal', zustand: 'NM', kaufpreis: 0.5, notiz: '=HYPERLINK("x")' }], { trend: 0.03, schnitt30: 0.04, trendFolie: 0.05 }),
+      'sv04-002': k('sv04-002', 'Ohne Preis', 'sv04', 'Paradoxrift', '002', { normal: 2 }, [], null),
+      'sv03.5-006': k('sv03.5-006', 'Glurak-ex', 'sv03.5', '151', '006', { holo: 1 }, [], { trend: 7.5, schnitt30: 8 }),
+    } }));
+  });
+  await seite.reload();
+  await seite.waitForSelector('#tabelle:not([disabled])');
+  assert.match(await text(seite, 'main'), /Sammlung als Tabelle[\s\S]*Cardmarket-Trend/);
+  await seite.locator('#tabelle').scrollIntoViewIfNeeded();
+  await bild('tabelle');
+  const laden = async () => {
+    const [download] = await Promise.all([seite.waitForEvent('download'), seite.click('#tabelle')]);
+    assert.match(download.suggestedFilename(), /^kartenmappe-\d{4}-\d{2}-\d{2}\.csv$/);
+    return readFile(await download.path(), 'utf8');
+  };
+  const roh = await laden();
+  assert.ok(roh.startsWith('\uFEFFName;Set;Kürzel;'), 'BOM und Semikolon');
+  const zeilen = leseCsv(roh);
+  const kopf = zeilen[0];
+  const sp = (z, name) => z[kopf.indexOf(name)];
+  assert.equal(zeilen.length, 1 + 5);
+  assert.ok(zeilen.every((z) => z.length === kopf.length), 'jede Zeile hat alle Spalten');
+  // Summe der Anzahl = Karten in der App (3 + 1 + 2 + 1)
+  assert.equal(zeilen.slice(1).reduce((n, z) => n + Number(sp(z, 'Anzahl')), 0), 7);
+  const skara = zeilen.filter((z) => sp(z, 'TCGdex-ID') === 'me06-001');
+  assert.deepEqual(skara.map((z) => [sp(z, 'Ausführung'), sp(z, 'Anzahl'), sp(z, 'Zustand'), sp(z, 'Kaufpreis (€)')]),
+    [['Normal', '1', 'NM (Near Mint)', '0,5'], ['Normal', '2', '', ''], ['Reverse Holo', '1', '', '']]);
+  assert.equal(sp(skara[0], 'Kürzel'), 'DLR');
+  assert.equal(sp(skara[0], 'Notiz'), `'=HYPERLINK("x")`, 'Formel wird nicht ausgeführt');
+  assert.equal(sp(skara[2], 'Stückpreis (€)'), '0,05');
+  assert.equal(sp(zeilen.find((z) => sp(z, 'TCGdex-ID') === 'sv04-002'), 'Wert (€)'), '', 'ohne Preis: leer statt 0');
+  assert.match(await text(seite, '.meldung'), /Tabelle gespeichert/);
+  assert.doesNotMatch(await text(seite, 'main'), /Zuletzt als Datei exportiert/, 'die Tabelle zählt nicht als Sicherung');
+  // Preisbasis „Ø 30 Tage“: steht im Text und gilt für die Preise in der Tabelle
+  await seite.evaluate(() => localStorage.setItem('kartenmappe_preisbasis', 'schnitt30'));
+  await seite.reload();
+  await seite.waitForSelector('#tabelle:not([disabled])');
+  assert.match(await text(seite, 'main'), /Sammlung als Tabelle[\s\S]*Ø 30 Tage/);
+  const glurak = leseCsv(await laden()).find((z) => z[kopf.indexOf('TCGdex-ID')] === 'sv03.5-006');
+  assert.equal(glurak[kopf.indexOf('Stückpreis (€)')], '8');
+  // Als Homebildschirm-App auf dem iPhone: über „Teilen“ (nachgestellt). Abbrechen speichert nichts und meldet nichts.
+  await seite.evaluate(() => {
+    window.geteilt = [];
+    window.teilenAbbrechen = false;
+    Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+    navigator.canShare = () => true;
+    navigator.share = async ({ files, title }) => {
+      if (window.teilenAbbrechen) throw new DOMException('abgebrochen', 'AbortError');
+      window.geteilt.push({ name: files[0].name, typ: files[0].type, titel: title, text: await files[0].text() });
+    };
+  });
+  await seite.click('#tabelle');
+  await warteBis(seite, () => window.geteilt.length === 1, null, 5000, 'Tabelle geteilt');
+  const geteilt = await seite.evaluate(() => window.geteilt[0]);
+  assert.match(geteilt.name, /\.csv$/);
+  assert.equal(geteilt.typ, 'text/csv');
+  assert.ok(geteilt.text.includes('Skaraborn'));
+  await seite.click('#export');
+  await warteBis(seite, () => window.geteilt.length === 2, null, 5000, 'Sicherung geteilt');
+  assert.match(await seite.evaluate(() => window.geteilt[1].name), /\.json$/);
+  await warteBis(seite, () => /Zuletzt als Datei exportiert: heute/.test(document.querySelector('main').innerText), null, 5000, 'Sicherung vermerkt');
+  await seite.evaluate(() => { window.teilenAbbrechen = true; document.querySelector('.meldung')?.remove(); });
+  await seite.click('#tabelle');
+  await seite.waitForTimeout(300);
+  assert.equal(await seite.locator('.meldung').count(), 0, 'abgebrochen: keine Meldung');
 }
 
 // ---------- 6. Zwei Fenster gleichzeitig ----------
@@ -1551,6 +1627,8 @@ await pruefung('Rundgang dunkel', rundgang, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Rundgang breit', rundgang, { viewport: { width: 1100, height: 800 } });
 await pruefung('Import aus Arca', importPruefen);
 await pruefung('Sicherungsdatei', sicherungPruefen);
+await pruefung('Tabelle', tabellePruefen);
+await pruefung('Tabelle dunkel', tabellePruefen, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Beschädigter Speicher', defektPruefen);
 await pruefung('Ohne Verbindung', offlinePruefen);
 await pruefung('Veraltete Ausführungen', veralteteAusfuehrungen);
