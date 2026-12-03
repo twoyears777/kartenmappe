@@ -504,6 +504,7 @@ async function veralteteAusfuehrungen(seite, bild, kontext) {
   assert.match(await text(seite, '.blatt-summe'), /0,06/, 'Reverse zählt mit dem normalen Preis');
   await bild('dlr001-reverse');
   // Maskeregen (DLR 104) gibt es nur als Holo; früher meldete die Kartendatenbank „nur Normal“. Beim Öffnen wird umgebucht.
+  // Ausgangsstand wie auf dem iPhone: 0.7.3 hat die Ausführungen schon erneuert (verfuegbar: holo), Normal ist geblieben.
   const holoKarte = {
     id: 'me06-104', localId: '104', name: 'Maskeregen', rarity: 'Illustration selten', category: 'Pokemon',
     set: { id: 'me06', name: 'Delta-Herrschaft', cardCount: { official: 103, total: 141 } },
@@ -513,7 +514,7 @@ async function veralteteAusfuehrungen(seite, bild, kontext) {
   await kontext.route(/api\.tcgdex\.net\/v2\/de\/cards\/me06-104$/, (r) => r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify(holoKarte) }));
   await seite.evaluate(() => {
     const s = JSON.parse(localStorage.getItem('kartenmappe_stand'));
-    s.karten['me06-104'] = { id: 'me06-104', name: 'Maskeregen', setId: 'me06', setName: 'Delta-Herrschaft', nr: '104', varianten: { normal: 1 }, verfuegbar: ['normal'], merkmale: [{ v: 'normal', notiz: 'aus dem Booster' }], seit: 1, geaendert: 1, preis: { trend: 1.2, schnitt30: 1.2, stand: '2026-12-01' } };
+    s.karten['me06-104'] = { id: 'me06-104', name: 'Maskeregen', setId: 'me06', setName: 'Delta-Herrschaft', nr: '104', varianten: { normal: 1 }, verfuegbar: ['holo'], merkmale: [{ v: 'normal', notiz: 'aus dem Booster' }], seit: 1, geaendert: 1, preis: { trend: 1.2, schnitt30: 1.2, stand: '2026-12-01' } };
     localStorage.setItem('kartenmappe_stand', JSON.stringify(s));
   });
   await seite.goto(URL_APP + '#/sammlung');
@@ -527,6 +528,10 @@ async function veralteteAusfuehrungen(seite, bild, kontext) {
   await warteBis(seite, () => document.querySelector('.varianten')?.innerText.includes('Holo'), null, 10000, 'Blatt zeigt Holo');
   assert.match(await text(seite, '.varianten'), /Holo[\s\S]*1/);
   assert.doesNotMatch(await text(seite, '.varianten'), /Normal/, 'kein Normal mehr angeboten');
+  // „Andere Ausführung eintragen“ bietet Normal hier nicht an (die Eingabe würde sonst beim nächsten Laden umgebucht)
+  await seite.click('#andere-ausfuehrung');
+  await warteBis(seite, () => document.querySelectorAll('[data-variante][data-schritt="1"]').length > 1, null, 10000, 'weitere Ausführungen');
+  assert.deepEqual(await seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante)), ['holo', 'reverse', 'firstEdition']);
 }
 
 // ---------- 6. Zwei Fenster gleichzeitig ----------
@@ -917,7 +922,15 @@ async function suchePruefen(seite, bild) {
     await seite.waitForSelector('.variantenmenue [data-wahl]');
     await seite.mouse.up();
   };
+  // Antwortet die Kartendatenbank langsam, zeigt das Menü sofort, was die mitgelieferte Tabelle kennt (kein „Holo“)
+  let freigeben;
+  const gebremst = new Promise((r) => { freigeben = r; });
+  const bremse = async (r) => { await gebremst; await r.fallback(); };
+  await seite.route(/api\.tcgdex\.net\/v2\/de\/cards\/sv03\.5-001$/, bremse);
   await lang('sv03.5-001');
+  assert.deepEqual(await seite.$$eval('.variantenmenue [data-wahl]', (l) => l.map((e) => e.dataset.wahl)), ['normal', 'reverse'], 'sofort aus der Tabelle');
+  freigeben(); // die Bremse bleibt stehen und reicht ab jetzt alles durch (Abbauen mitten in einer Anfrage wäre unsicher)
+  await seite.waitForTimeout(300);
   assert.deepEqual(await seite.$$eval('.variantenmenue [data-wahl]', (l) => l.map((e) => e.dataset.wahl)), ['normal', 'reverse'], 'angeboten wird, was es von der Karte gibt');
   assert.equal(Object.keys((await stand(seite))?.karten || {}).length, 0, 'langes Drücken allein trägt nichts ein');
   await bild('ausfuehrung-waehlen');
@@ -1284,7 +1297,25 @@ async function ansichtWaehrendAbruf(seite, bild, kontext) {
 
 // ---------- 18. Große Sammlung: Tempo, schrittweises Zeichnen, Karte ohne Eintrag in der Datenbank, voller Speicher ----------
 // Lukas' Sammlung hat rund 400 verschiedene Karten; geprüft wird mit 3000, damit noch Luft ist.
-async function grosseSammlung(seite, bild) {
+async function grosseSammlung(seite, bild, kontext) {
+  // 3000 erfundene Karten: Bilder und Kartenabrufe nie an TCGdex schicken, auch nicht im Lauf gegen die echte
+  // Datenbank (sonst wären es beim Scrollen tausende Anfragen an ein freies Gemeinschaftsprojekt).
+  const bildErsatz = (r) => r.fulfill({ path: 'icons/icon-192.png', contentType: 'image/png', headers: CORS });
+  const unbekannt = (r) => r.fulfill({ status: 404, contentType: 'application/json', headers: CORS, body: '{}' });
+  if (LIVE) {
+    await kontext.route(/^https:\/\/assets\.tcgdex\.net\//, bildErsatz);
+    await kontext.route(/^https:\/\/api\.tcgdex\.net\/v2\/de\/cards\//, unbekannt);
+  }
+  try {
+    await grosseSammlungAblauf(seite, bild);
+  } finally {
+    if (LIVE) {
+      await kontext.unroute(/^https:\/\/assets\.tcgdex\.net\//, bildErsatz);
+      await kontext.unroute(/^https:\/\/api\.tcgdex\.net\/v2\/de\/cards\//, unbekannt);
+    }
+  }
+}
+async function grosseSammlungAblauf(seite, bild) {
   const sets = JSON.parse(await readFile('tests/muster/api/sets.json', 'utf8')).slice(90, 150);
   const karten = {};
   for (let i = 0; i < 3000; i++) {

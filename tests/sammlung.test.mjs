@@ -288,11 +288,11 @@ test('Fremde Sicherungsdatei: Bildadressen nur von TCGdex, unsinnige Preise werd
   assert.deepEqual(s.karten['a-3'].preis, { trend: 1.5, quelle: 'import' });
 });
 
-test('Veraltetes „Normal“ der Kartendatenbank wird umgebucht (Delta-Herrschaft vor dem 15.11.2026)', () => {
+test('Delta-Herrschaft: veraltetes „Normal“ wird umgebucht (TCGdex meldete das Set bis 15.11.2026 als „nur Normal“)', () => {
   const s = leererStand();
-  // Maskeregen DLR 104: früher laut Datenbank „nur Normal“, in Wahrheit nur Holo
-  const alt = { id: 'me06-104', name: 'Maskeregen', setId: 'me06', verfuegbar: ['normal'] };
-  setzeAnzahl(s, alt, 'normal', 2, 1000);
+  // Maskeregen DLR 104 gibt es nur als Holo. Wie es auf Lukas' iPhone steht: 0.7.3 hat verfuegbar schon erneuert.
+  const maske = { id: 'me06-104', name: 'Maskeregen', setId: 'me06', verfuegbar: ['holo'] };
+  setzeAnzahl(s, maske, 'normal', 2, 1000);
   merkmalSetzen(s, 'me06-104', null, { v: 'normal', zustand: 'NM', notiz: 'Booster' }, 1001);
   const vorher = s.karten['me06-104'].geaendert;
   aktualisiereKarte(s, 'me06-104', { verfuegbar: ['holo'] }, { trend: 1.27 }, 5000);
@@ -304,38 +304,65 @@ test('Veraltetes „Normal“ der Kartendatenbank wird umgebucht (Delta-Herrscha
   aktualisiereKarte(s, 'me06-104', { verfuegbar: ['holo'] }, null, 9000);
   assert.deepEqual(s.karten['me06-104'].varianten, { holo: 2 });
   assert.equal(s.karten['me06-104'].geaendert, 5000, 'ohne Umbuchen bleibt geaendert');
-  // Seltene Karte mit Holo und Reverse, schon Holo dazu eingetragen: Normal kommt zu Holo dazu
-  setzeAnzahl(s, { id: 'me06-020', name: 'Rare', verfuegbar: ['normal'] }, 'normal', 1, 1000);
+  // Auch mit dem alten Stand „nur Normal“ (vor 0.7.3) und aus dem Arca-Import (verfuegbar leer)
+  setzeAnzahl(s, { id: 'me06-125', name: 'A', setId: 'me06', verfuegbar: ['normal'] }, 'normal', 1, 1000);
+  aktualisiereKarte(s, 'me06-125', { verfuegbar: ['holo'] }, null, 5000);
+  assert.deepEqual(s.karten['me06-125'].varianten, { holo: 1 });
+  setzeAnzahl(s, { id: 'me06-011', name: 'B', setId: 'me06' }, 'normal', 1, 1000);
+  aktualisiereKarte(s, 'me06-011', { verfuegbar: ['holo'] }, null, 5000);
+  assert.deepEqual(s.karten['me06-011'].varianten, { holo: 1 });
+  // Seltene Karte mit Holo und Reverse, schon Holo dazu eingetragen: Normal kommt zu Holo dazu, Reverse bleibt
+  setzeAnzahl(s, { id: 'me06-020', name: 'Rare', setId: 'me06', verfuegbar: ['holo', 'reverse'] }, 'normal', 1, 1000);
   setzeAnzahl(s, s.karten['me06-020'], 'holo', 1, 1001);
+  setzeAnzahl(s, s.karten['me06-020'], 'reverse', 1, 1002);
   aktualisiereKarte(s, 'me06-020', { verfuegbar: ['holo', 'reverse'] }, null, 6000);
-  assert.deepEqual(s.karten['me06-020'].varianten, { holo: 2 });
+  assert.deepEqual(s.karten['me06-020'].varianten, { holo: 2, reverse: 1 });
+  // Nie mehr als 999: dann lieber nicht umbuchen
+  setzeAnzahl(s, { id: 'me06-030', name: 'Viel', setId: 'me06' }, 'normal', 500, 1000);
+  setzeAnzahl(s, s.karten['me06-030'], 'holo', 600, 1000);
+  aktualisiereKarte(s, 'me06-030', { verfuegbar: ['holo'] }, null, 6000);
+  assert.deepEqual(s.karten['me06-030'].varianten, { normal: 500, holo: 600 });
+  assert.deepEqual(ergaenzen(JSON.parse(JSON.stringify(s))), s, 'bleibt speicherbar');
 });
 
-test('Umbuchen lässt bewusst gewählte Ausführungen in Ruhe', () => {
+test('Umbuchen lässt alles andere in Ruhe', () => {
   const s = leererStand();
-  // Datenbank kennt Normal weiterhin: nichts umbuchen
-  setzeAnzahl(s, { id: 'me06-001', name: 'Skaraborn', verfuegbar: ['normal'] }, 'normal', 1, 1000);
+  // Delta-Herrschaft-Karte, die es als Normal gibt: nichts umbuchen
+  setzeAnzahl(s, { id: 'me06-001', name: 'Skaraborn', setId: 'me06', verfuegbar: ['normal'] }, 'normal', 1, 1000);
   aktualisiereKarte(s, 'me06-001', { verfuegbar: ['normal', 'reverse'] }, null, 5000);
   assert.deepEqual(s.karten['me06-001'].varianten, { normal: 1 });
   assert.equal(s.karten['me06-001'].geaendert, 1000);
-  // Normal über „Andere Ausführung eintragen“ gewählt (war nicht unter den bekannten Ausführungen): bleibt
-  setzeAnzahl(s, { id: 'x-1', name: 'X', verfuegbar: ['holo'] }, 'normal', 1, 1000);
-  aktualisiereKarte(s, 'x-1', { verfuegbar: ['holo'] }, null, 5000);
-  assert.deepEqual(s.karten['x-1'].varianten, { normal: 1 });
-  // Reverse wird nie umgebucht, auch wenn die Datenbank es (vielleicht veraltet) nicht mehr kennt
-  setzeAnzahl(s, { id: 'y-1', name: 'Y', verfuegbar: ['normal', 'reverse'] }, 'reverse', 1, 1000);
-  aktualisiereKarte(s, 'y-1', { verfuegbar: ['normal'] }, null, 5000);
-  assert.deepEqual(s.karten['y-1'].varianten, { reverse: 1 });
-  // Holo ebenso nicht
-  setzeAnzahl(s, { id: 'z-1', name: 'Z', verfuegbar: ['holo'] }, 'holo', 1, 1000);
-  aktualisiereKarte(s, 'z-1', { verfuegbar: ['normal'] }, null, 5000);
-  assert.deepEqual(s.karten['z-1'].varianten, { holo: 1 });
-  // Import ohne bekannte Ausführungen: bleibt (siehe auch Test zur geratenen Variante)
-  setzeAnzahl(s, { id: 'i-1', name: 'I' }, 'normal', 1, 1000);
-  aktualisiereKarte(s, 'i-1', { verfuegbar: ['holo'] }, null, 5000);
-  assert.deepEqual(s.karten['i-1'].varianten, { normal: 1 });
+  // Andere Sets: ein Normal bleibt, auch wenn die Datenbank (vielleicht lückenhaft) keins kennt
+  setzeAnzahl(s, { id: 'sv04-200', name: 'X', setId: 'sv04', verfuegbar: ['normal'] }, 'normal', 1, 1000);
+  aktualisiereKarte(s, 'sv04-200', { verfuegbar: ['holo'] }, null, 5000);
+  assert.deepEqual(s.karten['sv04-200'].varianten, { normal: 1 });
+  // Reverse und Holo werden nie umgebucht
+  setzeAnzahl(s, { id: 'me06-002', name: 'Y', setId: 'me06', verfuegbar: ['normal', 'reverse'] }, 'reverse', 1, 1000);
+  aktualisiereKarte(s, 'me06-002', { verfuegbar: ['normal'] }, null, 5000);
+  assert.deepEqual(s.karten['me06-002'].varianten, { reverse: 1 });
+  setzeAnzahl(s, { id: 'me06-003', name: 'Z', setId: 'me06', verfuegbar: ['holo'] }, 'holo', 1, 1000);
+  aktualisiereKarte(s, 'me06-003', { verfuegbar: ['normal'] }, null, 5000);
+  assert.deepEqual(s.karten['me06-003'].varianten, { holo: 1 });
+  // Karte, die die Kartendatenbank nicht kennt (404): Ersatz sind die eigenen Ausführungen, also bleibt Normal
+  setzeAnzahl(s, { id: 'me06-999', name: 'Neu', setId: 'me06' }, 'normal', 1, 1000);
+  aktualisiereKarte(s, 'me06-999', { verfuegbar: Object.keys(s.karten['me06-999'].varianten) }, null, 5000);
+  assert.deepEqual(s.karten['me06-999'].varianten, { normal: 1 });
   // Leere oder unsinnige Angaben ändern nichts
   aktualisiereKarte(s, 'me06-001', { verfuegbar: ['quatsch'] }, null, 5000);
-  assert.deepEqual(s.karten['me06-001'].varianten, { normal: 1 });
-  assert.deepEqual(ergaenzen(JSON.parse(JSON.stringify(s))), s, 'bleibt speicherbar');
+  assert.deepEqual(s.karten['me06-001'].verfuegbar, ['normal', 'reverse']);
+  aktualisiereKarte(s, 'me06-003', { verfuegbar: [] }, null, 5000);
+  assert.deepEqual(s.karten['me06-003'].varianten, { holo: 1 });
+});
+
+test('Delta-Herrschaft: Normal wird nicht angeboten, wo es keins gibt', () => {
+  assert.deepEqual(weitereVarianten(['holo'], undefined, 'me06'), ['reverse', 'firstEdition']);
+  assert.deepEqual(weitereVarianten(['holo', 'reverse'], undefined, 'me06'), ['firstEdition']);
+  assert.deepEqual(weitereVarianten(['normal', 'reverse'], undefined, 'me06'), ['holo', 'firstEdition'], 'DLR 001: Holo bleibt wählbar');
+  assert.deepEqual(weitereVarianten([], undefined, 'me06'), ['firstEdition'], 'unbekannt: alles wie sonst');
+  assert.deepEqual(weitereVarianten(['holo'], undefined, 'sv04'), ['normal', 'reverse', 'firstEdition'], 'andere Sets wie bisher');
+  // Steht noch ein (veraltetes) Normal in der Sammlung, bleibt es sichtbar und lässt sich herunterzählen
+  const s = leererStand();
+  setzeAnzahl(s, { id: 'me06-104', name: 'Maskeregen', setId: 'me06', verfuegbar: ['holo'] }, 'normal', 1, 1000);
+  assert.deepEqual(angeboteneVarianten(['holo'], s.karten['me06-104']), ['normal', 'holo']);
+  assert.deepEqual(weitereVarianten(['holo'], s.karten['me06-104']), ['reverse', 'firstEdition'], 'Set kommt aus der Karte');
 });

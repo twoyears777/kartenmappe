@@ -1,5 +1,5 @@
 // Gemeinsame Helfer für alle Ansichten.
-import { bildUrl, ersatzBildFuer } from '../daten/api.js';
+import { bildUrl, ersatzBildFuer, tabellenVarianten } from '../daten/api.js';
 import { setIdAusKartenId, VARIANTEN_NAMEN } from '../logik/sammlung.js';
 import { preisAlterTage } from '../logik/wertentwicklung.js';
 
@@ -90,7 +90,7 @@ export function plusBedienung(behaelter, { beimTipp, beiWahl, variantenVon }) {
     druck = knopf;
     uhr = setTimeout(() => {
       lang = true;
-      variantenMenue(knopf, variantenVon(knopf.dataset.plus), (v) => beiWahl(knopf.dataset.plus, v));
+      variantenMenue(knopf, knopf.dataset.plus, variantenVon(knopf.dataset.plus), (v) => beiWahl(knopf.dataset.plus, v));
     }, 450);
   });
   for (const ende of ['pointerup', 'pointerleave', 'pointercancel']) behaelter.addEventListener(ende, abbrechen);
@@ -108,16 +108,17 @@ export function plusBedienung(behaelter, { beimTipp, beiWahl, variantenVon }) {
   });
 }
 
-function variantenMenue(knopf, versprechen, beiWahl) {
+function variantenMenue(knopf, id, versprechen, beiWahl) {
   document.querySelector('.variantenmenue')?.remove();
   const menue = document.createElement('div');
   menue.className = 'variantenmenue';
   menue.setAttribute('role', 'menu');
-  // Sofort eine Auswahl zeigen (auch ohne Netz benutzbar); sie wird ersetzt, sobald bekannt ist, was es von der Karte gibt.
+  // Sofort eine Auswahl zeigen (auch ohne Netz benutzbar): was die mitgelieferte Tabelle kennt, sonst Normal, Holo
+  // und Reverse. Sie wird ersetzt, sobald die Kartendatenbank sagt, was es von der Karte gibt.
   const fuellen = (liste) => {
     menue.innerHTML = liste.map((v) => `<button type="button" role="menuitem" data-wahl="${v}">+ ${VARIANTEN_NAMEN[v]}</button>`).join('');
   };
-  fuellen(['normal', 'holo', 'reverse']);
+  fuellen(tabellenVarianten(id)?.length ? tabellenVarianten(id) : ['normal', 'holo', 'reverse']);
   document.body.append(menue);
   const r = knopf.getBoundingClientRect();
   const platzieren = () => {

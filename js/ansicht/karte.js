@@ -212,9 +212,9 @@ function zeichnen() {
   // Nur für die Anzeige – gespeichert wird sie so nicht, sonst gälte die Karte als nachgeladen und bekäme keinen Preis.
   const bekannt = info.verfuegbar?.length ? info.verfuegbar : api.tabellenVarianten(info.id) || [];
   const angeboten = angeboteneVarianten(bekannt, eigene);
-  const weitere = weitereVarianten(bekannt, eigene);
+  const weitere = weitereVarianten(bekannt, eigene, info.setId);
   // Feste Reihenfolge, damit nichts springt, wenn eine weitere Ausführung eingetragen wird.
-  const varianten = alleAusfuehrungen ? VARIANTEN : angeboten;
+  const varianten = alleAusfuehrungen ? VARIANTEN.filter((v) => angeboten.includes(v) || weitere.includes(v)) : angeboten;
   const ausImport = preis?.quelle === 'import';
   const zeilen = ausImport
     ? [['Wert laut alter App', preis.trend]]

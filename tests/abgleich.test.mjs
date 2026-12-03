@@ -163,9 +163,10 @@ test('Verlauf: der 30-Tage-Wert geht beim Abgleich mit einem Gerät älterer Ver
 });
 
 test('Umgebuchtes veraltetes „Normal“ setzt sich beim Abgleich durch', () => {
-  // Beide Geräte haben Maskeregen als „Normal“ (Datenbank meldete früher nur Normal). Das Handy lädt neu und bucht um.
+  // Beide Geräte haben Maskeregen als „Normal“ (Datenbank meldete früher nur Normal; 0.7.3 hat verfuegbar schon erneuert).
+  // Das Handy (0.7.4) lädt neu und bucht um, der Rechner noch nicht.
   const rechner = leererStand();
-  setzeAnzahl(rechner, { id: 'me06-104', name: 'Maskeregen', verfuegbar: ['normal'] }, 'normal', 1, T - 1000);
+  setzeAnzahl(rechner, { id: 'me06-104', name: 'Maskeregen', setId: 'me06', verfuegbar: ['holo'] }, 'normal', 1, T - 1000);
   const handy = kopie(rechner);
   aktualisiereKarte(handy, 'me06-104', { verfuegbar: ['holo'] }, null, T);
   assert.deepEqual(handy.karten['me06-104'].varianten, { holo: 1 });

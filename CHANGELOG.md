@@ -2,6 +2,26 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.7.4 – 3. Dezember 2026 – Pflege nach dem Lauf gegen die echte Kartendatenbank
+
+TCGdex antwortet wieder. Damit lief zum ersten Mal seit 0.7.0 die Prüfung gegen die echte Kartendatenbank.
+
+- **Behoben: Delta-Herrschaft-Karten, die es nur als Holo gibt, standen als „Normal“ in der Sammlung.** Ursache: TCGdex meldete Delta-Herrschaft bis 15.11.2026 als „nur Normal“, auch die Holo-, ex- und Illustrationskarten, und Arca hat dieselben Angaben. In Lukas' Arca-Export betrifft das 11 Karten (z. B. DLR 011, 104, 125). Jetzt gilt für Delta-Herrschaft: Kennen weder die Kartendatenbank noch das Datenarchiv von TCGdex ein Normal, bucht die App die Exemplare auf die richtige Ausführung um (Holo), samt Angaben wie Zustand, Kaufpreis und Notiz. Das geschieht beim Öffnen der Karte oder bei „Preise aktualisieren“ und kommt über das Konto auch auf den anderen Geräten an. Der Wert ändert sich nicht (Cardmarket führt für diese Karten einen einzigen Preis). Holo und Reverse werden nie umgebucht, andere Sets nie angefasst, und „Andere Ausführung eintragen“ bietet bei diesen Karten kein Normal mehr an. Live geprüft mit Maskeregen (DLR 104) und Mega-Tectass-ex (DLR 011).
+- **DLR 001 (Skaraborn):** TCGdex liefert jetzt selbst Reverse Holo und einen eigenen Reverse-Preis (0,05 €). Gespeicherte Karten erneuern sich von selbst; „wie Normal“ steht dort nicht mehr.
+- **Behoben: Suche „025/165“ fand auch Karten aus Sets mit anderer Kartenzahl.** Auf der Karte steht die offizielle Zahl ohne Geheimkarten. TURBOstart hat 162 offizielle Karten (165 mit Geheimkarten) und erschien trotzdem. Jetzt zählt nur die offizielle Zahl.
+- **Set-Übersicht:** „30 Jahre“ und „30 Jahre: Klassische Sammlung“ (Sept. 2026) stehen jetzt unter Mega-Entwicklung statt unter „Weitere“. Die McDonald’s-Kollektionen haben eine eigene Gruppe.
+
+**Unter der Haube**
+
+- Lauf gegen die echte Kartendatenbank (`LIVE=1`): alle Prüfungen bestanden (außer Konto, siehe unten). Drei Prüfungen waren nur in sich falsch und sind angepasst: eine erfundene Karte gab es live wirklich, der Treffer aus Expedition (ebenfalls 165 Karten) ist richtig, und die Prüfung des echten Arca-Exports kannte das schrittweise Zeichnen der Liste noch nicht.
+- Lukas' echter Arca-Export (aus dem Drive, nur lokal, nicht im Repo): 399 Karten, 397 verschiedene, alle mit Bild und echtem Preis, 114,47 €.
+- Aufgezeichnete Antworten der Kartendatenbank erneuert (`tests/muster/api`, neu: Set Expedition).
+- TCGdex antwortet zeitweise mit „503 no available server“ ohne CORS-Freigabe. Der Browser meldet das als fehlende Verbindung; die App versucht es dreimal und nimmt sonst den Cache. Kein Fehler der App.
+- Geklärt (offene Nacharbeit): Karten, die die Kartendatenbank nicht kennt, merken sich ihre eingetragenen Ausführungen als „verfügbar“, damit nicht endlos nachgefragt wird. Das bleibt so; seit 0.7.2 lässt sich trotzdem jede Ausführung wählen.
+- `NICHT=Konto npm run pruefen` lässt Prüfungen aus (z. B. wenn die Grenze für neue Konten erreicht ist).
+- Neue Tests: Umbuchen (auch gegen Fehlbuchungen, die Grenze von 999 Exemplaren und beim Abgleich zweier Geräte), Suche nach offizieller Kartenzahl, Serien. Browser-Prüfung „Veraltete Ausführungen“ spielt Maskeregen mit dem Stand nach, den 0.7.3 hinterlassen hat.
+- Unabhängige Durchsicht: 1 ernster Mangel behoben (die erste Fassung der Umbuchung hätte bei Lukas' Sammlung nicht gegriffen, weil 0.7.3 die alten Angaben schon überschrieben hat), 1 mittlerer (eine allgemeine Regel hätte bei lückenhaften Antworten der Kartendatenbank bewusst gewähltes Normal umbuchen können; jetzt nur Delta-Herrschaft) und 2 kleine (Grenze von 999, Prüfung „Große Sammlung“).
+
 ## 0.7.3 – 3. Dezember 2026 – Ausführungen aus dem Datenarchiv
 
 Wunsch von Lukas (Fall DLR 001).

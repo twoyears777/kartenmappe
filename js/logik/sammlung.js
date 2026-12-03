@@ -166,6 +166,8 @@ export function standardVariante(verfuegbar) {
 // Import eingetragen und noch nicht nachgeladen), werden Normal, Holo und Reverse angeboten – sonst ließe sich
 // eine Holo-Karte nur als „Normal“ eintragen.
 const UNBEKANNT = ['normal', 'holo', 'reverse'];
+// Sets, für die die Kartendatenbank eine Zeit lang jede Karte als „nur Normal“ führte (siehe aktualisiereKarte).
+const VERALTET_NUR_NORMAL = new Set(['me06']);
 export function angeboteneVarianten(verfuegbar, karte) {
   const bekannt = Array.isArray(verfuegbar) && verfuegbar.length ? verfuegbar : UNBEKANNT;
   return VARIANTEN.filter((v) => bekannt.includes(v) || karte?.varianten[v] > 0);
@@ -174,9 +176,12 @@ export function angeboteneVarianten(verfuegbar, karte) {
 // Die übrigen Varianten: laut Kartendatenbank gibt es sie nicht. Deren Angaben sind aber nicht vollständig
 // (z. B. DLR 001 gibt es laut TCGdex nur als Normal und Reverse, Lukas hat sie auch als Holo). Darum lassen sie
 // sich auf Wunsch trotzdem eintragen („Andere Ausführung“).
-export function weitereVarianten(verfuegbar, karte) {
+// Ausnahme Delta-Herrschaft: Kennen Kartendatenbank und Datenarchiv kein Normal, gibt es keins (siehe
+// aktualisiereKarte, das ein solches Normal umbucht). Es anzubieten hieße, die Eingabe später still zu ändern.
+export function weitereVarianten(verfuegbar, karte, setId = karte?.setId) {
   const angeboten = angeboteneVarianten(verfuegbar, karte);
-  return VARIANTEN.filter((v) => !angeboten.includes(v));
+  const ohneNormal = VERALTET_NUR_NORMAL.has(setId) && Array.isArray(verfuegbar) && verfuegbar.length > 0 && !verfuegbar.includes('normal');
+  return VARIANTEN.filter((v) => !angeboten.includes(v) && !(ohneNormal && v === 'normal'));
 }
 
 function neueKarte(info, jetzt) {
@@ -276,27 +281,32 @@ export function aktualisiereKarte(stand, id, info, preis, jetzt = Date.now()) {
     }
     const neu = Array.isArray(info.verfuegbar) ? info.verfuegbar.filter((v) => VARIANTEN.includes(v)) : [];
     if (neu.length) {
-      const alt = karte.verfuegbar || [];
       karte.verfuegbar = neu;
       // Umbuchen auf die richtige Ausführung, wenn es die eingetragene von dieser Karte gar nicht gibt:
       // 1. Beim schnellen „+“ war die Variante nur geraten (z. B. Karte existiert nur als Holo).
-      // 2. „Normal“ stammte aus veralteten Angaben der Kartendatenbank: Sie meldete früher Normal, jetzt nicht mehr
-      //    (Delta-Herrschaft galt bis 15.11.2026 als „nur Normal“, auch die Holo-Karten). Nur Normal wird so umgebucht;
-      //    Holo und Reverse nie, und auch kein Normal, das außerhalb der bekannten Ausführungen gewählt wurde
-      //    („Andere Ausführung eintragen“) oder aus einem Import ohne bekannte Ausführungen stammt.
+      // 2. Delta-Herrschaft: TCGdex meldete das Set bis 15.11.2026 als „nur Normal“, auch die Holo-Karten; Arca hat
+      //    dieselben Angaben. Was damals eingetragen oder übernommen wurde, steht bei „Normal“. Kennen jetzt weder die
+      //    Kartendatenbank noch das Datenarchiv (beides steckt in info.verfuegbar) Normal, wird umgebucht. Bewusst nur
+      //    für dieses Set: Woanders gab es den Fehler nicht, ein Normal dort ist gewollt (oder unbekannt), und eine
+      //    lückenhafte Antwort der Kartendatenbank soll keine Sammlung verändern.
       const falsch = new Set();
       if (karte.geraten && !neu.includes(karte.geraten)) falsch.add(karte.geraten);
-      if (alt.includes('normal') && !neu.includes('normal')) falsch.add('normal');
+      if (VERALTET_NUR_NORMAL.has(karte.setId) && !neu.includes('normal')) falsch.add('normal');
       const richtig = standardVariante(neu);
       let umgebucht = false;
       for (const v of falsch) {
         if (v === richtig || !karte.varianten[v]) continue;
-        karte.varianten[richtig] = Math.min(999, (karte.varianten[richtig] || 0) + karte.varianten[v]);
+        const summe = (karte.varianten[richtig] || 0) + karte.varianten[v];
+        if (summe > 999) continue; // lieber nicht umbuchen als Exemplare verlieren
+        karte.varianten[richtig] = summe;
         delete karte.varianten[v];
         for (const m of karte.merkmale) if (m.v === v) m.v = richtig;
         umgebucht = true;
       }
-      if (umgebucht) karte.geaendert = stempel(stand, id, jetzt);
+      if (umgebucht) {
+        merkmaleKuerzen(karte);
+        karte.geaendert = stempel(stand, id, jetzt);
+      }
       delete karte.geraten;
     }
   }
