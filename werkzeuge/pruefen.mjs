@@ -604,10 +604,34 @@ async function tabellePruefen(seite, bild) {
   await warteBis(seite, () => window.geteilt.length === 2, null, 5000, 'Sicherung geteilt');
   assert.match(await seite.evaluate(() => window.geteilt[1].name), /\.json$/);
   await warteBis(seite, () => /Zuletzt als Datei exportiert: heute/.test(document.querySelector('main').innerText), null, 5000, 'Sicherung vermerkt');
-  await seite.evaluate(() => { window.teilenAbbrechen = true; document.querySelector('.meldung')?.remove(); });
+  // Abbrechen: Die Tabelle meldet nichts, die Sicherung vermerkt nichts
+  await seite.evaluate(() => {
+    window.teilenAbbrechen = true;
+    window.teilenVersucht = 0;
+    const share = navigator.share;
+    navigator.share = (a) => { window.teilenVersucht += 1; return share(a); };
+    document.querySelector('.meldung')?.remove();
+    // Den Vermerk der Sicherung auf „vor 3 Tagen“ zurückdrehen, damit sich ein neuer Vermerk zeigen würde
+    localStorage.setItem('kartenmappe_export_zeit', String(Date.now() - 3 * 864e5));
+  });
   await seite.click('#tabelle');
-  await seite.waitForTimeout(300);
+  await warteBis(seite, () => window.teilenVersucht === 1, null, 5000, 'Teilen der Tabelle versucht');
+  await seite.waitForTimeout(200);
   assert.equal(await seite.locator('.meldung').count(), 0, 'abgebrochen: keine Meldung');
+  await seite.reload();
+  await seite.waitForSelector('#export');
+  const vermerkVorher = await text(seite, 'main');
+  assert.match(vermerkVorher, /Zuletzt als Datei exportiert: vor 3 Tagen/, 'Vermerk zurückgedreht');
+  await seite.evaluate(() => {
+    window.teilenVersucht = 0;
+    Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+    navigator.canShare = () => true;
+    navigator.share = async () => { window.teilenVersucht += 1; throw new DOMException('abgebrochen', 'AbortError'); };
+  });
+  await seite.click('#export');
+  await warteBis(seite, () => window.teilenVersucht === 1, null, 5000, 'Teilen der Sicherung versucht');
+  await seite.waitForTimeout(200);
+  assert.match(await text(seite, 'main'), /Zuletzt als Datei exportiert: vor 3 Tagen/, 'abgebrochene Sicherung wird nicht vermerkt');
 }
 
 // ---------- 6. Zwei Fenster gleichzeitig ----------

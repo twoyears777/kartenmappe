@@ -35,5 +35,7 @@ Vorrang laut Lukas (2.12.2026): erst stabil und sicher, dann neue Funktionen.
 | 0.5.0 | Wertentwicklung: Diagramme, Gewinner und Verlierer, Einsatz und Gewinn, Preisbasis, Schutz bei Störungen der Kartendatenbank (erledigt) |
 | 0.6.0 | ~~Wunschliste und Tauschliste~~ – gestrichen (Lukas, 2.12.2026: nicht nötig) |
 | 0.7.0 | Feinschliff und Abnahme: echte Sammlungsgröße, Tempo, Barrierefreiheit, Abnahme-Durchsicht (erledigt) – die App gilt als fertig |
-| 0.7.x | Pflege: Lauf gegen die echte Kartendatenbank, sobald TCGdex wieder geht; Rückmeldungen von Lukas |
+| 0.7.x | Pflege: Lauf gegen die echte Kartendatenbank (erledigt in 0.7.4), Rückmeldungen von Lukas |
+| 0.8.0 | Sammlung als Tabelle (CSV) (erledigt) |
+| 0.8.x | Pflege: Rückmeldungen von Lukas, Tabellen bei neuen Sets |
 | später | Karten per Kamera erkennen (Kosten/Dienst klären), japanische und englische Karten, bewertete Karten (PSA) |

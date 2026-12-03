@@ -202,7 +202,8 @@ async function dateiAnbieten(text, name, typ, titel) {
   return true;
 }
 
-const heute = () => new Date().toISOString().slice(0, 10);
+// Datum im Dateinamen nach Ortszeit (toISOString wäre UTC: nach Mitternacht stünde dort noch der Vortag)
+const heute = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 async function sichern() {
   if (!(await dateiAnbieten(exportieren(), `kartenmappe-${heute()}.json`, 'application/json', 'Kartenmappe-Sicherung'))) return;

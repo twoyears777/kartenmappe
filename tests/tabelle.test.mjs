@@ -34,6 +34,12 @@ test('Zelle: Anführungszeichen und Schutz vor Formeln', () => {
   assert.equal(zelle('-x'), "'-x");
   assert.equal(zelle('@a'), "'@a");
   assert.equal(zelle(' Leerzeichen'), '" Leerzeichen"');
+  assert.equal(zelle(' =1+1'), "' =1+1", 'Leerzeichen vor der Formel');
+  assert.equal(zelle('\u00a0=1+1'), "'\u00a0=1+1", 'geschütztes Leerzeichen');
+  assert.equal(zelle('\r\n=1+1'), `"'\n=1+1"`, 'Zeilenumbruch vor der Formel');
+  assert.equal(zelle('\uFF1D1+1'), "'\uFF1D1+1", 'breites Gleichheitszeichen');
+  assert.equal(zelle('\tx'), "'\tx");
+  assert.equal(zelle('a=b'), 'a=b', 'Gleichheitszeichen mitten im Text ist harmlos');
   assert.equal(zelle(null), '');
   assert.equal(zelle(undefined), '');
   assert.equal(zelle(0), '0');

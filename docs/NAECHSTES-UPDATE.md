@@ -1,19 +1,16 @@
-# Nächstes Update: 0.8.0 – Sammlung als Tabelle
+# Nächstes Update: 0.8.1 – Pflege
 
-Status: **in Arbeit** (von Lukas am 3.12.2026 freigegeben, zusammen mit 0.7.4). 0.7.4 (Pflege nach dem Lauf gegen die echte Kartendatenbank) ist veröffentlicht.
+Status: **wartet** (auf Rückmeldungen von Lukas). 0.8.0 (Sammlung als Tabelle) und 0.7.4 (Pflege nach dem Lauf gegen die echte Kartendatenbank) sind veröffentlicht.
 
 ## Umfang
 
-1. Unter „Mehr“: **„Als Tabelle speichern (CSV)“**. Die Datei lässt sich in Excel, Numbers oder Google Sheets öffnen.
-2. Eine Zeile je Karte und Ausführung. Name, Set, Kürzel, Nummer, Ausführung, Anzahl, Seltenheit, Stückpreis, Wert, Zustand, Kaufpreis, Kaufdatum, Erwerb, Notiz, eingetragen am, TCGdex-ID. Angaben zu einzelnen Exemplaren bekommen eigene Zeilen, damit die Summe der Anzahl stimmt und jeder Kaufpreis beim richtigen Exemplar steht.
-3. Format für deutsche Tabellenprogramme: Semikolon, Dezimalkomma, UTF-8 mit BOM. Preise ohne „€“, damit sich mit ihnen rechnen lässt. Schutz vor Formeln in Texten (Notizen aus Arca).
-4. Stückpreis nach der eingestellten Preisbasis (Trend oder Ø 30 Tage).
-5. Auf dem iPhone als Homebildschirm-App über „Teilen“ (wie die Sicherungsdatei).
-
-Bewusst nicht dabei: eine Summenzeile (würde beim Sortieren und Filtern stören), ein Rückimport der Tabelle (dafür gibt es die Sicherungsdatei).
+1. Fehler und Wünsche aus Lukas' Rückmeldungen (Punkte unten).
+2. Erscheint ein neues Set: Kürzel- und Ausführungstabelle neu erzeugen (`werkzeuge/kuerzel-holen.mjs`, `werkzeuge/varianten-holen.mjs`), Lauf gegen die echte Kartendatenbank.
+3. Kleinigkeiten aus den Durchsichten (nur falls Zeit): Prüfung des Menüs beim langen Drücken mit einer Karte, bei der Datenbank und Tabelle verschiedene Ausführungen kennen; Delta-Herrschaft-Karten mit Normal schon beim Start nachladen statt erst beim Öffnen oder Preisabruf.
 
 ## Offene Punkte, die Lukas auf dem iPhone ausprobieren sollte
 
+0. **Neu in 0.8.0:** „Mehr“ → „Als Tabelle speichern (CSV)“ → „In Dateien sichern“, dann in Numbers oder Excel öffnen. Stehen die Spalten richtig, und stimmen die Summe der Anzahl und der Wert mit der App überein?
 1. **Neu in 0.7.4:** Einmal „Preise aktualisieren“. Danach sollten Delta-Herrschaft-Karten, die es nur als Holo gibt und die bisher als „Normal“ standen, bei „Holo“ stehen. In deinem Arca-Export waren das 11 Karten, z. B. DLR 011, 104 und 125. Der Wert bleibt gleich.
 2. **Neu in 0.7.4:** DLR 001 öffnen: Reverse Holo hat jetzt einen eigenen Preis (0,05 €), „wie Normal“ steht nicht mehr da.
 3. **Neu in 0.7.4:** Suche „025/165“ zeigt Pikachu aus 151 und Karte 25 aus Expedition (beide Sets haben 165 Karten), aber nichts aus TURBOstart mehr.
@@ -40,4 +37,4 @@ Bewusst nicht dabei: eine Summenzeile (würde beim Sortieren und Filtern stören
 - Suche nach Set-Kürzel („dlr24“) – erledigt in 0.7.1.
 - Holo-Auswahl beim neuen Set – erledigt in 0.7.1.
 - Reverse Holo bei DLR 001 wählbar – erledigt in 0.7.2, von selbst seit 0.7.3, mit eigenem Preis seit 0.7.4 (TCGdex liefert ihn jetzt).
-- Sammlung als Tabelle exportieren – in Arbeit (0.8.0).
+- Sammlung als Tabelle exportieren – erledigt in 0.8.0.

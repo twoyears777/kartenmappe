@@ -9,6 +9,8 @@ Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbeh
 - Für deutsche Tabellenprogramme: Semikolon als Trenner, Komma als Dezimalzeichen, Umlaute richtig (UTF-8 mit BOM). Preise ohne „€“, damit sich mit ihnen rechnen lässt. Unbekannte Preise bleiben leer statt 0. Die Preise folgen der eingestellten Preisbasis (Trend oder Ø 30 Tage).
 - Auf dem iPhone als Homebildschirm-App öffnet sich „Teilen“ (→ „In Dateien sichern“), wie bei der Sicherungsdatei. Die Datei entsteht auf dem Gerät; nichts geht an einen Server.
 - Die Tabelle ist keine Sicherung (sie lässt sich nicht einspielen) und zählt deshalb nicht für „Zuletzt als Datei exportiert“.
+- Bekannte Grenzen des Formats: Excel macht aus der Nummer „001“ eine 1 (ohne Formel nicht zu verhindern; die TCGdex-ID in der letzten Spalte bleibt eindeutig). Das Dezimalkomma verstehen Numbers und Google Sheets nur mit deutscher Ländereinstellung. Geschützte Texte zeigt Excel mit dem Apostroph davor.
+- Dateinamen der Sicherung und der Tabelle tragen jetzt das Datum nach Ortszeit (vorher nach Mitternacht noch den Vortag).
 
 **Unter der Haube**
 
@@ -16,6 +18,7 @@ Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbeh
 - Schutz vor Formeln: Texte, die mit `=`, `+`, `-` oder `@` beginnen (z. B. eine aus Arca übernommene Notiz), bekommen ein Apostroph davor, damit das Tabellenprogramm sie nicht ausführt.
 - Speichern über „Teilen“ oder Download ist jetzt eine gemeinsame Funktion für Sicherung und Tabelle.
 - Neue Browser-Prüfungen „Tabelle“ und „Tabelle dunkel“: Inhalt der heruntergeladenen Datei, Preisbasis, der Weg über „Teilen“ (nachgestellt) für Tabelle und Sicherung, Abbrechen.
+- Unabhängige Durchsicht: nichts Ernstes. Behoben: Formel-Schutz auch bei Leerzeichen oder Zeilenumbruch vor dem „=“, Datum im Dateinamen, Prüfung für „Sicherung teilen abgebrochen“. Geprüft wurde auch mit 20.000 zufälligen Sammlungen: Die Summe der Spalte „Anzahl“ stimmt immer.
 
 ## 0.7.4 – 3. Dezember 2026 – Pflege nach dem Lauf gegen die echte Kartendatenbank
 

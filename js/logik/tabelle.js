@@ -23,11 +23,12 @@ const lokalDatum = (ms) => {
 };
 const erwerbText = (m) => (m.erwerb === 'gezogen' && m.aus ? `gezogen aus ${m.aus}` : m.erwerb || '');
 
-// Eine Zelle: Anführungszeichen, wenn nötig. Text, der mit = + - @ (oder Tab/Wagenrücklauf) beginnt, würde ein
-// Tabellenprogramm als Formel ausführen (z. B. aus einer fremden Notiz): davor kommt ein Apostroph.
+// Eine Zelle: Anführungszeichen, wenn nötig. Text, der mit = + - @ beginnt, würde ein Tabellenprogramm als Formel
+// ausführen (z. B. aus einer fremden Notiz): davor kommt ein Apostroph. Auch mit Leerzeichen oder Zeilenumbruch davor
+// (manche Programme schneiden die beim Einlesen ab) und mit dem breiten Gleichheitszeichen.
 export function zelle(wert) {
   let t = String(wert ?? '').replace(/\r\n?/g, '\n');
-  if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+  if (/^(\s*[=+\-@\uFF1D]|\t)/.test(t)) t = "'" + t;
   return /[";\n]/.test(t) || /^\s|\s$/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
 
