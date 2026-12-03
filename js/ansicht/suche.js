@@ -3,7 +3,7 @@
 import * as api from '../daten/api.js';
 import { holeStand, schnellHinzu, hinzuMitVariante, einsWeniger } from '../zustand.js';
 import { anzahl, setIdAusKartenId } from '../logik/sammlung.js';
-import { anfrageZerlegen, trefferEingrenzen, setsMitGesamt, setsMitKuerzel, kartenMitNummer, nummerGleich } from '../logik/suche.js';
+import { anfrageZerlegen, trefferEingrenzen, setsMitGesamt, setsMitKuerzel, kartenMitNummer } from '../logik/suche.js';
 import { esc, kachel, melden, entprellen, kachelnAbgleichen, fehlerText, plusBedienung } from './hilfen.js';
 
 let wurzel = null;
@@ -69,7 +69,7 @@ async function nachKuerzel(anfrage) {
 async function nachNummer(anfrage) {
   const ids = setsMitGesamt(alleSets, anfrage.gesamt).filter((id) => !setVon(id)?.pocket).slice(0, 8);
   const sets = await Promise.all(ids.map((id) => api.set(id).catch(() => null)));
-  return sets.flatMap((s) => (s?.cards || []).filter((k) => nummerGleich(k.localId, anfrage.nummer)));
+  return sets.flatMap((s) => kartenMitNummer(s, anfrage.nummer, anfrage.gesamt));
 }
 
 async function suchen(text) {

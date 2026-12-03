@@ -161,3 +161,18 @@ test('Verlauf: der 30-Tage-Wert geht beim Abgleich mit einem Gerät älterer Ver
     assert.deepEqual(v[1], { datum: '2026-12-02', wert: 12, karten: 3 }, 'anderer Eintrag gewinnt: kein fremder Schnitt dazu');
   }
 });
+
+test('Umgebuchtes veraltetes „Normal“ setzt sich beim Abgleich durch', () => {
+  // Beide Geräte haben Maskeregen als „Normal“ (Datenbank meldete früher nur Normal). Das Handy lädt neu und bucht um.
+  const rechner = leererStand();
+  setzeAnzahl(rechner, { id: 'me06-104', name: 'Maskeregen', verfuegbar: ['normal'] }, 'normal', 1, T - 1000);
+  const handy = kopie(rechner);
+  aktualisiereKarte(handy, 'me06-104', { verfuegbar: ['holo'] }, null, T);
+  assert.deepEqual(handy.karten['me06-104'].varianten, { holo: 1 });
+  for (const [x, y] of [[handy, rechner], [rechner, handy]]) {
+    const z = zusammenfuehren(x, y, T);
+    assert.deepEqual(z.karten['me06-104'].varianten, { holo: 1 }, 'keine Rückkehr zu Normal');
+    assert.deepEqual(z.karten['me06-104'].verfuegbar, ['holo']);
+  }
+  gleich(zusammenfuehren(handy, rechner, T), zusammenfuehren(rechner, handy, T));
+});

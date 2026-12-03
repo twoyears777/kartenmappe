@@ -5,6 +5,7 @@
 //         LIVE=1 ARCA_DATEI=/pfad/export.csv npm run pruefen – zusätzlich mit einem echten Arca-Export
 //         LIVE_KONTO=1 NUR=Konto npm run pruefen – Konto-Prüfungen gegen den echten Konto-Server, Kartendaten aus den Mustern
 //         NUR=Import npm run pruefen – nur Prüfungen, deren Name den Text enthält
+//         NICHT=Konto npm run pruefen – ohne Prüfungen, deren Name den Text enthält (z. B. bei erschöpfter Registrierungs-Grenze)
 // Bildschirmfotos landen in bilder-pruefung/.
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -102,6 +103,7 @@ let bildNr = 0;
 // Führt eine benannte Prüfung in einem frischen Browser-Profil aus.
 async function pruefung(name, ablauf, optionen = HANDY) {
   if (process.env.NUR && !name.includes(process.env.NUR)) return; // NUR=Export prüft nur passende Prüfungen
+  if (process.env.NICHT && name.includes(process.env.NICHT)) return; // NICHT=Konto lässt passende Prüfungen aus
   const kontext = await browser.newContext({ serviceWorkers: 'block', ...optionen, acceptDownloads: true });
   if (!LIVE) {
     await kontext.route(/^https:\/\/api\.tcgdex\.net\//, async (r) => {
@@ -501,6 +503,30 @@ async function veralteteAusfuehrungen(seite, bild, kontext) {
   assert.deepEqual((await stand(seite)).karten['me06-001'].varianten, { normal: 1, reverse: 1 });
   assert.match(await text(seite, '.blatt-summe'), /0,06/, 'Reverse zählt mit dem normalen Preis');
   await bild('dlr001-reverse');
+  // Maskeregen (DLR 104) gibt es nur als Holo; früher meldete die Kartendatenbank „nur Normal“. Beim Öffnen wird umgebucht.
+  const holoKarte = {
+    id: 'me06-104', localId: '104', name: 'Maskeregen', rarity: 'Illustration selten', category: 'Pokemon',
+    set: { id: 'me06', name: 'Delta-Herrschaft', cardCount: { official: 103, total: 141 } },
+    variants: { firstEdition: false, holo: true, normal: false, reverse: false, wPromo: false },
+    pricing: { cardmarket: { updated: '2026-12-03T15:42:06.679Z', unit: 'EUR', idProduct: 918940, avg: 1.5, low: 0.74, trend: 1.27, avg7: 1.77, avg30: 1.98 } },
+  };
+  await kontext.route(/api\.tcgdex\.net\/v2\/de\/cards\/me06-104$/, (r) => r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify(holoKarte) }));
+  await seite.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('kartenmappe_stand'));
+    s.karten['me06-104'] = { id: 'me06-104', name: 'Maskeregen', setId: 'me06', setName: 'Delta-Herrschaft', nr: '104', varianten: { normal: 1 }, verfuegbar: ['normal'], merkmale: [{ v: 'normal', notiz: 'aus dem Booster' }], seit: 1, geaendert: 1, preis: { trend: 1.2, schnitt30: 1.2, stand: '2026-12-01' } };
+    localStorage.setItem('kartenmappe_stand', JSON.stringify(s));
+  });
+  await seite.goto(URL_APP + '#/sammlung');
+  await seite.reload();
+  await seite.goto(URL_APP + '#/sammlung/karte/me06-104');
+  await warteBis(seite, () => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['me06-104'].varianten.holo === 1, null, 10000, 'Maskeregen umgebucht');
+  const maske = (await stand(seite)).karten['me06-104'];
+  assert.deepEqual(maske.varianten, { holo: 1 });
+  assert.equal(maske.merkmale[0].v, 'holo', 'die Notiz wandert mit');
+  assert.ok(maske.geaendert > 1, 'zählt als Änderung (für den Abgleich)');
+  await warteBis(seite, () => document.querySelector('.varianten')?.innerText.includes('Holo'), null, 10000, 'Blatt zeigt Holo');
+  assert.match(await text(seite, '.varianten'), /Holo[\s\S]*1/);
+  assert.doesNotMatch(await text(seite, '.varianten'), /Normal/, 'kein Normal mehr angeboten');
 }
 
 // ---------- 6. Zwei Fenster gleichzeitig ----------
@@ -861,8 +887,9 @@ async function suchePruefen(seite, bild) {
   await bild('suche-nummer');
   // Nur Nummer/Gesamt, ganz ohne Namen
   await seite.fill('#suchfeld', '025/165');
-  await seite.waitForSelector('.kachel[data-id="sv03.5-025"]');
-  assert.deepEqual(await trefferIds(), ['sv03.5-025']);
+  await warteBis(seite, () => document.querySelectorAll('#treffer .kachel').length === 2, null, 20000, '025/165');
+  // Expedition hat ebenfalls 165 Karten; TURBOstart (162 offiziell, 165 mit Geheimkarten) passt nicht
+  assert.deepEqual(await trefferIds(), ['ecard1-25', 'sv03.5-025']);
   await seite.fill('#suchfeld', '25');
   await seite.waitForFunction(() => /Nummer allein/.test(document.querySelector('#treffer').textContent));
   await seite.fill('#suchfeld', 'Glurak 999/999');
@@ -1037,6 +1064,11 @@ async function echterExport(seite, bild) {
   console.log(`     Kartenblatt öffnen und zweimal zählen: ${Date.now() - t0} ms`);
   await seite.reload();
   await seite.waitForSelector('#liste .kachel');
+  // Die Liste zeichnet schrittweise (120 Karten, der Rest beim Scrollen)
+  for (let i = 0; i < 20 && await seite.locator('.weitere').count(); i++) {
+    await seite.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await seite.waitForTimeout(80);
+  }
   assert.equal(await seite.locator('#liste .kachel').count(), karten.length);
 }
 
@@ -1258,7 +1290,8 @@ async function grosseSammlung(seite, bild) {
   for (let i = 0; i < 3000; i++) {
     const s = sets[i % sets.length];
     const nr = String(Math.floor(i / sets.length) + 1).padStart(3, '0');
-    const id = `${s.id}-${nr}`;
+    // Die letzte Karte kennt die Kartendatenbank sicher nicht (auch nicht im Lauf gegen die echte Datenbank)
+    const id = i === 2999 ? `${s.id}-zz999` : `${s.id}-${nr}`;
     karten[id] = { id, name: (i === 2999 ? 'Zuletzt' : ['Glurak', 'Pikachu', 'Evoli', 'Mewtu', 'Bisasam'][i % 5]) + ' ' + i, nr, setId: s.id, setName: s.name,
       bild: `https://assets.tcgdex.net/de/sv/${s.id}/${nr}`, selten: 'Häufig', verfuegbar: ['normal', 'reverse'], varianten: { normal: 1 + (i % 3 === 0) },
       merkmale: [], preis: { trend: (i % 50) / 10 + 0.02, schnitt30: 0.1 }, seit: 1e12 + i, geaendert: 1e12 + i };

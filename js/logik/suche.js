@@ -120,8 +120,10 @@ export function kartenMitNummer(set, nummer, gesamt = 0) {
 }
 
 // Sets, die zur Angabe „Nummer/Gesamt“ passen (für die Suche ganz ohne Namen): Ids der Sets mit dieser Kartenzahl.
+// Auf der Karte steht die offizielle Zahl (ohne Geheimkarten): TURBOstart hat 162 offizielle und 165 Karten insgesamt,
+// „025/165“ meint es also nicht. Die Gesamtzahl hilft nur, wenn ein Set keine offizielle Zahl hat.
 export function setsMitGesamt(sets, gesamt) {
-  return sets.filter((s) => s.cardCount?.official === gesamt || s.cardCount?.total === gesamt).map((s) => s.id);
+  return sets.filter((s) => (s.cardCount?.official ? s.cardCount.official === gesamt : s.cardCount?.total === gesamt)).map((s) => s.id);
 }
 
 // ---------- Serien ----------
@@ -129,7 +131,7 @@ export function setsMitGesamt(sets, gesamt) {
 export const SERIEN = [
   ['me', 'Mega-Entwicklung'], ['sv', 'Karmesin & Purpur'], ['swsh', 'Schwert & Schild'], ['sm', 'Sonne & Mond'], ['xy', 'XY'],
   ['bw', 'Schwarz & Weiß'], ['col', 'Ruf der Legenden'], ['hgss', 'HeartGold & SoulSilver'], ['pl', 'Platin'], ['dp', 'Diamant & Perl'],
-  ['ex', 'EX'], ['ecard', 'e-Card'], ['neo', 'Neo'], ['base', 'Grundserie'],
+  ['ex', 'EX'], ['ecard', 'e-Card'], ['neo', 'Neo'], ['base', 'Grundserie'], ['mc', 'McDonald’s Kollektion'],
 ];
 // Pokémon TCG Pocket ist ein Handyspiel: Diese Karten gibt es nicht gedruckt, sie gehören nicht in eine Sammelmappe.
 const POCKET = /^(tcgp$|P-A$|[AB]\d+[a-z]?$)/;
@@ -141,6 +143,8 @@ export function serieVonSet(set) {
   if (POCKET.test(set.id)) return 'tcgp';
   const id = String(set.id).toLowerCase();
   if (id.startsWith('cel25')) return 'swsh'; // „Celebrations“ erschien in der Zeit von Schwert & Schild
+  if (id.startsWith('30th')) return 'me'; // „30 Jahre“ (Sept. 2026) gehört laut Kartendatenbank zu Mega-Entwicklung
+  if (/^\d{4}[a-z]+$/.test(id)) return 'mc'; // McDonald’s-Kollektionen: Jahr und Serie („2023sv“)
   // längste bekannte Kennung, mit der die Set-Kennung beginnt (swsh vor sm vor sv … „ex“ erst nach „ecard“)
   const treffer = SERIEN.map(([k]) => k).filter((k) => id.startsWith(k)).sort((a, b) => b.length - a.length)[0];
   return treffer || 'weitere';

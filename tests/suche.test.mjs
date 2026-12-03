@@ -78,6 +78,18 @@ test('Treffer eingrenzen mit echten Daten', () => {
 test('Sets zu „Nummer/Gesamt“ finden', () => {
   assert.ok(setsMitGesamt(sets, 165).includes('sv03.5'));
   assert.deepEqual(setsMitGesamt(sets, 99999), []);
+  // Die aufgedruckte Zahl ist die offizielle (ohne Geheimkarten): TURBOstart (162 offiziell, 165 insgesamt) passt nicht zu „…/165“
+  const beispiel = [
+    { id: 'xy8', cardCount: { official: 162, total: 165 } },
+    { id: 'ecard1', cardCount: { official: 165, total: 165 } },
+    { id: 'sv03.5', cardCount: { official: 165, total: 207 } },
+    { id: 'ohne', cardCount: { total: 165 } },
+    { id: 'null', cardCount: { official: 0, total: 165 } },
+    { id: 'leer' },
+  ];
+  assert.deepEqual(setsMitGesamt(beispiel, 165), ['ecard1', 'sv03.5', 'ohne', 'null'], 'Gesamtzahl nur ohne offizielle Zahl');
+  assert.deepEqual(setsMitGesamt(beispiel, 162), ['xy8']);
+  assert.deepEqual(setsMitGesamt(beispiel, 207), [], 'die Gesamtzahl mit Geheimkarten steht nicht auf der Karte');
 });
 
 test('Serien: aus Bild-Adresse oder Kennung; Pocket-Karten bleiben draußen', () => {
@@ -92,6 +104,11 @@ test('Serien: aus Bild-Adresse oder Kennung; Pocket-Karten bleiben draußen', ()
   assert.equal(serieVonSet({ id: 'ecard2' }), 'ecard', '„ecard“ wird nicht mit „ex“ verwechselt');
   assert.equal(serieVonSet({ id: 'ganzneu1' }), 'weitere');
   assert.equal(serieVonSet(s('cel25cc')), 'swsh');
+  assert.equal(serieVonSet(s('30th')), 'me', '„30 Jahre“ gehört zu Mega-Entwicklung');
+  assert.equal(serieVonSet(s('30th-c')), 'me');
+  assert.equal(serieVonSet(s('2023sv')), 'mc', 'McDonald’s-Kollektion');
+  assert.equal(serieVonSet(s('2011bw')), 'mc');
+  assert.equal(serieVonSet({ id: 'mcd' }), 'mc');
   for (const id of ['P-A', 'A1a', 'A2', 'A3', 'B1a', 'B2a']) assert.ok(istPocket(s(id)), id);
   assert.ok(!istPocket(s('sv04')));
   const gruppen = nachSerien(sets);
@@ -101,7 +118,8 @@ test('Serien: aus Bild-Adresse oder Kennung; Pocket-Karten bleiben draußen', ()
   assert.ok(gruppen.every((g) => g.sets.length > 0));
   const gezeigt = gruppen.reduce((n, g) => n + g.sets.length, 0);
   assert.equal(gezeigt, sets.filter((x) => !istPocket(x)).length, 'jedes gedruckte Set steht in genau einer Gruppe');
-  assert.ok(gruppen.find((g) => g.id === 'weitere').sets.length <= 6, 'nur wenige Sets bleiben unzugeordnet');
+  assert.ok((gruppen.find((g) => g.id === 'weitere')?.sets.length || 0) <= 6, 'nur wenige Sets bleiben unzugeordnet');
+  assert.equal(gruppen.find((g) => g.id === 'mc').name, 'McDonald’s Kollektion');
 });
 
 test('Ersatzbild (englisch)', () => {

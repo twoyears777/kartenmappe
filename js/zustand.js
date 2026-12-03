@@ -168,11 +168,11 @@ export function einsWeniger(id, variante) {
 export function karteNachgeladen(voll) {
   const karte = stand.karten[voll.id];
   if (!karte) return;
-  const vorher = JSON.stringify([karte.preis, karte.bild, karte.verfuegbar, karte.name, karte.selten]);
+  const vorher = JSON.stringify([karte.preis, karte.bild, karte.verfuegbar, karte.name, karte.selten, karte.varianten]);
   const preis = preisAusApi(voll.pricing);
   aktualisiereKarte(stand, voll.id, api.infoAusApi(voll), preis);
   if (preis) gedaechtnisFuettern([[voll.id, preis]]);
-  if (JSON.stringify([karte.preis, karte.bild, karte.verfuegbar, karte.name, karte.selten]) !== vorher) sichern();
+  if (JSON.stringify([karte.preis, karte.bild, karte.verfuegbar, karte.name, karte.selten, karte.varianten]) !== vorher) sichern();
 }
 
 let preiseLaufen = null;

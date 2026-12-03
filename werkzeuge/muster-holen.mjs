@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 
 const PFADE = [
-  '/sets', '/sets/sv03.5', '/sets/sv04',
+  '/sets', '/sets/sv03.5', '/sets/sv04', '/sets/ecard1',
   '/cards?name=Glurak&pagination:page=1&pagination:itemsPerPage=120',
   '/cards?name=Evoli&pagination:page=1&pagination:itemsPerPage=120',
   ...['sv03.5-001', 'sv03.5-004', 'sv03.5-006', 'sv03.5-007', 'sv03.5-025', 'sv04-001'].map((id) => '/cards/' + id),

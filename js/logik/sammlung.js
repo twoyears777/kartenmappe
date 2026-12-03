@@ -265,25 +265,38 @@ export function freieVarianten(karte) {
 
 // Ergänzt Stammdaten/Preis einer vorhandenen Karte (z. B. nach dem Nachladen).
 // Leere Angaben überschreiben nichts; ein fehlender Preis löscht keinen vorhandenen.
-// Zählt nicht als Änderung der Sammlung (geaendert bleibt).
-export function aktualisiereKarte(stand, id, info, preis) {
+// Zählt nicht als Änderung der Sammlung (geaendert bleibt) – außer es wird umgebucht (siehe unten): Das ist eine echte
+// Korrektur der Sammlung und muss beim Geräte-Abgleich gewinnen.
+export function aktualisiereKarte(stand, id, info, preis, jetzt = Date.now()) {
   const karte = stand.karten[id];
   if (!karte) return stand;
   if (info) {
     for (const feld of ['name', 'nr', 'setId', 'setName', 'bild', 'selten']) {
       if (info[feld] !== undefined && info[feld] !== null && info[feld] !== '') karte[feld] = info[feld];
     }
-    if (Array.isArray(info.verfuegbar) && info.verfuegbar.length) {
-      karte.verfuegbar = info.verfuegbar;
-      // Beim schnellen „+“ war die Variante nur geraten. Gibt es sie von dieser Karte gar nicht
-      // (z. B. Karte existiert nur als Holo), werden die geratenen Exemplare auf die richtige umgebucht.
-      const geraten = karte.geraten;
-      if (geraten && karte.varianten[geraten] && !info.verfuegbar.includes(geraten)) {
-        const richtig = standardVariante(info.verfuegbar);
-        karte.varianten[richtig] = Math.min(999, (karte.varianten[richtig] || 0) + karte.varianten[geraten]);
-        delete karte.varianten[geraten];
-        for (const m of karte.merkmale) if (m.v === geraten) m.v = richtig;
+    const neu = Array.isArray(info.verfuegbar) ? info.verfuegbar.filter((v) => VARIANTEN.includes(v)) : [];
+    if (neu.length) {
+      const alt = karte.verfuegbar || [];
+      karte.verfuegbar = neu;
+      // Umbuchen auf die richtige Ausführung, wenn es die eingetragene von dieser Karte gar nicht gibt:
+      // 1. Beim schnellen „+“ war die Variante nur geraten (z. B. Karte existiert nur als Holo).
+      // 2. „Normal“ stammte aus veralteten Angaben der Kartendatenbank: Sie meldete früher Normal, jetzt nicht mehr
+      //    (Delta-Herrschaft galt bis 15.11.2026 als „nur Normal“, auch die Holo-Karten). Nur Normal wird so umgebucht;
+      //    Holo und Reverse nie, und auch kein Normal, das außerhalb der bekannten Ausführungen gewählt wurde
+      //    („Andere Ausführung eintragen“) oder aus einem Import ohne bekannte Ausführungen stammt.
+      const falsch = new Set();
+      if (karte.geraten && !neu.includes(karte.geraten)) falsch.add(karte.geraten);
+      if (alt.includes('normal') && !neu.includes('normal')) falsch.add('normal');
+      const richtig = standardVariante(neu);
+      let umgebucht = false;
+      for (const v of falsch) {
+        if (v === richtig || !karte.varianten[v]) continue;
+        karte.varianten[richtig] = Math.min(999, (karte.varianten[richtig] || 0) + karte.varianten[v]);
+        delete karte.varianten[v];
+        for (const m of karte.merkmale) if (m.v === v) m.v = richtig;
+        umgebucht = true;
       }
+      if (umgebucht) karte.geaendert = stempel(stand, id, jetzt);
       delete karte.geraten;
     }
   }
