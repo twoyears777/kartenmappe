@@ -1,6 +1,6 @@
-# Nächstes Update: 0.8.1 – Pflege
+# Nächstes Update: 0.8.2 – Pflege
 
-Status: **wartet** (auf Rückmeldungen von Lukas). 0.8.0 (Sammlung als Tabelle) und 0.7.4 (Pflege nach dem Lauf gegen die echte Kartendatenbank) sind veröffentlicht.
+Status: **wartet** (auf Rückmeldungen von Lukas). 0.8.1 (Set-Kürzel statt leerer Rahmen in der Set-Liste) ist veröffentlicht, davor 0.8.0 (Sammlung als Tabelle).
 
 ## Umfang
 
@@ -10,6 +10,7 @@ Status: **wartet** (auf Rückmeldungen von Lukas). 0.8.0 (Sammlung als Tabelle) 
 
 ## Offene Punkte, die Lukas auf dem iPhone ausprobieren sollte
 
+00. **Neu in 0.8.1:** Reiter „Sets“: Delta-Herrschaft und SVP Black Star Promos zeigen links „DLR“ bzw. „SVP“ statt eines leeren Rahmens.
 0. **Neu in 0.8.0:** „Mehr“ → „Als Tabelle speichern (CSV)“ → „In Dateien sichern“, dann in Numbers oder Excel öffnen. Stehen die Spalten richtig, und stimmen die Summe der Anzahl und der Wert mit der App überein?
 1. **Neu in 0.7.4:** Einmal „Preise aktualisieren“. Danach sollten Delta-Herrschaft-Karten, die es nur als Holo gibt und die bisher als „Normal“ standen, bei „Holo“ stehen. In deinem Arca-Export waren das 11 Karten, z. B. DLR 011, 104 und 125. Der Wert bleibt gleich.
 2. **Neu in 0.7.4:** DLR 001 öffnen: Reverse Holo hat jetzt einen eigenen Preis (0,05 €), „wie Normal“ steht nicht mehr da.
@@ -27,6 +28,8 @@ Status: **wartet** (auf Rückmeldungen von Lukas). 0.8.0 (Sammlung als Tabelle) 
 - Verworfen (3.12.2026): „Was kostet der Rest des Sets?“ – bräuchte für jede fehlende Karte eine eigene Abfrage bei TCGdex (Preise stehen nur an der einzelnen Karte). Das sind Massenabfragen an ein freies Gemeinschaftsprojekt.
 
 ## Offene Nacharbeit (Technik)
+
+- Live-Lauf 4.12.2026: Jeder volle `LIVE=1`-Lauf hatte 1–4 wechselnde Ausfälle (Karten/Sets laden nicht, CORS-Meldungen im Browser), jede betroffene Prüfung einzeln grün, `curl` immer 200. Vermutlich zeitweise Fehlerantworten von TCGdex oder dem Netz der Cloud-Umgebung. Beim nächsten Update beobachten; tritt es wieder auf, die Statuscodes im Browser mitschreiben.
 
 - Tabellen (`kuerzel.js`, `varianten-tabelle.js`) beim nächsten neuen Set neu erzeugen. Stand 3.12.2026: Beide kennen alle Sets bis Delta-Herrschaft (me06) und „30 Jahre“.
 - TCGdex antwortet zeitweise mit „503 no available server“ (3.12.2026 abends). Scheitert ein Live-Lauf an CORS-Meldungen, zuerst mit `curl -s -o /dev/null -w "%{http_code}" https://api.tcgdex.net/v2/de/sets/me06` nachsehen.

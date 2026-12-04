@@ -226,3 +226,18 @@ test('Kürzel aus einer Set-Datei des TCGdex-Archivs lesen', () => {
   assert.equal(kuerzelAusSetDatei(`\tid: "pop1",\n\tname: {}`), null);
   assert.equal(kuerzelAusSetDatei(''), null);
 });
+
+test('Set-Abzeichen: Logo, sonst Symbol, sonst Kürzel; Kürzel immer als Ersatz dabei', async () => {
+  const { setAbzeichen } = await import('../js/logik/suche.js');
+  const finde = (id) => sets.find((s) => s.id === id);
+  assert.deepEqual(setAbzeichen(finde('sv04'), SET_KUERZEL.sv04), { bild: 'https://assets.tcgdex.net/de/sv/sv04/logo', art: 'logo', text: 'PAR' });
+  // Delta-Herrschaft und Promos haben bei der Kartendatenbank weder Logo noch Symbol
+  assert.deepEqual(setAbzeichen(finde('me06'), SET_KUERZEL.me06), { bild: '', art: '', text: 'DLR' });
+  assert.deepEqual(setAbzeichen(finde('svp'), SET_KUERZEL.svp), { bild: '', art: '', text: 'SVP' });
+  assert.equal(setAbzeichen(finde('base2'), SET_KUERZEL.base2).art, 'symbol');
+  // Ohne Kürzel: Set-Kennung, gekürzt und ohne Sonderzeichen; kaputte Eingaben werfen nicht
+  assert.equal(setAbzeichen({ id: 'neu12.5x' }).text, 'NEU12');
+  assert.equal(setAbzeichen({ id: 'mee' }, '  ').text, 'MEE');
+  assert.deepEqual(setAbzeichen(undefined), { bild: '', art: '', text: '' });
+  assert.equal(setAbzeichen({ id: 'x', logo: null, symbol: '' }).bild, '');
+});

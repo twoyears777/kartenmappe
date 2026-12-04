@@ -1125,8 +1125,17 @@ async function ordnungPruefen(seite, bild) {
   assert.equal((await stand(seite)).karten['sv03.5-004'].merkmale.length, 1);
   await seite.click('.blatt-zu');
   // Sets: Angefangene mit Wert, Rest nach Serien, keine Pocket-Sets
+  const logoKaputt = (r) => r.fulfill({ status: 404, headers: CORS, body: '' });
+  await seite.route(/assets\.tcgdex\.net\/de\/sv\/sv03\.5\/logo/, logoKaputt);
   await seite.click('.tabs [data-tab="sets"]');
   await seite.waitForSelector('.setzeile');
+  // Ohne Logo und Symbol (Delta-Herrschaft, Promos) steht das Kürzel da statt eines leeren Rahmens, ebenso wenn ein Logo nicht lädt
+  assert.equal((await text(seite, '.setzeile[href="#/set/me06"] .setlogo')).trim(), 'DLR');
+  assert.equal((await text(seite, '.setzeile[href="#/set/svp"] .setlogo')).trim(), 'SVP');
+  assert.equal(await seite.locator('.setzeile[href="#/set/sv04"] .setlogo img').count(), 1, 'vorhandenes Logo bleibt ein Bild');
+  await warteBis(seite, () => document.querySelector('.setzeile[href="#/set/sv03.5"] .setlogo')?.textContent.trim() === 'MEW');
+  assert.equal(await seite.locator('.setlogo-leer').count(), 0);
+  await seite.unroute(/assets\.tcgdex\.net\/de\/sv\/sv03\.5\/logo/, logoKaputt);
   const titel = await seite.$$eval('#setliste h2', (l) => l.map((e) => e.textContent));
   assert.deepEqual(titel.slice(0, 3), ['Angefangen', 'Mega-Entwicklung', 'Karmesin & Purpur']);
   assert.ok(titel.includes('Grundserie') && !titel.some((t) => /Pocket|tcgp/i.test(t)));

@@ -151,6 +151,16 @@ export function serieVonSet(set) {
 }
 export const istPocket = (set) => serieVonSet(set) === 'tcgp';
 
+// Was in der Set-Liste links neben dem Namen steht. Manche Sets haben bei der Kartendatenbank weder Logo noch Symbol
+// (Delta-Herrschaft, Promos, „30 Jahre“, Dez. 2026), dann – und wenn das Bild nicht lädt – das Set-Kürzel („DLR“).
+// Ohne Kürzel die Set-Kennung (höchstens 5 Zeichen). Rückgabe: { bild: Adresse ohne .webp oder '', art: 'logo'|'symbol'|'', text }
+export function setAbzeichen(set, kuerzel = '') {
+  const text = String(kuerzel || '').trim() || String(set?.id || '').replace(/[^0-9a-z]/gi, '').toUpperCase().slice(0, 5);
+  if (set?.logo) return { bild: String(set.logo), art: 'logo', text };
+  if (set?.symbol) return { bild: String(set.symbol), art: 'symbol', text };
+  return { bild: '', art: '', text };
+}
+
 // Gruppiert Sets nach Serie, Serien in der Reihenfolge von SERIEN, „Weitere“ am Ende.
 // Rückgabe: [{ id, name, sets[] }]
 export function nachSerien(sets) {

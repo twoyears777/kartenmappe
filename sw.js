@@ -3,7 +3,7 @@
 //              danach „Netz zuerst“ (Updates kommen sofort an, ohne Netz hilft der Cache).
 // Kartenbilder: „Cache zuerst“ (ändern sich nie, sparen Daten); gemerkt werden nur erfolgreich geladene Bilder.
 //              Gesucht wird auch im Lager der eigenen Karten, das die App selbst füllt.
-const APP = 'kartenmappe-app-v10';
+const APP = 'kartenmappe-app-v11';
 const BILDER = 'kartenmappe-bilder-v2';
 const MAX_BILDER = 1500;
 const EIGENE = 'kartenmappe-eigene-bilder-v1'; // Bilder der eigenen Karten (js/daten/bildlager.js), wird nicht verdrängt

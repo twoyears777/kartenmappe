@@ -2,6 +2,15 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.8.1 – 4. Dezember 2026 – Set-Liste ohne leere Rahmen
+
+- **Behoben:** In der Set-Liste stand bei manchen Sets (Delta-Herrschaft, SVP- und MEP-Promos, „30 Jahre“, Mega-Entwicklung Energie u. a.) statt eines Logos ein leerer Rahmen, der wie ein kaputtes Bild aussah. Die Kartendatenbank hat für diese Sets weder Logo noch Symbol (auch nicht auf Englisch). Dort steht jetzt das Set-Kürzel wie unten links auf der Karte („DLR“, „SVP“, „30C“), ebenso wenn ein Logo oder Symbol nicht lädt (z. B. XY-Promos).
+
+**Unter der Haube**
+
+- `setAbzeichen()` in `js/logik/suche.js` (mit Test) entscheidet Logo → Symbol → Kürzel; ohne Kürzel die gekürzte Set-Kennung. Das Kürzel wird per `textContent` eingesetzt, nicht als HTML.
+- Browser-Prüfung „Sammlung“ prüft Delta-Herrschaft und SVP mit Kürzel, ein vorhandenes Logo als Bild und ein nicht ladendes Logo (151 → „MEW“).
+
 ## 0.8.0 – 3. Dezember 2026 – Sammlung als Tabelle
 
 - **Neu: „Als Tabelle speichern (CSV)“** unter „Mehr“. Die Datei öffnet sich in Excel, Numbers oder Google Sheets, z. B. für die Hausratversicherung oder als zweiter Stand außerhalb der App. Spalten: Name, Set, Kürzel, Nummer, Ausführung, Anzahl, Seltenheit, Stückpreis, Wert, Zustand, Kaufpreis, Kaufdatum, Erwerb, Notiz, eingetragen am, TCGdex-ID.

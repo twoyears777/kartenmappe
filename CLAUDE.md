@@ -1,7 +1,7 @@
 # Kartenmappe – Regeln für Claude Code
 
 Web-App für Lukas' Pokémon-Kartensammlung (suchen, eintragen, Set-Fortschritt, Wert). Fürs iPhone im Hochformat als Homebildschirm-App, läuft auch am Rechner.
-Live: https://twoyears777.github.io/kartenmappe/ (GitHub Pages aus `main`, Ordner `/`). Stand: 0.8.0 live (0.7.0 galt als fertig; 0.8.0 brachte den Export als Tabelle), danach Pflege und Wünsche.
+Live: https://twoyears777.github.io/kartenmappe/ (GitHub Pages aus `main`, Ordner `/`). Stand: 0.8.1 live (0.7.0 galt als fertig; 0.8.0 brachte den Export als Tabelle, 0.8.1 Kürzel statt leerer Set-Logos), danach Pflege und Wünsche.
 Alles auf Deutsch. Antworten kurz und kompakt.
 
 ## Wo was steht

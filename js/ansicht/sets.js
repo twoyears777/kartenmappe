@@ -2,7 +2,8 @@
 import * as api from '../daten/api.js';
 import { holeStand, schnellHinzu, hinzuMitVariante, einsWeniger } from '../zustand.js';
 import { anzahl, fortschrittJeSet } from '../logik/sammlung.js';
-import { nachSerien, istPocket } from '../logik/suche.js';
+import { nachSerien, istPocket, setAbzeichen } from '../logik/suche.js';
+import { SET_KUERZEL } from '../daten/kuerzel.js';
 import { wertJeSet } from '../logik/filter.js';
 import { preisbasis } from '../daten/einstellungen.js';
 import { esc, euro, kachel, melden, datumKurz, kachelnAbgleichen, fehlerText, plusBedienung } from './hilfen.js';
@@ -55,9 +56,12 @@ export async function zeigen(el) {
 
 function setZeile(s, habe, wert) {
   const von = zahl(s.cardCount?.total);
-  const bild = s.logo
-    ? `<img src="${esc(s.logo)}.webp" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'setlogo-leer'}))">`
-    : s.symbol ? `<img class="symbol" src="${esc(s.symbol)}.webp" alt="" loading="lazy" onerror="this.remove()">` : '<span class="setlogo-leer"></span>';
+  const z = setAbzeichen(s, api.holeVerzeichnis()[s.id]?.kuerzel || SET_KUERZEL[s.id]);
+  // Lädt das Bild nicht, tritt das Kürzel an seine Stelle (textContent: kein HTML aus den Daten).
+  const ersatz = "this.replaceWith(Object.assign(document.createElement('span'),{className:'setkuerzel',textContent:this.dataset.ersatz}))";
+  const bild = z.bild
+    ? `<img${z.art === 'symbol' ? ' class="symbol"' : ''} src="${esc(z.bild)}.webp" alt="" loading="lazy" data-ersatz="${esc(z.text)}" onerror="${ersatz}">`
+    : `<span class="setkuerzel">${esc(z.text)}</span>`;
   return `<a class="setzeile" href="#/set/${encodeURIComponent(s.id)}">
     <span class="setlogo">${bild}</span>
     <span class="setinfo"><span class="setname">${esc(s.name)}</span>
