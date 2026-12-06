@@ -46,4 +46,5 @@ Zweig `vX.Y.Z` → bauen → `npm test` und `npm run pruefen` fehlerfrei (vor de
 - Ersatzbilder: `https://assets.tcgdex.net/en/<serie>/<set>/<nummer>`; Kacheln wechseln per `onerror` vom deutschen aufs englische Bild.
 - TCGdex-Störung am 2.12.2026 (Zertifikat von `api.tcgdex.net` abgelaufen): Wenn `LIVE=1` scheitert, zuerst `curl -v https://api.tcgdex.net/v2/de/sets` prüfen, bevor in der App gesucht wird.
 - Cloud-Umgebung: Für dieses Repo gibt es die Umgebung „kartenmappe“ (erlaubt `api.tcgdex.net`, `assets.tcgdex.net`, `tcgdex.dev` und den Konto-Server). Neue Sitzungen dort starten, sonst scheitern `LIVE=1` und `LIVE_KONTO=1` am Netzwerk.
+- Foto-Scan (0.9.0, Entscheidung Lukas 6.12.2026): Fotos dürfen zur Erkennung an Anthropic; Aufruf nur über eine Edge Function im Projekt „kartenmappe“, Schlüssel nur als Supabase-Secret (nie im Repo, die Seite ist öffentlich). Bezahlt aus dem monatlichen API-Guthaben von Lukas' Ultra-Abo; Workspace mit Ausgabengrenze. Details im Plan.
 - Neue Sitzung? Zuerst `docs/NAECHSTES-UPDATE.md` lesen: Dort stehen der Plan fürs nächste Update, offene Nacharbeiten und was Lukas noch auf dem iPhone ausprobieren wollte.
