@@ -30,7 +30,7 @@ Status: **wartet** (auf Rückmeldungen von Lukas). 0.8.2 (Delta-Herrschaft-Altla
 
 ## Offene Nacharbeit (Technik)
 
-- Live-Lauf 4.12.2026: Jeder volle `LIVE=1`-Lauf hatte 1–4 wechselnde Ausfälle (Karten/Sets laden nicht, CORS-Meldungen im Browser), jede betroffene Prüfung einzeln grün, `curl` immer 200. Vermutlich zeitweise Fehlerantworten von TCGdex oder dem Netz der Cloud-Umgebung. Beim nächsten Update beobachten; tritt es wieder auf, die Statuscodes im Browser mitschreiben.
+- Live-Lauf 4.12.2026: Jeder volle `LIVE=1`-Lauf hatte 1–4 wechselnde Ausfälle (Karten/Sets laden nicht, CORS-Meldungen im Browser), jede betroffene Prüfung einzeln grün, `curl` immer 200. Vermutlich zeitweise Fehlerantworten von TCGdex oder dem Netz der Cloud-Umgebung. Beim nächsten Update beobachten; tritt es wieder auf, die Statuscodes im Browser mitschreiben. **6.12.2026 (0.8.2):** wieder 1–2 Ausfälle (Rundgang, Rundgang dunkel), einzeln grün. Ursache belegt: `curl` bekam im selben Moment 503 von TCGdex; 503-Antworten haben keinen CORS-Kopf, daher die CORS-Meldung im Browser. Kein Fehler der App (sie wiederholt dreimal und zeigt dann „nicht erreichbar“).
 
 - Tabellen (`kuerzel.js`, `varianten-tabelle.js`) beim nächsten neuen Set neu erzeugen. Stand 3.12.2026: Beide kennen alle Sets bis Delta-Herrschaft (me06) und „30 Jahre“.
 - TCGdex antwortet zeitweise mit „503 no available server“ (3.12.2026 abends). Scheitert ein Live-Lauf an CORS-Meldungen, zuerst mit `curl -s -o /dev/null -w "%{http_code}" https://api.tcgdex.net/v2/de/sets/me06` nachsehen.
