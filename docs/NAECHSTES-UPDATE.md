@@ -1,15 +1,16 @@
-# Nächstes Update: 0.8.2 – Pflege
+# Nächstes Update: 0.8.3 – Pflege
 
-Status: **wartet** (auf Rückmeldungen von Lukas). 0.8.1 (Set-Kürzel statt leerer Rahmen in der Set-Liste) ist veröffentlicht, davor 0.8.0 (Sammlung als Tabelle).
+Status: **wartet** (auf Rückmeldungen von Lukas). 0.8.2 (Delta-Herrschaft-Altlast beim Start umbuchen, Spalte „Kürzel + Nr.“ in der Tabelle, Kürzel neuer Sets) ist veröffentlicht, davor 0.8.1 (Set-Kürzel) und 0.8.0 (Sammlung als Tabelle).
 
 ## Umfang
 
 1. Fehler und Wünsche aus Lukas' Rückmeldungen (Punkte unten).
 2. Erscheint ein neues Set: Kürzel- und Ausführungstabelle neu erzeugen (`werkzeuge/kuerzel-holen.mjs`, `werkzeuge/varianten-holen.mjs`), Lauf gegen die echte Kartendatenbank.
-3. Kleinigkeiten aus den Durchsichten (nur falls Zeit): Prüfung des Menüs beim langen Drücken mit einer Karte, bei der Datenbank und Tabelle verschiedene Ausführungen kennen; Delta-Herrschaft-Karten mit Normal schon beim Start nachladen statt erst beim Öffnen oder Preisabruf.
+3. Kleinigkeiten aus den Durchsichten (nur falls Zeit): Prüfung des Menüs beim langen Drücken mit einer Karte, bei der Datenbank und Tabelle verschiedene Ausführungen kennen. Spalte „Kürzel“ in der Tabelle: Bei Sets, die neuer sind als die Kürzel-Tabelle, ist sie leer, solange weder Suche noch „Sets“ geöffnet waren (bewusst nicht vor dem Speichern nachgeladen: das Teilen-Menü auf dem iPhone braucht den direkten Tipp).
 
 ## Offene Punkte, die Lukas auf dem iPhone ausprobieren sollte
 
+000. **Neu in 0.8.2:** App öffnen (ohne eine Karte anzutippen). Stehen Delta-Herrschaft-Karten, die es nur als Holo gibt (z. B. DLR 104, 125), nach ein paar Sekunden bei „Holo“? Und in der Tabelle (CSV) die neue Spalte „Kürzel + Nr.“ („DLR 001“ mit führenden Nullen).
 00. **Neu in 0.8.1:** Reiter „Sets“: Delta-Herrschaft und SVP Black Star Promos zeigen links „DLR“ bzw. „SVP“ statt eines leeren Rahmens.
 0. **Neu in 0.8.0:** „Mehr“ → „Als Tabelle speichern (CSV)“ → „In Dateien sichern“, dann in Numbers oder Excel öffnen. Stehen die Spalten richtig, und stimmen die Summe der Anzahl und der Wert mit der App überein?
 1. **Neu in 0.7.4:** Einmal „Preise aktualisieren“. Danach sollten Delta-Herrschaft-Karten, die es nur als Holo gibt und die bisher als „Normal“ standen, bei „Holo“ stehen. In deinem Arca-Export waren das 11 Karten, z. B. DLR 011, 104 und 125. Der Wert bleibt gleich.

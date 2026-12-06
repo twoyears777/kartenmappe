@@ -1,5 +1,5 @@
 // Zentraler Zustand: Sammlung laden, ändern, speichern, Ansichten benachrichtigen.
-import { merkmalSetzen, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, ersetzeStand } from './logik/sammlung.js';
+import { merkmalSetzen, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, veralteteNormale, ersetzeStand } from './logik/sammlung.js';
 import { zusammenfuehren } from './logik/abgleich.js';
 import { vorErsterBegegnung } from './logik/abgleich-ablauf.js';
 import { preisAusApi, verlaufEintragen, datumHeute } from './logik/preise.js';
@@ -147,11 +147,42 @@ export async function vervollstaendigen() {
       gedaechtnisFuettern(abrufe);
       if (fehler === offen.length) break; // offenbar kein Netz: später erneut
     }
+    await altlastNachladen();
   } finally {
     vervollstaendigenLaeuft = false;
   }
 }
 window.addEventListener('online', () => vervollstaendigen());
+
+// Delta-Herrschaft-Karten, die noch bei „Normal“ stehen, obwohl es sie so nicht gibt (siehe veralteteNormale):
+// einmal je Start nachladen, damit aktualisiereKarte sie umbucht. Meist sind es nur ein paar Karten; höchstens 40,
+// je zwei gleichzeitig (freie Kartendatenbank). Scheitert alles (kein Netz), beim nächsten Anlass erneut.
+let altlastErledigt = false;
+async function altlastNachladen() {
+  if (altlastErledigt) return;
+  const ids = veralteteNormale(stand, api.tabellenVarianten).slice(0, 40);
+  let fehler = 0;
+  let antworten = 0;
+  const abrufe = [];
+  let geaendert = false;
+  for (let i = 0; i < ids.length; i += 2) {
+    const teil = ids.slice(i, i + 2);
+    const ergebnisse = await Promise.allSettled(teil.map((id) => api.karte(id)));
+    ergebnisse.forEach((e, j) => {
+      if (e.status === 'rejected') return void (fehler += 1);
+      antworten += 1;
+      if (!e.value || !stand.karten[teil[j]]) return;
+      const preis = preisAusApi(e.value.pricing);
+      aktualisiereKarte(stand, teil[j], api.infoAusApi(e.value), preis);
+      if (preis) abrufe.push([teil[j], preis]);
+      geaendert = true;
+    });
+    if (fehler && fehler === i + teil.length) break; // offenbar kein Netz
+  }
+  if (geaendert) sichern();
+  gedaechtnisFuettern(abrufe);
+  if (!ids.length || antworten > 0) altlastErledigt = true;
+}
 
 // Nimmt ein schnelles „+“ zurück: ein Exemplar weniger, bevorzugt von der genannten Variante.
 export function einsWeniger(id, variante) {

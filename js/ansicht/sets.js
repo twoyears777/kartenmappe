@@ -42,7 +42,10 @@ export async function zeigen(el) {
   });
   try {
     alleSets = alleSets || (await api.sets()).filter((s) => !istPocket(s)); // Karten aus dem Handyspiel gibt es nicht gedruckt
-    api.setVerzeichnis().catch(() => {});
+    // Kürzel von Sets, die neuer sind als die Tabelle (ohne Logo stünde sonst die Kennung da): nachladen, dann neu zeichnen.
+    api.kuerzelNachladen().then((neu) => {
+      if (neu && wurzel?.querySelector('#setliste')) aktualisieren();
+    }).catch(() => {});
   } catch (fehler) {
     const ziel = el.querySelector('#setliste');
     if (!ziel || meine !== anfrage) return;

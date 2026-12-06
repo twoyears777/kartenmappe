@@ -131,9 +131,16 @@ export async function setVerzeichnis() {
 // Sets, die neuer sind als die Kürzel-Tabelle, bringen ihr Kürzel erst im einzelnen Set mit. Holt es für höchstens
 // drei solcher Sets (Cache: ein Tag, wie beim Öffnen eines Sets). Ältere Sets ohne Kürzel werden nicht abgefragt.
 // Rückgabe: true, wenn ein Kürzel dazugekommen ist.
-let kuerzelVersucht = false;
-export async function kuerzelNachladen() {
-  if (kuerzelVersucht) return false; // einmal je App-Start genügt (Set-Cache: ein Tag)
+// Gleichzeitige Aufrufe (Suche und Reiter „Sets“) teilen sich einen Lauf. Erledigt ist es erst, wenn die
+// Kartendatenbank geantwortet hat (auch mit „gibt es nicht“); ohne Verbindung wird beim nächsten Aufruf erneut versucht.
+let kuerzelErledigt = false;
+let kuerzelLauf = null;
+export function kuerzelNachladen() {
+  if (kuerzelErledigt) return Promise.resolve(false); // einmal je App-Start genügt (Set-Cache: ein Tag)
+  if (!kuerzelLauf) kuerzelLauf = kuerzelLaden().finally(() => { kuerzelLauf = null; });
+  return kuerzelLauf;
+}
+async function kuerzelLaden() {
   await setVerzeichnis();
   if (!verzeichnis) return false;
   const neuere = [];
@@ -142,10 +149,12 @@ export async function kuerzelNachladen() {
     if (!istPocket(s) && !verzeichnis[s.id]?.kuerzel) neuere.push(s.id);
   }
   let neu = false;
-  kuerzelVersucht = true;
-  for (const id of neuere.slice(0, 3)) {
+  let antworten = 0;
+  const auswahl = neuere.slice(0, 3);
+  for (const id of auswahl) {
     try {
       const k = (await set(id))?.abbreviation?.official;
+      antworten += 1;
       if (k && verzeichnis[id] && !verzeichnis[id].kuerzel) {
         verzeichnis[id].kuerzel = String(k);
         neu = true;
@@ -154,6 +163,7 @@ export async function kuerzelNachladen() {
       // ohne Verbindung bleibt es bei der Tabelle
     }
   }
+  if (!auswahl.length || antworten > 0) kuerzelErledigt = true;
   return neu;
 }
 export const holeVerzeichnis = () => verzeichnis || {};

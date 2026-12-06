@@ -2,6 +2,19 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.8.2 – 6. Dezember 2026 – Pflege
+
+- **Verbessert:** Delta-Herrschaft-Karten, die noch bei „Normal“ stehen, obwohl es sie nur als Holo gibt (Altlast aus der Zeit, als TCGdex das Set als „nur Normal“ führte), werden jetzt schon beim Start umgebucht – nicht erst beim Öffnen der Karte oder bei „Preise aktualisieren“. Abgefragt werden nur diese Karten (laut mitgelieferter Tabelle ohne Normal), je zwei gleichzeitig. Ohne Verbindung bleibt alles, wie es ist, und es wird beim nächsten Mal nachgeholt.
+- **Verbessert:** Tabelle (CSV) hat die neue Spalte „Kürzel + Nr.“ („DLR 001“). Excel und Numbers machen aus „001“ in der Spalte „Nummer“ die Zahl 1; die neue Spalte bleibt Text mit führenden Nullen, wie unten links auf der Karte.
+- **Behoben:** Bei Sets, die neuer sind als die eingebaute Kürzel-Tabelle (gerade keins, aber beim nächsten neuen Set), zeigte der Reiter „Sets“ das Kürzel erst, nachdem einmal die Suche geöffnet war. Ohne Verbindung wurde bis zum nächsten App-Start nicht erneut versucht.
+
+**Unter der Haube**
+
+- `veralteteNormale()` in `js/logik/sammlung.js` (mit Test), Nachladen in `js/zustand.js` (`altlastNachladen`, Teil von `vervollstaendigen`).
+- `kuerzelNachladen()` in `js/daten/api.js`: gleichzeitige Aufrufe teilen sich einen Lauf; erledigt erst nach einer Antwort der Kartendatenbank.
+- Neue Browser-Prüfungen „Delta-Herrschaft beim Start“ und „Kürzel neuer Sets“ (je mit Gegenprobe: ohne die Änderung schlagen sie fehl).
+- Gefunden durch eine unabhängige Durchsicht von 0.8.0/0.8.1; dabei ohne Befund: Summen, Escaping, Formel-Schutz, BOM und Dezimalkomma der Tabelle.
+
 ## 0.8.1 – 4. Dezember 2026 – Set-Liste ohne leere Rahmen
 
 - **Behoben:** In der Set-Liste stand bei manchen Sets (Delta-Herrschaft, SVP- und MEP-Promos, „30 Jahre“, Mega-Entwicklung Energie u. a.) statt eines Logos ein leerer Rahmen, der wie ein kaputtes Bild aussah. Die Kartendatenbank hat für diese Sets weder Logo noch Symbol (auch nicht auf Englisch). Dort steht jetzt das Set-Kürzel wie unten links auf der Karte („DLR“, „SVP“, „30C“), ebenso wenn ein Logo oder Symbol nicht lädt (z. B. XY-Promos).

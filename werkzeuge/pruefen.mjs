@@ -535,6 +535,91 @@ async function veralteteAusfuehrungen(seite, bild, kontext) {
   assert.deepEqual(await seite.$$eval('[data-variante][data-schritt="1"]', (l) => l.map((e) => e.dataset.variante)), ['holo', 'reverse', 'firstEdition']);
 }
 
+// ---------- 5c. Delta-Herrschaft-Altlast schon beim Start umbuchen (0.8.2) ----------
+// Stand wie vor 0.7.3: Maskeregen (DLR 104, nur Holo) steht bei Normal, verfuegbar noch „normal“. Ohne die Karte zu öffnen
+// und ohne Preisabruf soll sie nach dem Start bei Holo stehen. Skaraborn (DLR 001, Normal gibt es) wird nicht abgefragt.
+async function altlastBeimStart(seite, bild, kontext) {
+  const holoKarte = {
+    id: 'me06-104', localId: '104', name: 'Maskeregen', rarity: 'Illustration selten', category: 'Pokemon',
+    set: { id: 'me06', name: 'Delta-Herrschaft', cardCount: { official: 103, total: 141 } },
+    variants: { firstEdition: false, holo: true, normal: false, reverse: false, wPromo: false },
+    pricing: { cardmarket: { updated: '2026-12-03T15:42:06.679Z', unit: 'EUR', idProduct: 918940, avg: 1.5, low: 0.74, trend: 1.27, avg7: 1.77, avg30: 1.98 } },
+  };
+  const abrufe = [];
+  let netz = false;
+  const handler = (r) => {
+    abrufe.push(r.request().url());
+    if (!netz) return r.abort('internetdisconnected');
+    if (/me06-104$/.test(r.request().url())) return r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify(holoKarte) });
+    return r.fulfill({ status: 404, headers: CORS, body: '' });
+  };
+  await kontext.route(/api\.tcgdex\.net\/v2\/de\/cards\/me06-/, handler);
+  const k = (id, name, nr, varianten, verfuegbar) => ({ id, name, setId: 'me06', setName: 'Delta-Herrschaft', nr, varianten, verfuegbar, merkmale: [], seit: 1, geaendert: 1, preis: { trend: 1, schnitt30: 1, stand: '2026-12-01' } });
+  await seite.goto(URL_APP);
+  await seite.evaluate((karten) => {
+    localStorage.setItem('kartenmappe_stand', JSON.stringify({ version: 2, karten, verlauf: [], preiseStand: Date.now() }));
+  }, { 'me06-104': k('me06-104', 'Maskeregen', '104', { normal: 2 }, ['normal']), 'me06-001': k('me06-001', 'Skaraborn', '001', { normal: 1 }, ['normal']) });
+  // Erst ohne Netz: nichts ändert sich, nichts geht verloren, kein Fehler
+  await seite.reload();
+  await warteBis(seite, () => !!document.querySelector('#haupt')?.dataset.ansicht, null, 10000, 'App gestartet');
+  await seite.waitForTimeout(1500);
+  assert.deepEqual((await stand(seite)).karten['me06-104'].varianten, { normal: 2 }, 'ohne Netz unverändert');
+  assert.ok(abrufe.every((u) => /me06-104$/.test(u)), 'nur die Altlast-Karte wird abgefragt: ' + abrufe.join());
+  // Verbindung kommt zurück: wird nachgeholt, ohne Neustart
+  netz = true;
+  await seite.evaluate(() => window.dispatchEvent(new Event('online')));
+  await warteBis(seite, () => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['me06-104'].varianten.holo === 2, null, 10000, 'Maskeregen beim Start umgebucht');
+  const st = await stand(seite);
+  assert.deepEqual(st.karten['me06-104'].varianten, { holo: 2 });
+  assert.ok(st.karten['me06-104'].geaendert > 1, 'zählt als Änderung (Abgleich)');
+  assert.deepEqual(st.karten['me06-001'].varianten, { normal: 1 }, 'Skaraborn bleibt Normal');
+  assert.ok(!abrufe.some((u) => /me06-001$/.test(u)), 'Skaraborn nicht abgefragt');
+  // Zweiter Start: nichts mehr zu tun, keine Abfrage
+  const vorher = abrufe.length;
+  await seite.reload();
+  await seite.waitForTimeout(1500);
+  assert.equal(abrufe.length, vorher, 'beim nächsten Start keine Abfrage mehr');
+  await kontext.unroute(/api\.tcgdex\.net\/v2\/de\/cards\/me06-/, handler);
+}
+
+// ---------- 5d. Kürzel eines Sets, das neuer ist als die Kürzel-Tabelle (0.8.2) ----------
+// Ein erfundenes Set „me07“ ohne Logo. Im Reiter „Sets“ (ohne vorher die Suche zu öffnen) soll sein Kürzel erscheinen;
+// ohne Verbindung steht die Kennung da, und beim nächsten Öffnen wird es erneut versucht. Nie mehr als ein Abruf je Versuch.
+async function kuerzelNeuesSet(seite, bild, kontext) {
+  const liste = JSON.parse(await readFile(new URL('../tests/muster/api/sets.json', import.meta.url), 'utf8'));
+  liste.push({ id: 'me07', name: 'Erfundenes Set', cardCount: { total: 120, official: 100 } });
+  const setsHandler = (r) => r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify(liste) });
+  await kontext.route(/api\.tcgdex\.net\/v2\/de\/sets$/, setsHandler);
+  let netz = false;
+  const abrufe = [];
+  const setHandler = (r) => {
+    abrufe.push(r.request().url());
+    if (!netz) return r.abort('internetdisconnected');
+    return r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify({ id: 'me07', name: 'Erfundenes Set', abbreviation: { official: 'NEU' }, cardCount: { total: 120, official: 100 }, cards: [] }) });
+  };
+  await kontext.route(/api\.tcgdex\.net\/v2\/de\/sets\/me07$/, setHandler);
+  await seite.goto(URL_APP + '#/sets');
+  await seite.waitForSelector('.setzeile[href="#/set/me07"]');
+  await seite.waitForTimeout(5000); // holen() versucht es dreimal (0,8 s und 3,2 s Pause)
+  assert.equal((await text(seite, '.setzeile[href="#/set/me07"] .setlogo')).trim(), 'ME07', 'ohne Verbindung: Kennung');
+  assert.equal(abrufe.length, 3, 'ein Versuch (drei Anläufe): ' + abrufe.join());
+  // Verbindung wieder da: Reiter erneut öffnen, Kürzel erscheint ohne Neustart
+  netz = true;
+  await seite.click('.tabs [data-tab="sammlung"]');
+  await seite.click('.tabs [data-tab="sets"]');
+  await warteBis(seite, () => document.querySelector('.setzeile[href="#/set/me07"] .setlogo')?.textContent.trim() === 'NEU', null, 10000, 'Kürzel NEU');
+  assert.equal(abrufe.length, 4);
+  // Danach erledigt: kein weiterer Abruf, auch nicht aus der Suche
+  await seite.click('.tabs [data-tab="suche"]');
+  await seite.click('.tabs [data-tab="sets"]');
+  await seite.waitForSelector('.setzeile[href="#/set/me07"]');
+  await seite.waitForTimeout(500);
+  assert.equal(abrufe.length, 4, 'kein weiterer Abruf');
+  await bild('kuerzel-neues-set');
+  await kontext.unroute(/api\.tcgdex\.net\/v2\/de\/sets\/me07$/, setHandler);
+  await kontext.unroute(/api\.tcgdex\.net\/v2\/de\/sets$/, setsHandler);
+}
+
 // ---------- Sammlung als Tabelle (CSV) ----------
 async function tabellePruefen(seite, bild) {
   await seite.goto(URL_APP + '#/mehr');
@@ -1665,6 +1750,8 @@ await pruefung('Tabelle dunkel', tabellePruefen, { ...HANDY, colorScheme: 'dark'
 await pruefung('Beschädigter Speicher', defektPruefen);
 await pruefung('Ohne Verbindung', offlinePruefen);
 await pruefung('Veraltete Ausführungen', veralteteAusfuehrungen);
+await pruefung('Delta-Herrschaft beim Start', altlastBeimStart);
+await pruefung('Kürzel neuer Sets', kuerzelNeuesSet);
 await pruefung('Zwei Fenster', zweiFenster);
 await pruefung('Neue Version', versionPruefen);
 await pruefung('Start ohne Internet', offlineStart, { ...HANDY, serviceWorkers: 'allow' });

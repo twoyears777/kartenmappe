@@ -58,6 +58,8 @@ test('Tabelle: eine Zeile je Ausführung, Angaben je Exemplar in eigener Zeile',
   const [mitAngabe, ohneAngabe, reverse, ohnePreis, glurak] = zeilen;
   assert.equal(mitAngabe[spalte('Kürzel')], 'DLR');
   assert.equal(mitAngabe[spalte('Nummer')], '001');
+  assert.equal(mitAngabe[spalte('Kürzel + Nr.')], 'DLR 001', 'bleibt in Tabellenprogrammen Text (führende Nullen)');
+  assert.equal(glurak[spalte('Kürzel + Nr.')], glurak[spalte('Kürzel')] ? glurak[spalte('Kürzel')] + ' 10' : 'sv04 10');
   assert.equal(mitAngabe[spalte('Seltenheit')], 'Häufig');
   assert.equal(mitAngabe[spalte('Zustand')], 'NM (Near Mint)');
   assert.equal(mitAngabe[spalte('Kaufpreis (€)')], '0,5');

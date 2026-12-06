@@ -370,6 +370,20 @@ export function kennzahlen(stand) {
 }
 
 // Karten, deren Stammdaten noch nie aus der Kartendatenbank bestätigt wurden (z. B. offline eingetragen).
+// Delta-Herrschaft-Karten, die bei „Normal“ stehen, obwohl es sie laut mitgelieferter Tabelle nicht als Normal gibt
+// (Altlast aus der Zeit, als TCGdex das Set als „nur Normal“ führte). Sie werden schon beim Start nachgeladen, damit
+// aktualisiereKarte sie umbucht – nicht erst beim Öffnen oder beim nächsten Preisabruf. tabelle(id): Ausführungen
+// laut Tabelle oder undefined. Kennt die Tabelle die Karte nicht, wird nichts vermutet.
+export function veralteteNormale(stand, tabelle) {
+  return Object.values(stand.karten)
+    .filter((k) => VERALTET_NUR_NORMAL.has(k.setId) && k.varianten.normal > 0)
+    .filter((k) => {
+      const laut = tabelle(k.id);
+      return Array.isArray(laut) && laut.length > 0 && !laut.includes('normal');
+    })
+    .map((k) => k.id);
+}
+
 export function unvollstaendige(stand) {
   return Object.values(stand.karten).filter((k) => !k.verfuegbar.length).map((k) => k.id);
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stempel, merkmalSetzen, ersetzeStand, unvollstaendige, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, weitereVarianten, merkmalPruefen, setIdAusKartenId } from '../js/logik/sammlung.js';
+import { stempel, merkmalSetzen, ersetzeStand, unvollstaendige, veralteteNormale, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, weitereVarianten, merkmalPruefen, setIdAusKartenId } from '../js/logik/sammlung.js';
 
 const glurak = { id: 'sv03.5-006', name: 'Glurak-ex', nr: '006', setId: 'sv03.5', setName: '151', verfuegbar: ['holo'] };
 const bisasam = { id: 'sv03.5-001', name: 'Bisasam', nr: '001', setId: 'sv03.5', setName: '151', verfuegbar: ['normal', 'reverse'] };
@@ -365,4 +365,22 @@ test('Delta-Herrschaft: Normal wird nicht angeboten, wo es keins gibt', () => {
   setzeAnzahl(s, { id: 'me06-104', name: 'Maskeregen', setId: 'me06', verfuegbar: ['holo'] }, 'normal', 1, 1000);
   assert.deepEqual(angeboteneVarianten(['holo'], s.karten['me06-104']), ['normal', 'holo']);
   assert.deepEqual(weitereVarianten(['holo'], s.karten['me06-104']), ['reverse', 'firstEdition'], 'Set kommt aus der Karte');
+});
+
+test('veralteteNormale: nur Delta-Herrschaft-Karten mit Normal, die es laut Tabelle nicht als Normal gibt', () => {
+  const stand = leererStand();
+  const tab = { 'me06-011': ['holo', 'reverse'], 'me06-001': ['normal', 'reverse'], 'sv04-001': ['holo'] };
+  const tabelle = (id) => tab[id];
+  setzeAnzahl(stand, { id: 'me06-011', setId: 'me06', verfuegbar: ['normal'] }, 'normal', 2); // Altlast: umbuchen
+  setzeAnzahl(stand, { id: 'me06-001', setId: 'me06', verfuegbar: ['normal'] }, 'normal', 1); // Normal gibt es
+  setzeAnzahl(stand, { id: 'me06-050', setId: 'me06', verfuegbar: ['normal'] }, 'normal', 1); // Tabelle kennt sie nicht
+  setzeAnzahl(stand, { id: 'me06-012', setId: 'me06', verfuegbar: ['holo'] }, 'holo', 1); // kein Normal eingetragen
+  setzeAnzahl(stand, { id: 'sv04-001', setId: 'sv04', verfuegbar: ['normal'] }, 'normal', 1); // anderes Set: nie
+  assert.deepEqual(veralteteNormale(stand, tabelle), ['me06-011']);
+  // Leere Antwort der Tabelle zählt wie unbekannt
+  assert.deepEqual(veralteteNormale(stand, () => []), []);
+  // Nach dem Umbuchen (Kartendatenbank + Tabelle ohne Normal) ist die Karte keine Altlast mehr
+  aktualisiereKarte(stand, 'me06-011', { verfuegbar: ['holo', 'reverse'] }, null);
+  assert.equal(stand.karten['me06-011'].varianten.holo, 2);
+  assert.deepEqual(veralteteNormale(stand, tabelle), []);
 });

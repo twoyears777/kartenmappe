@@ -10,7 +10,7 @@ import { VARIANTEN, VARIANTEN_NAMEN, ZUSTAENDE } from './sammlung.js';
 import { stueckpreis, runden } from './preise.js';
 
 export const SPALTEN = [
-  'Name', 'Set', 'Kürzel', 'Nummer', 'Ausführung', 'Anzahl', 'Seltenheit', 'Stückpreis (€)', 'Wert (€)',
+  'Name', 'Set', 'Kürzel', 'Nummer', 'Kürzel + Nr.', 'Ausführung', 'Anzahl', 'Seltenheit', 'Stückpreis (€)', 'Wert (€)',
   'Zustand', 'Kaufpreis (€)', 'Kaufdatum', 'Erwerb', 'Notiz', 'Eingetragen am', 'TCGdex-ID',
 ];
 
@@ -21,6 +21,9 @@ const lokalDatum = (ms) => {
   const d = new Date(ms);
   return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
 };
+// „DLR 001“ wie unten links auf der Karte. Tabellenprogramme machen aus „001“ in der Spalte „Nummer“ die Zahl 1
+// (praktisch zum Sortieren); diese Spalte bleibt Text, mit führenden Nullen. Ohne Kürzel steht die Set-Kennung davor.
+const kennung = (vorne, nr) => (nr ? `${vorne || ''} ${nr}`.trim() : '');
 const erwerbText = (m) => (m.erwerb === 'gezogen' && m.aus ? `gezogen aus ${m.aus}` : m.erwerb || '');
 
 // Eine Zelle: Anführungszeichen, wenn nötig. Text, der mit = + - @ beginnt, würde ein Tabellenprogramm als Formel
@@ -44,8 +47,9 @@ export function tabellenZeilen(stand, { basis = 'trend', kuerzel = () => '' } = 
       const n = k.varianten?.[v] || 0;
       if (n <= 0) continue;
       const preis = stueckpreis(k.preis, v, basis);
+      const kz = kuerzel(k.setId) || '';
       const basisZeile = (anzahl, m) => [
-        k.name || k.id, k.setName || k.setId || '', kuerzel(k.setId) || '', k.nr || '', VARIANTEN_NAMEN[v], String(anzahl),
+        k.name || k.id, k.setName || k.setId || '', kz, k.nr || '', kennung(kz || k.setId, k.nr), VARIANTEN_NAMEN[v], String(anzahl),
         k.selten || '', zahl(preis), preis == null ? '' : zahl(preis * anzahl),
         m?.zustand ? `${m.zustand} (${ZUSTAENDE[m.zustand]})` : '', zahl(m?.kaufpreis), datum(m?.kaufdatum), m ? erwerbText(m) : '',
         m?.notiz || '', lokalDatum(k.seit), k.id,
