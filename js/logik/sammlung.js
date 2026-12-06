@@ -379,7 +379,10 @@ export function veralteteNormale(stand, tabelle) {
     .filter((k) => VERALTET_NUR_NORMAL.has(k.setId) && k.varianten.normal > 0)
     .filter((k) => {
       const laut = tabelle(k.id);
-      return Array.isArray(laut) && laut.length > 0 && !laut.includes('normal');
+      if (!Array.isArray(laut) || !laut.length || laut.includes('normal')) return false;
+      // Schon nach der Tabelle nachgeladen (verfuegbar enthält alles aus der Tabelle) und die Kartendatenbank kennt
+      // trotzdem Normal: Dann gibt es die Karte wohl als Normal – nicht bei jedem Start erneut fragen.
+      return !(k.verfuegbar.includes('normal') && laut.every((v) => k.verfuegbar.includes(v)));
     })
     .map((k) => k.id);
 }

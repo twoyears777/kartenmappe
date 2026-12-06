@@ -125,6 +125,7 @@ export async function vervollstaendigen() {
   try {
     // Ein laufender Preisabruf kennt neu eingetragene Karten nicht: erst abwarten, dann nachholen.
     while (preiseLaufen) await preiseLaufen.catch(() => {});
+    await altlastNachladen(); // vor der Schleife: was währenddessen eingetragen wird, holt die Schleife danach nach
     const versucht = new Set();
     for (;;) {
       const offen = unvollstaendige(stand).filter((id) => !versucht.has(id)).slice(0, 4);
@@ -147,7 +148,6 @@ export async function vervollstaendigen() {
       gedaechtnisFuettern(abrufe);
       if (fehler === offen.length) break; // offenbar kein Netz: später erneut
     }
-    await altlastNachladen();
   } finally {
     vervollstaendigenLaeuft = false;
   }
@@ -171,7 +171,13 @@ async function altlastNachladen() {
     ergebnisse.forEach((e, j) => {
       if (e.status === 'rejected') return void (fehler += 1);
       antworten += 1;
-      if (!e.value || !stand.karten[teil[j]]) return;
+      if (!stand.karten[teil[j]]) return;
+      if (!e.value) {
+        // Kennt die Kartendatenbank nicht (404): mit dem, was bekannt ist, abschließen – sonst bei jedem Start gefragt
+        aktualisiereKarte(stand, teil[j], { verfuegbar: api.variantenErgaenzt(teil[j], stand.karten[teil[j]].verfuegbar) }, null);
+        geaendert = true;
+        return;
+      }
       const preis = preisAusApi(e.value.pricing);
       aktualisiereKarte(stand, teil[j], api.infoAusApi(e.value), preis);
       if (preis) abrufe.push([teil[j], preis]);

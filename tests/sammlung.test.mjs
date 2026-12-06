@@ -383,4 +383,10 @@ test('veralteteNormale: nur Delta-Herrschaft-Karten mit Normal, die es laut Tabe
   aktualisiereKarte(stand, 'me06-011', { verfuegbar: ['holo', 'reverse'] }, null);
   assert.equal(stand.karten['me06-011'].varianten.holo, 2);
   assert.deepEqual(veralteteNormale(stand, tabelle), []);
+  // Kartendatenbank bestätigt Normal (verfuegbar = Datenbank + Tabelle): nicht bei jedem Start erneut fragen
+  setzeAnzahl(stand, { id: 'me06-011', setId: 'me06', verfuegbar: ['normal'] }, 'normal', 1);
+  assert.deepEqual(veralteteNormale(stand, tabelle), ['me06-011'], 'Altlast: verfuegbar nur „normal“');
+  aktualisiereKarte(stand, 'me06-011', { verfuegbar: ['normal', 'holo', 'reverse'] }, null);
+  assert.equal(stand.karten['me06-011'].varianten.normal, 1, 'Normal bleibt, die Datenbank kennt es');
+  assert.deepEqual(veralteteNormale(stand, tabelle), []);
 });

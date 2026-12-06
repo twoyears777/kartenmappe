@@ -551,6 +551,8 @@ async function altlastBeimStart(seite, bild, kontext) {
     abrufe.push(r.request().url());
     if (!netz) return r.abort('internetdisconnected');
     if (/me06-104$/.test(r.request().url())) return r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify(holoKarte) });
+    // DLR 105: laut Tabelle nur Holo, die Kartendatenbank kennt aber Normal – bleibt Normal, wird danach nicht mehr gefragt
+    if (/me06-105$/.test(r.request().url())) return r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify({ ...holoKarte, id: 'me06-105', localId: '105', name: 'Testkarte', variants: { normal: true, holo: true } }) });
     return r.fulfill({ status: 404, headers: CORS, body: '' });
   };
   await kontext.route(/api\.tcgdex\.net\/v2\/de\/cards\/me06-/, handler);
@@ -558,13 +560,18 @@ async function altlastBeimStart(seite, bild, kontext) {
   await seite.goto(URL_APP);
   await seite.evaluate((karten) => {
     localStorage.setItem('kartenmappe_stand', JSON.stringify({ version: 2, karten, verlauf: [], preiseStand: Date.now() }));
-  }, { 'me06-104': k('me06-104', 'Maskeregen', '104', { normal: 2 }, ['normal']), 'me06-001': k('me06-001', 'Skaraborn', '001', { normal: 1 }, ['normal']) });
+  }, {
+    'me06-104': k('me06-104', 'Maskeregen', '104', { normal: 2 }, ['normal']),
+    'me06-001': k('me06-001', 'Skaraborn', '001', { normal: 1 }, ['normal']),
+    'me06-105': k('me06-105', 'Testkarte', '105', { normal: 1 }, ['normal']),
+    'me06-106': k('me06-106', 'Unbekannt', '106', { normal: 1 }, ['normal']), // Kartendatenbank: 404
+  });
   // Erst ohne Netz: nichts ändert sich, nichts geht verloren, kein Fehler
   await seite.reload();
   await warteBis(seite, () => !!document.querySelector('#haupt')?.dataset.ansicht, null, 10000, 'App gestartet');
   await seite.waitForTimeout(1500);
   assert.deepEqual((await stand(seite)).karten['me06-104'].varianten, { normal: 2 }, 'ohne Netz unverändert');
-  assert.ok(abrufe.every((u) => /me06-104$/.test(u)), 'nur die Altlast-Karte wird abgefragt: ' + abrufe.join());
+  assert.ok(abrufe.every((u) => /me06-10[456]$/.test(u)), 'nur Altlast-Karten werden abgefragt: ' + abrufe.join());
   // Verbindung kommt zurück: wird nachgeholt, ohne Neustart
   netz = true;
   await seite.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -574,6 +581,10 @@ async function altlastBeimStart(seite, bild, kontext) {
   assert.ok(st.karten['me06-104'].geaendert > 1, 'zählt als Änderung (Abgleich)');
   assert.deepEqual(st.karten['me06-001'].varianten, { normal: 1 }, 'Skaraborn bleibt Normal');
   assert.ok(!abrufe.some((u) => /me06-001$/.test(u)), 'Skaraborn nicht abgefragt');
+  await warteBis(seite, () => JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['me06-106'].verfuegbar.includes('holo'), null, 10000, '404-Karte abgeschlossen');
+  const st2 = await stand(seite);
+  assert.deepEqual(st2.karten['me06-105'].varianten, { normal: 1 }, 'Datenbank kennt Normal: bleibt');
+  assert.deepEqual(st2.karten['me06-106'].varianten, { normal: 1 }, '404: nichts umgebucht');
   // Zweiter Start: nichts mehr zu tun, keine Abfrage
   const vorher = abrufe.length;
   await seite.reload();
