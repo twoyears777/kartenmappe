@@ -1,47 +1,24 @@
-# Nächstes Update: 0.9.0 – großes Update (Liste, wartet auf Freigabe der Punkte)
+# Nächstes Update: 0.9.0 – Foto-Scan, 3D-Ansicht, Etiketten, Pflege
 
-Status: **Liste gesammelt am 7.12.2026, Lukas wählt aus.** 0.8.2 ist veröffentlicht. „Text scannen“ (iOS) ist gestrichen (Lukas, 7.12.2026: unnötig, der Foto-Scan ersetzt es). Kein 0.8.3 mehr; alles kommt in ein großes 0.9.0.
+Status: **Auswahl von Lukas am 7.12.2026 getroffen (siehe unten); wartet auf sein Go für die Fassung unten.** 0.8.2 ist veröffentlicht. „Text scannen“ (iOS) ist gestrichen (Lukas, 7.12.2026: unnötig, der Foto-Scan ersetzt es). Kein 0.8.3 mehr; alles kommt in ein großes 0.9.0.
 
 Vorgehen: Zweig `v0.9.0`, gebaut in Zwischenständen (je Block Tests, Browser-Prüfung, unabhängige Durchsicht, Push auf den Zweig), veröffentlicht wird erst, wenn alles zusammen grün ist. Reihenfolge = Reihenfolge der Blöcke unten. Neue Felder im Speicherformat (Ort, Etiketten, verkauft, eigener Preis) kommen gebündelt in einer Formatänderung über `ergaenzen()`, mit Abgleich-Tests (Konto, zwei Geräte).
 
-Legende: **[Muss]** nötig/aufgeräumt, **[Empfohlen]** Vorschlag Claude, **[Optional]** nur auf Wunsch.
+Legende: **[Muss]** nötig/aufgeräumt, **[Empfohlen]** Vorschlag Cl## Umfang (Auswahl Lukas, 7.12.2026)
 
-## Die Liste
+Gestrichen von Lukas: Serienscan, Booster öffnen, Aufbewahrungsort, Mehrfachauswahl, verkauft/abgegeben, mehr Filter, Ordner-Ansicht, Fehlliste, Master-Set, eigener Preis, bewertete Karten.
 
-### A. Foto-Scan (Kern des Updates)
-1. **[Empfohlen]** Einzelscan: Foto → Name, Set, Nummer → Treffer bestätigen → eintragen. Einzelheiten unten.
-2. **[Empfohlen]** Serienscan: mehrere Karten hintereinander fotografieren, am Ende eine Liste zum Durchsehen und gemeinsam Eintragen.
-3. **[Empfohlen]** Booster öffnen: Serienscan mit Zusammenfassung „8 neu, 2 doppelt, Wert 3,40 €“; „gezogen aus <Set>“ wird automatisch eingetragen.
-4. **[Optional]** Ausführung vom Foto vorschlagen (Holo/Reverse). Nur Vorschlag, Bestätigung nötig – auf Fotos oft nicht sicher zu erkennen.
+1. **Einzelscan** – möglichst einfach, mit Kontrolle: Foto → Vorschlag (Bild der erkannten Karte, Name, Set, Nummer, Ausführung) → „Eintragen“ oder ändern. Bei Unsicherheit 2–3 Kandidaten zur Auswahl. Nichts ohne Bestätigung.
+2. **Holo/Reverse erkennen, das mit der Zeit besser wird:**
+   - Erst die Daten fragen: Gibt es die Karte laut Kartendatenbank/Tabelle nur in einer Ausführung, steht sie fest – kein Raten.
+   - Nur wenn mehrere möglich sind, entscheidet das Foto. Hinweis beim Fotografieren: Karte leicht schräg zum Licht halten, damit der Glanz sichtbar ist (Holo = Glanz im Bild, Reverse = Glanz um das Bild herum).
+   - „Lernen“: Claude wird nicht selbst trainiert. Stattdessen: Jede Korrektur (vorgeschlagen X, richtig Y, Set, Seltenheit, was das Modell gesehen hat) wird festgehalten. Die letzten Korrekturen gehen als Erfahrungswerte in die Anweisung an das Modell; bei jedem Update werte ich die Korrekturen aus und schärfe die Anweisung nach. Trefferquote wird in der App/im Bericht ausgewiesen.
+   - Offene Frage an Lukas: Korrekturen nur als Text speichern (Vorschlag), oder auch das Foto der falsch erkannten Karte auf dem Konto-Server behalten (hilft beim Nachschärfen mehr, ist aber eine neue Art gespeicherter Daten)?
+3. **3D-Ansicht der Karte** (neu, Wunsch Lukas): Im Kartenblatt Karte groß öffnen, mit dem Finger oder durch Kippen des iPhones (Bewegungssensor, iOS fragt einmal nach Erlaubnis) neigen und schwenken; Lichtreflex wandert mit, bei Holo/Reverse ein Glitzer-Effekt; Antippen dreht die Karte um. Rückseite: eigenes neutrales Design der Kartenmappe (die echte Pokémon-Rückseite ist geschützt und wird nicht nachgebaut). Nur CSS 3D und Gerätesensor, keine Bibliothek, großes Bild (`high.webp`), „Bewegung reduzieren“ wird respektiert.
+4. **Etiketten, schlicht:** im Kartenblatt eigene Schlagworte vergeben (mit Vorschlägen aus bisherigen). Datenmodell, Abgleich und Sicherung jetzt; Filter erst, wenn Lukas ihn möchte.
+5. **Pflege (alles):** Tabellen bei neuem Set neu erzeugen; offene Prüfung (Menü beim langen Drücken mit abweichenden Ausführungen); Etiketten + Scan-Korrekturen in Abgleich, Sicherung und CSV-Spalte „Etiketten“, alte Sicherungen bleiben lesbar; Konto-Server: Tabellen für Tagesgrenze und Korrekturen per Migration, danach Supabase-Hinweise (Advisors) prüfen; README, Hilfe-Texte, Datenschutz-Hinweis; Abnahme-Durchsicht am Ende (große Sammlung, Barrierefreiheit, hell/dunkel, ohne Netz).
 
-### B. Verwaltung der Sammlung
-5. **[Empfohlen]** Aufbewahrungsort je Exemplar („Ordner 2, Seite 14“, „Box Bulk“), mit Vorschlägen aus bisherigen Orten und Filter.
-6. **[Empfohlen]** Eigene Etiketten („Deck“, „Verkaufen“, „Für Max“, „Lieblinge“) mit Filter. Ersetzt die gestrichene Wunsch-/Tauschliste in allgemeiner Form.
-7. **[Empfohlen]** Mehrfachauswahl: mehrere Karten markieren → Ort setzen, Etikett vergeben, Zustand setzen, entfernen.
-8. **[Empfohlen]** Verkauft/abgegeben: beim Entfernen „verkauft für 12 €“ / „getauscht“ / „verschenkt“; fließt in „Einsatz und Gewinn“, bleibt im Verlauf sichtbar.
-9. **[Empfohlen]** Mehr Filter: Zustand, Ausführung (z. B. nur Reverse), Preisspanne, Kaufdatum, Ort, Etikett.
-10. **[Optional]** Ordner-Ansicht: ein Set als 9er-Seiten wie im Sammelordner, leere Plätze für fehlende Karten (Einsortieren).
-
-### C. Sets und Fortschritt
-11. **[Empfohlen]** Fehlliste teilen: je Set die fehlenden Karten als Text („DLR 012, 015, 031 …“) für Nachricht oder Börse. Nur Gerät, keine Abfragen.
-12. **[Empfohlen]** Master-Set-Fortschritt: wahlweise alle Ausführungen zählen (inkl. Reverse/Holo), nicht nur verschiedene Karten. Grundlage: Kartendatenbank + Ausführungstabelle.
-
-### D. Wert
-13. **[Empfohlen]** Eigener Preis von Hand: für Karten ohne Cardmarket-Preis oder Besonderes (signiert, Fehldruck). Wird in der App als „eigener Preis“ gekennzeichnet und zählt im Wert mit.
-14. **[Optional]** Bewertete Karten (PSA/CGC/BGS): Firma + Note je Exemplar, Wert über den eigenen Preis (es gibt keine freie Preisquelle für bewertete Karten).
-
-### E. Pflege und Technik (gehört dazu)
-15. **[Muss]** Kürzel- und Ausführungstabelle neu erzeugen, falls bis dahin ein neues Set erschienen ist.
-16. **[Muss]** Offene Prüfung aus den Durchsichten: Menü beim langen Drücken mit einer Karte, bei der Datenbank und Tabelle verschiedene Ausführungen kennen.
-17. **[Muss]** Neue Felder im Abgleich zwischen Geräten (Konto) und in Sicherung/Tabelle (CSV-Spalten Ort, Etiketten, eigener Preis, Bewertung); alte Sicherungen bleiben lesbar.
-18. **[Muss]** Konto-Server: neue Tabelle für die Scan-Tagesgrenze per Migration, danach Sicherheits- und Leistungshinweise von Supabase prüfen (Advisors).
-19. **[Muss]** README, Hilfe-Texte und Datenschutz-Hinweis (Foto geht an Anthropic) aktualisieren.
-20. **[Empfohlen]** Abnahme-Durchsicht am Ende wie bei 0.7.0: große Sammlung (Tempo), Barrierefreiheit, dunkel/hell, ohne Netz, mit allen neuen Funktionen.
-
-### Bewusst nicht auf der Liste
-- „Text scannen“ (gestrichen 7.12.2026), Wunsch-/Tauschliste (gestrichen 2.12.2026, Etiketten decken das ab), „Was kostet der Rest des Sets?“ (verworfen 3.12.2026: Massenabfragen bei TCGdex).
-- Preisalarm per Mitteilung: bräuchte einen Dienst, der im Hintergrund Preise abfragt (neuer Dienst + Massenabfragen).
-- Englische/japanische Karten: großer Umbau (Suche, Format, Sets) – eigenes Update danach, falls gewünscht.
+enes Update danach, falls gewünscht.
 
 ### A. Foto-Scan mit Claude – Einzelheiten (freigegeben von Lukas, 6.12.2026)
 
