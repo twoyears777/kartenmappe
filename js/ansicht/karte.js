@@ -1,6 +1,6 @@
 // Kartenblatt: Detailansicht einer Karte mit Preis und Anzahl je Variante.
 import * as api from '../daten/api.js';
-import { holeStand, anzahlSetzen, karteNachgeladen, merkmalAendern, etikettDazu, etikettEntfernen } from '../zustand.js';
+import { holeStand, anzahlSetzen, karteNachgeladen, merkmalAendern, etikettDazu, etikettEntfernen, karteMerken, karteZurueck } from '../zustand.js';
 import { VARIANTEN, VARIANTEN_NAMEN, ZUSTAENDE, ETIKETT_LAENGE, ETIKETTEN_JE_KARTE, angeboteneVarianten, weitereVarianten, freieVarianten, etikettVorschlaege } from '../logik/sammlung.js';
 import { preisAusApi, stueckpreis, preisWieNormal, kartenwert } from '../logik/preise.js';
 import { preisbasis } from '../daten/einstellungen.js';
@@ -44,7 +44,8 @@ export function einrichten(beimSchliessen) {
       const stelle = Number(e.target.closest('[data-angabe-weg]').dataset.angabeWeg);
       bearbeite = null;
       blatt.querySelector('#angabe-form')?.remove();
-      merkmalAendern(offeneId, stelle, null);
+      const vorher = karteMerken(offeneId);
+      if (merkmalAendern(offeneId, stelle, null)) rueckwegAnbieten('Angabe entfernt', vorher);
       return zeichnen();
     }
     const etikettWeg = e.target.closest('[data-etikett-weg]');
@@ -55,7 +56,16 @@ export function einrichten(beimSchliessen) {
     if (knopf && geladen) {
       const v = knopf.dataset.variante;
       const bisher = holeStand().karten[offeneId]?.varianten[v] || 0;
-      anzahlSetzen({ ...geladen.info, preis: geladen.preis }, v, bisher + (knopf.dataset.schritt === '-1' ? -1 : 1));
+      const weniger = knopf.dataset.schritt === '-1';
+      const vorher = weniger ? karteMerken(offeneId) : null;
+      anzahlSetzen({ ...geladen.info, preis: geladen.preis }, v, bisher + (weniger ? -1 : 1));
+      // Ein „−“ kann mehr mitnehmen als ein Exemplar: die Angaben dazu (Kaufpreis, Notiz) und, beim letzten, die
+      // Etiketten der Karte. Darum lässt es sich kurz zurücknehmen.
+      if (vorher) {
+        const jetzt = holeStand().karten[offeneId];
+        const mitAngabe = (jetzt?.merkmale.length || 0) < vorher.merkmale.length;
+        rueckwegAnbieten(jetzt ? `1 × ${VARIANTEN_NAMEN[v]} entfernt${mitAngabe ? ' (samt Angaben)' : ''}` : `${vorher.name} entfernt`, vorher);
+      }
     }
   });
   // Beim Tippen eines Etiketts nur die Vorschläge erneuern, nicht das ganze Blatt.
@@ -163,6 +173,12 @@ const huelle = (inhalt) => `<div class="blatt-inhalt" role="dialog" aria-modal="
 
 export function aktualisieren() {
   if (offeneId && geladen) zeichnen();
+}
+
+// Kurze Meldung mit „Rückgängig“: stellt die Karte so wieder her, wie sie vor dem Schritt war.
+function rueckwegAnbieten(text, vorher) {
+  if (!vorher) return;
+  melden(text, { text: 'Rückgängig', tun: () => melden(karteZurueck(vorher) ? 'Wiederhergestellt' : 'Das ließ sich nicht mehr zurücknehmen') });
 }
 
 function merkmalText(m) {

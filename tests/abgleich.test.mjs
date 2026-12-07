@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { zusammenfuehren, fingerabdruck } from '../js/logik/abgleich.js';
-import { leererStand, setzeAnzahl, ergaenzen, aktualisiereKarte, etikettenSetzen } from '../js/logik/sammlung.js';
+import { leererStand, setzeAnzahl, ergaenzen, aktualisiereKarte, etikettenSetzen, karteWiederherstellen } from '../js/logik/sammlung.js';
 
 const T = 1_800_000_000_000; // fester Zeitpunkt „jetzt“
 const kopie = (s) => JSON.parse(JSON.stringify(s));
@@ -444,4 +444,21 @@ test('Löschvermerke kurz vor dem Verfall: Geräte mit leicht verschiedenen Uhre
   assert.equal(konto.geschrieben, 1);
   await abgleichen(vor, wolke, () => spaet + 2 * 60 * 60 * 1000);
   assert.deepEqual(Object.keys(vor.stand.karten), []);
+});
+
+test('Rückgängig nach dem Entfernen: Die Karte bleibt mit Etiketten, auch wenn das Entfernen schon im Konto steht', () => {
+  const handy = leererStand();
+  setzeAnzahl(handy, A, 'holo', 1, T);
+  etikettenSetzen(handy, 'a-1', ['Tausch'], T + 1);
+  const rechner = kopie(handy);
+  const vorher = kopie(handy.karten['a-1']);
+  setzeAnzahl(handy, A, 'holo', 0, T + 10);
+  const konto = zusammenfuehren(rechner, handy, T + 11); // das Entfernen ist schon unterwegs
+  assert.equal(konto.karten['a-1'], undefined);
+  karteWiederherstellen(handy, vorher, T + 12);
+  for (const m of [zusammenfuehren(handy, konto, T + 20), zusammenfuehren(konto, handy, T + 20), zusammenfuehren(rechner, zusammenfuehren(konto, handy, T + 20), T + 21)]) {
+    assert.deepEqual(m.karten['a-1'].varianten, { holo: 1 });
+    assert.deepEqual(m.karten['a-1'].etiketten, ['Tausch']);
+    assert.equal(m.entfernt['a-1'], undefined);
+  }
 });

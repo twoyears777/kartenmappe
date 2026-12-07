@@ -314,6 +314,34 @@ export function setzeAnzahl(stand, info, variante, n, jetzt = Date.now()) {
   return stand;
 }
 
+// „Rückgängig“ nach einem „−“ oder dem Entfernen einer Angabe: stellt die Karte so wieder her, wie sie im
+// Schnappschuss (einer Kopie von stand.karten[id] von vor dem Schritt) war – Mengen, Angaben zu einzelnen Exemplaren
+// und, falls die Karte ganz entfernt war, auch ihre Etiketten. Das ist eine neue Handlung von jetzt (frische Stempel),
+// damit sie sich beim Abgleich gegen das Entfernen durchsetzt. Rückgabe: true, wenn sich etwas geändert hat.
+export function karteWiederherstellen(stand, schnappschuss, jetzt = Date.now()) {
+  const id = schnappschuss?.id;
+  if (!gueltigeId(id)) return false;
+  const geprueft = ergaenzen({ karten: { [id]: schnappschuss } }).karten;
+  if (!Object.hasOwn(geprueft, id)) return false;
+  const alt = geprueft[id];
+  const zeit = stempel(stand, id, jetzt);
+  const jetzige = stand.karten[id];
+  if (jetzige) {
+    // Die Karte gibt es noch (ein Exemplar weniger, eine Angabe entfernt): nur Mengen und Angaben zurücksetzen.
+    if (JSON.stringify([jetzige.varianten, jetzige.merkmale]) === JSON.stringify([alt.varianten, alt.merkmale])) return false;
+    jetzige.varianten = alt.varianten;
+    jetzige.merkmale = alt.merkmale;
+    if (jetzige.geraten && !jetzige.varianten[jetzige.geraten]) delete jetzige.geraten;
+    jetzige.geaendert = zeit;
+    return true;
+  }
+  // Die Karte war ganz weg: mit allem zurück. Etiketten gelten wieder ab jetzt.
+  stand.karten[id] = { ...alt, geaendert: zeit };
+  if (alt.etiketten?.length || alt.etikettenZeit || stand.entfernt[id]) stand.karten[id].etikettenZeit = zeit;
+  delete stand.entfernt[id];
+  return true;
+}
+
 // Angaben zu einem einzelnen Exemplar setzen, ändern oder entfernen.
 //   index: Stelle in karte.merkmale, oder null für eine neue Angabe.   daten: { v, zustand, kaufpreis, kaufdatum, erwerb, aus, notiz } oder null (entfernen)
 // Es kann je Variante höchstens so viele Angaben geben wie Exemplare. Rückgabe: true, wenn sich etwas geändert hat.

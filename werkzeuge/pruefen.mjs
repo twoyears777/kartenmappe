@@ -1702,6 +1702,16 @@ async function ordnungPruefen(seite, bild) {
   await seite.click('[data-angabe="1"]');
   await seite.click('[data-angabe-weg="1"]');
   assert.equal(await seite.locator('.merkmale li').count(), 1);
+  // Vertippt? „Rückgängig“ bringt die Angabe zurück – die Meldung liegt über dem Kartenblatt.
+  await seite.waitForFunction(() => /Angabe entfernt/.test(document.querySelector('.meldung.sichtbar')?.textContent || ''));
+  await bild('rueckgaengig-angabe');
+  await seite.click('.meldung button');
+  await seite.waitForFunction(() => document.querySelectorAll('.merkmale li').length === 2);
+  assert.equal((await stand(seite)).karten['sv03.5-004'].merkmale.length, 2);
+  assert.match(await text(seite, '.meldung'), /Wiederhergestellt/);
+  await seite.click('[data-angabe="1"]');
+  await seite.click('[data-angabe-weg="1"]');
+  assert.equal(await seite.locator('.merkmale li').count(), 1);
   await seite.click('[data-angabe="neu"]');
   await seite.fill('#angabe-form [name="kaufpreis"]', 'teuer');
   await seite.click('#angabe-form [type="submit"]');
@@ -1726,6 +1736,39 @@ async function ordnungPruefen(seite, bild) {
   // Ein Exemplar weniger: die überzählige Angabe verschwindet mit
   await seite.click('[data-variante="normal"][data-schritt="-1"]');
   assert.equal((await stand(seite)).karten['sv03.5-004'].merkmale.length, 1);
+  // … und kommt mit „Rückgängig“ samt Kaufpreis und Notiz zurück.
+  assert.match(await text(seite, '.meldung.sichtbar'), /1 × Normal entfernt \(samt Angaben\)/);
+  await seite.click('.meldung button');
+  await seite.waitForFunction(() => document.querySelectorAll('.merkmale li').length === 2);
+  s = await stand(seite);
+  assert.deepEqual(s.karten['sv03.5-004'].varianten, { normal: 2 });
+  assert.deepEqual(s.karten['sv03.5-004'].merkmale.map((m) => m.zustand), ['LP', 'PO']);
+  assert.equal(s.karten['sv03.5-004'].merkmale[0].notiz, 'vom <b>Flohmarkt</b>');
+  // Das letzte Exemplar: Die Karte verschwindet mit Angaben und Etiketten – „Rückgängig“ holt alles wieder.
+  await seite.fill('#etikett-neu', 'Tausch');
+  await seite.press('#etikett-neu', 'Enter');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 1);
+  await seite.click('[data-variante="normal"][data-schritt="-1"]');
+  await seite.click('[data-variante="normal"][data-schritt="-1"]');
+  await seite.waitForFunction(() => !JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['sv03.5-004']);
+  assert.ok((await stand(seite)).entfernt['sv03.5-004']);
+  assert.match(await text(seite, '.meldung.sichtbar'), /Glumanda entfernt/);
+  await bild('rueckgaengig-karte');
+  await seite.click('.meldung button');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 1);
+  s = await stand(seite);
+  assert.deepEqual(s.karten['sv03.5-004'].varianten, { normal: 1 });
+  assert.deepEqual(s.karten['sv03.5-004'].etiketten, ['Tausch']);
+  assert.deepEqual(s.karten['sv03.5-004'].merkmale.map((m) => m.zustand), ['LP']);
+  assert.equal(s.entfernt['sv03.5-004'], undefined);
+  assert.equal(await seite.locator('.merkmale li').count(), 1);
+  // Nach ein paar Sekunden ist der Knopf weg: Später lässt sich nichts mehr versehentlich zurückdrehen.
+  await seite.click('[data-variante="normal"][data-schritt="1"]');
+  await seite.click('[data-variante="normal"][data-schritt="-1"]');
+  await seite.waitForSelector('.meldung button');
+  await seite.mouse.move(5, 5);
+  await seite.evaluate(() => document.activeElement?.blur());
+  await seite.waitForSelector('.meldung button', { state: 'detached', timeout: 10000 });
   await seite.click('.blatt-zu');
   // Sets: Angefangene mit Wert, Rest nach Serien, keine Pocket-Sets
   const logoKaputt = (r) => r.fulfill({ status: 404, headers: CORS, body: '' });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stempel, merkmalSetzen, ersetzeStand, unvollstaendige, veralteteNormale, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, weitereVarianten, merkmalPruefen, setIdAusKartenId,
-  FORMAT, istNeuer, etikettPruefen, etikettenPruefen, etikettenSetzen, etikettHinzu, etikettWeg, alleEtiketten, etikettVorschlaege, ETIKETT_LAENGE, ETIKETTEN_JE_KARTE, gueltigeId, ID_LAENGE, inhalt } from '../js/logik/sammlung.js';
+  FORMAT, istNeuer, etikettPruefen, etikettenPruefen, etikettenSetzen, etikettHinzu, etikettWeg, alleEtiketten, etikettVorschlaege, ETIKETT_LAENGE, ETIKETTEN_JE_KARTE, gueltigeId, ID_LAENGE, inhalt, karteWiederherstellen } from '../js/logik/sammlung.js';
 
 const glurak = { id: 'sv03.5-006', name: 'Glurak-ex', nr: '006', setId: 'sv03.5', setName: '151', verfuegbar: ['holo'] };
 const bisasam = { id: 'sv03.5-001', name: 'Bisasam', nr: '001', setId: 'sv03.5', setName: '151', verfuegbar: ['normal', 'reverse'] };
@@ -632,4 +632,61 @@ test('inhalt: gleicher Inhalt trotz anderer Zeitstempel und Reihenfolge; jede ec
   const e = JSON.parse(JSON.stringify(a));
   merkmalSetzen(e, glurak.id, null, { v: 'holo', zustand: 'NM' }, 2000);
   assert.notEqual(inhalt(e), inhalt(a));
+});
+
+test('Rückgängig: Ein „−“ nimmt Angaben und (beim letzten Exemplar) Etiketten mit – der Schnappschuss bringt alles zurück', () => {
+  const kopie = (x) => JSON.parse(JSON.stringify(x));
+  const s = leererStand();
+  setzeAnzahl(s, glurak, 'holo', 2, 1000);
+  merkmalSetzen(s, glurak.id, null, { v: 'holo', zustand: 'NM', kaufpreis: 12.5, notiz: 'vom Flohmarkt' }, 1100);
+  merkmalSetzen(s, glurak.id, null, { v: 'holo', zustand: 'LP' }, 1200);
+  etikettenSetzen(s, glurak.id, ['Tausch'], 1300);
+  // 1) Ein Exemplar weniger: Die Angabe des zweiten Exemplars ist weg – und kommt wieder.
+  let vorher = kopie(s.karten[glurak.id]);
+  setzeAnzahl(s, glurak, 'holo', 1, 2000);
+  assert.equal(s.karten[glurak.id].merkmale.length, 1);
+  assert.equal(karteWiederherstellen(s, vorher, 2001), true);
+  assert.deepEqual(s.karten[glurak.id].varianten, { holo: 2 });
+  assert.deepEqual(s.karten[glurak.id].merkmale, vorher.merkmale);
+  assert.ok(s.karten[glurak.id].geaendert > 2000, 'gilt als neue Handlung');
+  assert.equal(s.karten[glurak.id].etikettenZeit, vorher.etikettenZeit, 'Etiketten waren nicht betroffen');
+  assert.equal(karteWiederherstellen(s, vorher, 2002), false, 'ein zweites Mal ändert nichts');
+  // 2) Eine Angabe entfernt.
+  vorher = kopie(s.karten[glurak.id]);
+  merkmalSetzen(s, glurak.id, 0, null, 3000);
+  assert.equal(s.karten[glurak.id].merkmale.length, 1);
+  assert.equal(karteWiederherstellen(s, vorher, 3001), true);
+  assert.equal(s.karten[glurak.id].merkmale[0].notiz, 'vom Flohmarkt');
+  // 3) Das letzte Exemplar: Karte, Angaben und Etiketten sind weg – und kommen wieder, ohne Löschvermerk.
+  setzeAnzahl(s, glurak, 'holo', 1, 4000);
+  vorher = kopie(s.karten[glurak.id]);
+  setzeAnzahl(s, glurak, 'holo', 0, 5000);
+  assert.equal(s.karten[glurak.id], undefined);
+  assert.equal(karteWiederherstellen(s, vorher, 5001), true);
+  const k = s.karten[glurak.id];
+  assert.deepEqual(k.varianten, { holo: 1 });
+  assert.deepEqual(k.etiketten, ['Tausch']);
+  assert.equal(k.merkmale.length, 1);
+  assert.equal(k.seit, 1000, 'der Hinzufüge-Zeitpunkt bleibt der alte');
+  assert.equal(s.entfernt[glurak.id], undefined);
+  assert.ok(k.geaendert > 5000 && k.etikettenZeit > 5000);
+  // Die Uhr des Geräts geht nach: Die Wiederherstellung liegt trotzdem nach dem Entfernen.
+  setzeAnzahl(s, glurak, 'holo', 0, 9000);
+  assert.equal(karteWiederherstellen(s, vorher, 10), true);
+  assert.ok(s.karten[glurak.id].geaendert > 9000);
+});
+
+test('Rückgängig: Unsinn als Schnappschuss ändert nichts; eine inzwischen neu eingetragene Karte verliert nichts außer der Menge', () => {
+  const s = leererStand();
+  setzeAnzahl(s, bisasam, 'normal', 1, 1000);
+  const davor = JSON.stringify(s);
+  for (const unsinn of [null, undefined, 7, 'x', {}, { id: 'constructor', varianten: { normal: 1 } }, { id: bisasam.id, varianten: {} }]) {
+    assert.equal(karteWiederherstellen(s, unsinn, 2000), false);
+  }
+  assert.equal(JSON.stringify(s), davor);
+  // Schnappschuss mit fremden Feldern und unbekannter Ausführung: nur Geprüftes kommt in den Stand.
+  setzeAnzahl(s, bisasam, 'normal', 0, 3000);
+  assert.equal(karteWiederherstellen(s, { id: bisasam.id, name: 'Bisasam', varianten: { normal: 1, gold: 5 }, fremd: '<b>' }, 3001), true);
+  assert.deepEqual(s.karten[bisasam.id].varianten, { normal: 1 });
+  assert.equal(s.karten[bisasam.id].fremd, undefined);
 });

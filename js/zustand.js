@@ -1,5 +1,5 @@
 // Zentraler Zustand: Sammlung laden, ändern, speichern, Ansichten benachrichtigen.
-import { merkmalSetzen, etikettHinzu, etikettWeg, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, veralteteNormale, ersetzeStand } from './logik/sammlung.js';
+import { merkmalSetzen, etikettHinzu, etikettWeg, karteWiederherstellen, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, veralteteNormale, ersetzeStand } from './logik/sammlung.js';
 import { zusammenfuehren } from './logik/abgleich.js';
 import { vorErsterBegegnung } from './logik/abgleich-ablauf.js';
 import { preisAusApi, verlaufEintragen, datumHeute } from './logik/preise.js';
@@ -136,6 +136,15 @@ export function etikettEntfernen(id, name) {
 // Angaben zu einem Exemplar setzen (index null = neu, daten null = entfernen). Rückgabe: true, wenn gespeichert.
 export function merkmalAendern(id, index, daten) {
   if (!merkmalSetzen(stand, id, index, daten)) return false;
+  sichern();
+  return true;
+}
+
+// Für „Rückgängig“: eine Kopie der Karte, wie sie jetzt ist (null, wenn es sie nicht gibt) …
+export const karteMerken = (id) => (stand.karten[id] ? JSON.parse(JSON.stringify(stand.karten[id])) : null);
+// … und der Weg zurück dorthin. Rückgabe: true, wenn etwas wiederhergestellt wurde.
+export function karteZurueck(schnappschuss) {
+  if (!schnappschuss || !karteWiederherstellen(stand, schnappschuss)) return false;
   sichern();
   return true;
 }
