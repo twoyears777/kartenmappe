@@ -332,3 +332,59 @@ label.textknopf { display: inline-block; }
 .scan-raster { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 16px; }
 .scan-wahl { display: block; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .scan-wahl .kachel-bild { pointer-events: none; }
+
+/* 3D-Ansicht der Karte (seit 0.9.0). Liegt über dem Kartenblatt und ist immer dunkel – wie ein Lichtkasten. */
+button.blatt-bild { border: 0; font: inherit; cursor: zoom-in; }
+.bild-ansehen {
+  position: absolute; right: 8px; bottom: 8px; z-index: 1; padding: 3px 10px; border-radius: 999px;
+  background: rgb(15 12 5 / 62%); color: #fff; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.01em;
+}
+.karte3d {
+  --grund: #16150f; --flaeche: #211f18; --tinte: #f1ece0; --leise: #a8a190; --linie: #37342a; --akzent: #ee6a5b; --akzent-tinte: #1b0b09;
+  position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; color: var(--tinte); color-scheme: dark;
+  background: #0c0a06; overscroll-behavior: contain; /* deckend: Das Kartenblatt darunter soll nicht durchscheinen */
+}
+.karte3d[hidden] { display: none; }
+.k3-zu { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: 14px; float: none; margin: 0; z-index: 2; }
+.k3-buehne {
+  flex: 1; min-height: 0; display: grid; place-items: center; padding: calc(env(safe-area-inset-top) + 60px) 16px 8px;
+  perspective: 1100px; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: grab;
+  container-type: size; /* die Karte richtet sich nach dem Platz, den die Bühne wirklich hat (auch bei großer Schrift) */
+}
+.k3-karte {
+  /* Erst eine Größe für ältere Browser, dann die genaue: so groß, wie Breite und Höhe der Bühne es erlauben. */
+  position: relative; aspect-ratio: 63 / 88; width: min(78vw, 400px, calc((100vh - 290px) * 63 / 88)); width: min(88cqw, 400px, calc(92cqh * 63 / 88));
+  transform-style: preserve-3d; transform: rotateX(var(--kx, 0deg)) rotateY(var(--ky, 0deg)); will-change: transform;
+}
+.k3-seite {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 16px; text-align: center;
+  border-radius: 4.5% / 3.2%; background: var(--linie); color: var(--tinte); box-shadow: 0 18px 50px rgb(0 0 0 / 55%);
+  -webkit-backface-visibility: hidden; backface-visibility: hidden; isolation: isolate;
+}
+.k3-seite img, .k3-seite svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.k3-hinten { transform: rotateY(180deg); }
+.k3-licht, .k3-folie { position: absolute; inset: 0; pointer-events: none; }
+/* Lichtreflex: ein weicher heller Fleck, der mit der Neigung wandert (--lx, --ly, --ls setzt js/ansicht/karte3d.js). */
+.k3-licht { background: radial-gradient(circle at var(--lx, 50%) var(--ly, 50%), rgb(255 255 255 / calc(var(--ls, 0.12) * 0.6)), rgb(255 255 255 / 0%) 62%); }
+/* Folie: Regenbogenstreifen, die mit dem Licht über die Karte ziehen. Wo sie liegen, sagt data-folie. */
+.k3-folie {
+  opacity: 0; mix-blend-mode: color-dodge;
+  background:
+    linear-gradient(115deg, rgb(255 255 255 / 0%) 22%, rgb(255 90 130 / 55%) 34%, rgb(255 220 100 / 55%) 42%, rgb(100 255 180 / 55%) 50%, rgb(90 180 255 / 55%) 58%, rgb(190 120 255 / 55%) 66%, rgb(255 255 255 / 0%) 78%),
+    repeating-linear-gradient(65deg, rgb(255 255 255 / 0%) 0 6px, rgb(255 255 255 / 9%) 6px 8px);
+  background-size: 260% 260%, auto; background-position: var(--lx, 50%) var(--ly, 50%), 0 0;
+}
+.k3-karte[data-folie="flaeche"] .k3-folie, .k3-karte[data-folie="bild"] .k3-folie, .k3-karte[data-folie="umBild"] .k3-folie { opacity: calc(0.3 + var(--ls, 0.12) * 0.9); }
+/* Das Illustrationsbild einer gewöhnlichen Karte: oberes Drittel bis zur Mitte, mit schmalem Rand (Annäherung). */
+.k3-karte[data-folie="bild"] .k3-folie { clip-path: inset(11.5% 7.5% 49% 7.5%); }
+.k3-karte[data-folie="umBild"] .k3-folie { clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 7.5% 11.5%, 92.5% 11.5%, 92.5% 51%, 7.5% 51%, 7.5% 11.5%); }
+.k3-leiste { padding: 4px 16px calc(env(safe-area-inset-bottom) + 14px); text-align: center; }
+.k3-leiste p { margin: 8px 0; }
+.k3-hilfe { color: var(--leise); font-size: 0.9rem; }
+.k3-wahl { justify-content: center; margin-bottom: 8px; }
+.k3-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Nur in Ruhe und beim Umdrehen gleitet die Karte; solange der Finger sie führt, folgt sie ohne Verzögerung. */
+  .k3-karte.k3-ruhe { transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+}
+

@@ -1711,6 +1711,8 @@ async function barrierefreiheit(seite, bild) {
     ['Mehr', '#/mehr', '.tabs [aria-current]'],
     ['Kartenblatt', '#/sammlung/karte/sv03.5-006', '.varianten'],
     ['Angabe bearbeiten', null, '#angabe-form', () => seite.click('[data-angabe="0"]')],
+    ['Foto-Scan ohne Konto', '#/suche', '#scanblatt h2', () => seite.click('[data-scan-start]')],
+    ['3D-Ansicht', '#/sammlung/karte/sv03.5-004', '#karte3d .k3-karte', async () => { await seite.waitForSelector('[data-3d]'); await seite.click('[data-3d]'); }],
   ];
   const alle = [];
   await seite.reload();
@@ -1726,7 +1728,7 @@ async function barrierefreiheit(seite, bild) {
     await seite.waitForTimeout(150);
     const breite = await seite.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     if (breite > 1) alle.push(`${name}: bei großer Schrift ${breite}px zu breit`);
-    if (name === 'Sammlung' || name === 'Kartenblatt') await bild('gross-schrift-' + name.toLowerCase());
+    if (name === 'Sammlung' || name === 'Kartenblatt' || name === '3D-Ansicht') await bild('gross-schrift-' + name.toLowerCase());
     await stil.evaluate((e) => e.remove());
   }
   assert.deepEqual(alle, [], 'Mängel bei der Barrierefreiheit:\n' + alle.join('\n'));
@@ -2096,6 +2098,155 @@ async function fotoScan(seite, bild, kontext) {
   seite.off('request', merkeMeldung);
 }
 
+// ---------- 3D-Ansicht der Karte: öffnen, mit dem Finger neigen, umdrehen, Ausführung wählen, schließen ----------
+async function karte3dPruefen(seite, bild) {
+  const eig = (name) => seite.evaluate((n) => document.querySelector('#karte3d .k3-karte').style.getPropertyValue(n), name);
+  const grad = async (name) => parseFloat(await eig(name));
+  const mitte = async () => {
+    const r = await seite.locator('#karte3d .k3-karte').boundingBox();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, b: r.width, h: r.height };
+  };
+  const folie = () => seite.getAttribute('#karte3d .k3-karte', 'data-folie');
+  const gewaehlt = () => seite.$$eval('#karte3d [data-variante]', (l) => l.map((e) => [e.dataset.variante, e.getAttribute('aria-pressed')]));
+
+  // Glumanda: gibt es als Normal, Holo und Reverse. Eine Reverse eintragen – damit beginnt die Ansicht.
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-004');
+  await seite.waitForSelector('#blatt [data-variante="reverse"][data-schritt="1"]');
+  assert.equal(await seite.getAttribute('#blatt [data-3d]', 'aria-label'), 'Glumanda groß ansehen, neigen und umdrehen');
+  await seite.click('#blatt [data-variante="reverse"][data-schritt="1"]');
+  await seite.waitForFunction(() => document.querySelector('#blatt output[aria-label="Anzahl Reverse Holo"]')?.textContent === '1');
+  assert.equal(await seite.locator('#karte3d').isHidden(), true);
+  await seite.click('#blatt [data-3d]');
+  await seite.waitForSelector('#karte3d .k3-karte');
+  assert.equal(await seite.getAttribute('#karte3d', 'role'), 'dialog');
+  assert.equal(await seite.getAttribute('#karte3d', 'aria-label'), 'Glumanda ansehen');
+  assert.equal(await seite.evaluate(() => document.activeElement?.matches('#karte3d [data-zu]')), true, 'der Fokus liegt in der Ansicht');
+  assert.equal(await seite.evaluate(() => document.querySelector('#blatt').inert), true, 'das Kartenblatt darunter ist gesperrt');
+  assert.deepEqual(await gewaehlt(), [['normal', 'false'], ['holo', 'false'], ['reverse', 'true']], 'beginnt mit der eigenen Ausführung');
+  assert.equal(await folie(), 'umBild');
+  await seite.waitForFunction(() => { const b = document.querySelector('#karte3d .k3-vorn img'); return b && b.complete && b.naturalWidth > 0; }, null, { timeout: 15000 });
+  assert.match(await seite.getAttribute('#karte3d .k3-vorn img', 'src'), /sv03\.5\/004\/high\.webp$/, 'das große Bild');
+  // In Ruhe: flach, Reflex in der Mitte
+  assert.equal(await grad('--kx'), 0);
+  assert.equal(await grad('--ky'), 0);
+  assert.equal(await eig('--lx'), '50%');
+
+  // Ausführung wählen ändert, wo die Karte glitzert
+  await seite.click('#karte3d [data-variante="holo"]');
+  assert.equal(await folie(), 'bild', 'Holo einer gewöhnlichen Karte: nur das Bild');
+  assert.notEqual(await seite.$eval('#karte3d .k3-folie', (e) => getComputedStyle(e).clipPath), 'none');
+  assert.ok(Number(await seite.$eval('#karte3d .k3-folie', (e) => getComputedStyle(e).opacity)) > 0.2);
+  await seite.click('#karte3d [data-variante="normal"]');
+  assert.equal(await folie(), 'keine');
+  assert.equal(await seite.$eval('#karte3d .k3-folie', (e) => getComputedStyle(e).opacity), '0', 'Normal glitzert nicht');
+  await seite.click('#karte3d [data-variante="reverse"]');
+  assert.deepEqual(await gewaehlt(), [['normal', 'false'], ['holo', 'false'], ['reverse', 'true']]);
+
+  // Neigen: Die Karte folgt dem Finger, der Reflex wandert, beim Loslassen kehrt sie zurück – ohne sich umzudrehen
+  const m = await mitte();
+  await seite.mouse.move(m.x, m.y);
+  await seite.mouse.down();
+  await seite.mouse.move(m.x + m.b / 4, m.y - m.h / 8, { steps: 6 });
+  await seite.waitForFunction(() => parseFloat(document.querySelector('#karte3d .k3-karte').style.getPropertyValue('--ky')) > 5);
+  const [kx, ky] = [await grad('--kx'), await grad('--ky')];
+  assert.ok(ky > 10 && ky <= 26, 'nach rechts gezogen: Drehung um die senkrechte Achse, ' + ky);
+  assert.ok(kx > 3 && kx <= 26, 'nach oben gezogen: Drehung um die waagerechte Achse, ' + kx);
+  assert.ok(parseFloat(await eig('--lx')) < 50, 'der Reflex wandert der Neigung entgegen');
+  assert.ok(Number(await eig('--ls')) > 0.3, 'geneigt ist der Reflex stärker');
+  assert.equal(await seite.$eval('#karte3d .k3-karte', (e) => e.classList.contains('k3-ruhe')), false, 'unter dem Finger folgt die Karte ohne Verzögerung');
+  assert.match(await seite.$eval('#karte3d .k3-karte', (e) => getComputedStyle(e).transform), /^matrix3d/);
+  await bild('karte3d-geneigt');
+  // weit über den Rand hinaus: nicht mehr als die Grenze
+  await seite.mouse.move(m.x + 2000, m.y + 2000, { steps: 3 });
+  await seite.waitForFunction(() => parseFloat(document.querySelector('#karte3d .k3-karte').style.getPropertyValue('--ky')) === 26);
+  assert.equal(await grad('--kx'), -26);
+  await seite.mouse.up();
+  await seite.waitForFunction(() => parseFloat(document.querySelector('#karte3d .k3-karte').style.getPropertyValue('--ky')) === 0);
+  assert.equal(await grad('--kx'), 0);
+  assert.equal(await seite.getAttribute('#karte3d [data-drehen]', 'aria-pressed'), 'false', 'Ziehen dreht die Karte nicht um');
+
+  // Antippen dreht um: Rückseite der Kartenmappe
+  await seite.mouse.click(m.x, m.y);
+  await seite.waitForFunction(() => parseFloat(document.querySelector('#karte3d .k3-karte').style.getPropertyValue('--ky')) === 180);
+  assert.equal(await seite.getAttribute('#karte3d [data-drehen]', 'aria-pressed'), 'true');
+  assert.equal(await text(seite, '#karte3d .k3-status'), 'Rückseite');
+  assert.match(await seite.$eval('#karte3d .k3-hinten svg text', (e) => e.textContent), /Kartenmappe/, 'eigene Rückseite');
+  await seite.waitForTimeout(600);
+  await bild('karte3d-rueckseite');
+  // Neben die Karte getippt: nichts passiert (weder Umdrehen noch Schließen)
+  await seite.mouse.click(m.x - m.b / 2 - 12, m.y);
+  await seite.waitForTimeout(100);
+  assert.equal(await grad('--ky'), 180);
+  assert.equal(await seite.locator('#karte3d').isVisible(), true);
+  // Knopf „Umdrehen“ (für Tastatur und VoiceOver) dreht zurück
+  await seite.focus('#karte3d [data-drehen]');
+  await seite.keyboard.press('Enter');
+  await seite.waitForFunction(() => parseFloat(document.querySelector('#karte3d .k3-karte').style.getPropertyValue('--ky')) === 0);
+  assert.equal(await text(seite, '#karte3d .k3-status'), 'Vorderseite');
+
+  // Mit einem echten Finger (Berührung): antippen dreht ebenfalls um
+  await seite.touchscreen.tap(m.x, m.y);
+  await seite.waitForFunction(() => parseFloat(document.querySelector('#karte3d .k3-karte').style.getPropertyValue('--ky')) === 180);
+  await seite.touchscreen.tap(m.x, m.y);
+  await seite.waitForFunction(() => parseFloat(document.querySelector('#karte3d .k3-karte').style.getPropertyValue('--ky')) === 0);
+
+  // Bewegung: gleitet in die Ruhelage – außer bei „Bewegung reduzieren“
+  assert.equal(await seite.$eval('#karte3d .k3-karte', (e) => getComputedStyle(e).transitionDuration), '0.45s');
+  await seite.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await seite.$eval('#karte3d .k3-karte', (e) => getComputedStyle(e).transitionDuration), '0s', '„Bewegung reduzieren“ wird beachtet');
+  await seite.emulateMedia({ reducedMotion: 'no-preference' });
+
+  // Escape schließt nur die Ansicht; das Kartenblatt bleibt und bekommt den Fokus zurück
+  await seite.keyboard.press('Escape');
+  assert.equal(await seite.locator('#karte3d').isHidden(), true);
+  assert.equal(await seite.locator('#blatt').isVisible(), true, 'das Kartenblatt bleibt offen');
+  assert.ok(seite.url().includes('/karte/sv03.5-004'));
+  assert.equal(await seite.evaluate(() => document.querySelector('#blatt').inert), false);
+  assert.equal(await seite.evaluate(() => document.activeElement?.matches('#blatt [data-3d]')), true, 'der Fokus kehrt zum Bild zurück');
+  assert.deepEqual((await stand(seite)).karten['sv03.5-004'].varianten, { reverse: 1 }, 'die Ansicht ändert nichts an der Sammlung');
+
+  // Das Blatt zeichnet sich neu, während die Ansicht offen ist (z. B. Abgleich): Die Ansicht bleibt stehen
+  await seite.click('#blatt [data-3d]');
+  await seite.waitForSelector('#karte3d .k3-karte');
+  await seite.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'kartenmappe_stand', newValue: localStorage.getItem('kartenmappe_stand') })));
+  await seite.waitForTimeout(200);
+  assert.equal(await seite.locator('#karte3d .k3-karte').isVisible(), true);
+  // „×“ schließt; ein Seitenwechsel schließt Ansicht und Blatt und gibt die Seite wieder frei
+  await seite.click('#karte3d [data-zu]');
+  assert.equal(await seite.locator('#karte3d').isHidden(), true);
+  await seite.click('#blatt [data-3d]');
+  await seite.waitForSelector('#karte3d .k3-karte');
+  await seite.evaluate(() => { location.hash = '#/sets'; });
+  await seite.waitForSelector('.setzeile');
+  assert.equal(await seite.locator('#karte3d').isHidden(), true);
+  assert.equal(await seite.locator('#blatt').isHidden(), true);
+  assert.equal(await seite.evaluate(() => document.querySelector('#haupt').inert), false);
+  assert.equal(await seite.evaluate(() => document.querySelector('#blatt').inert), false);
+
+  // Karte mit nur einer Ausführung (Glurak-ex, Holo): keine Auswahl, die ganze Fläche glitzert
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-006');
+  await seite.waitForSelector('#blatt [data-variante="holo"]');
+  await seite.click('#blatt [data-3d]');
+  await seite.waitForSelector('#karte3d .k3-karte');
+  assert.equal(await seite.$('#karte3d [data-variante]'), null);
+  assert.equal(await folie(), 'flaeche');
+  await bild('karte3d');
+  await seite.keyboard.press('Escape');
+
+  // Kein Bild ladbar: Der Name bleibt stehen, die Ansicht funktioniert trotzdem
+  const keinBild = (r) => r.abort();
+  await seite.context().route(/assets\.tcgdex\.net/, keinBild);
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-001');
+  await seite.waitForSelector('#blatt [data-variante="normal"]');
+  await seite.click('#blatt [data-3d]');
+  await seite.waitForSelector('#karte3d .k3-karte');
+  await seite.waitForFunction(() => !document.querySelector('#karte3d .k3-vorn img'), null, { timeout: 15000 });
+  assert.equal(await text(seite, '#karte3d .k3-vorn span'), 'Bisasam');
+  await seite.context().unroute(/assets\.tcgdex\.net/, keinBild);
+  await seite.keyboard.press('Escape');
+  assert.equal(await seite.locator('#karte3d').isHidden(), true);
+}
+
 await pruefung('Rundgang', rundgang);
 await pruefung('Rundgang dunkel', rundgang, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Rundgang breit', rundgang, { viewport: { width: 1100, height: 800 } });
@@ -2123,6 +2274,8 @@ await pruefung('Große Sammlung', grosseSammlung);
 await pruefung('Diagramm mit dem Finger', diagrammFinger);
 await pruefung('Barrierefreiheit', barrierefreiheit);
 await pruefung('Barrierefreiheit dunkel', barrierefreiheit, { ...HANDY, colorScheme: 'dark' });
+await pruefung('3D-Ansicht', karte3dPruefen);
+await pruefung('3D-Ansicht dunkel', karte3dPruefen, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Foto-Scan', fotoScan);
 // Die dunkle Fassung nur mit nachgebautem Konto-Server: Jedes Wegwerf-Konto zählt bei der echten Registrierung mit (5 je Stunde).
 if (!KONTO_ECHT) await pruefung('Foto-Scan dunkel', fotoScan, { ...HANDY, colorScheme: 'dark' });

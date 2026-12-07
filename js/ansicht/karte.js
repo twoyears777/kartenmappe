@@ -5,6 +5,7 @@ import { VARIANTEN, VARIANTEN_NAMEN, ZUSTAENDE, angeboteneVarianten, weitereVari
 import { preisAusApi, stueckpreis, preisWieNormal, kartenwert } from '../logik/preise.js';
 import { preisbasis } from '../daten/einstellungen.js';
 import { esc, euro, datumKurz, fehlerText, melden } from './hilfen.js';
+import * as ansicht3d from './karte3d.js';
 
 let blatt = null;
 let offeneId = null;
@@ -18,8 +19,10 @@ let bearbeiteZahl = 0; // Zahl der Angaben, als das Bearbeiten begann (ändert s
 export function einrichten(beimSchliessen) {
   schliessen = beimSchliessen;
   blatt = document.querySelector('#blatt');
+  ansicht3d.einrichten();
   blatt.addEventListener('click', (e) => {
     if (e.target === blatt || e.target.closest('[data-zu]')) return schliessen();
+    if (e.target.closest('[data-3d]') && geladen) return grossZeigen();
     if (e.target.closest('#blatt-nochmal')) {
       const id = offeneId;
       offeneId = null;
@@ -78,13 +81,17 @@ export function einrichten(beimSchliessen) {
     zeichnen();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && offeneId) schliessen();
+    if (e.key !== 'Escape' || !offeneId) return;
+    // Liegt die 3D-Ansicht über dem Blatt, schließt „Escape“ nur sie.
+    if (ansicht3d.istOffen()) ansicht3d.schliessen();
+    else schliessen();
   });
 }
 
 export async function zeigen(id) {
   if (!id) {
     if (!offeneId && blatt.hidden) return;
+    ansicht3d.schliessen();
     offeneId = null;
     geladen = null;
     bearbeite = null;
@@ -194,23 +201,44 @@ function weitereHinweis(verfuegbar) {
   return `Die Kartendatenbank kennt diese Karte nur als ${liste}. Ihre Angaben sind aber nicht immer vollständig – ${bitte}`;
 }
 
+// Bilder der Karte in der Reihenfolge, in der sie versucht werden: großes deutsches Bild, kleines deutsches (liegt
+// für eigene Karten auf dem Gerät, hilft also auch bei gestörter Kartendatenbank), dann dasselbe auf Englisch.
+// Lädt nichts davon, bleibt der Name stehen.
+function bilderKette(info) {
+  const ersatzId = api.ersatzBildFuer(info.setId, info.nr);
+  return [api.bildUrl(info.bild, 'high'), api.bildUrl(info.bild, 'low'), api.bildUrl(ersatzId, 'high'), api.bildUrl(ersatzId, 'low')].filter(Boolean);
+}
+
+// Was es von der Karte gibt. Noch nie nachgeladen (z. B. ohne Netz eingetragen): Für die Anzeige hilft die mitgelieferte
+// Tabelle. Nur für die Anzeige – gespeichert wird sie so nicht, sonst gälte die Karte als nachgeladen und bekäme keinen Preis.
+const bekannteVarianten = (info) => (info.verfuegbar?.length ? info.verfuegbar : api.tabellenVarianten(info.id) || []);
+
+// Karte groß ansehen, neigen und umdrehen (3D-Ansicht).
+function grossZeigen() {
+  const { info } = geladen;
+  const eigene = holeStand().karten[info.id];
+  ansicht3d.oeffnen({
+    name: info.name,
+    selten: info.selten,
+    bilder: bilderKette(info),
+    varianten: angeboteneVarianten(bekannteVarianten(info), eigene),
+    eigene: eigene?.varianten,
+    zurueck: () => blatt.querySelector('[data-3d]') || blatt.querySelector('.blatt-zu'),
+  });
+}
+
 function zeichnen() {
   const { info, voll, offline } = geladen;
   const eigene = holeStand().karten[info.id];
   // Der Preis der eigenen Karte ist der frischeste (z. B. nach „Preise aktualisieren“ bei offenem Blatt).
   const preis = eigene?.preis || geladen.preis;
-  const ersatzId = api.ersatzBildFuer(info.setId, info.nr);
   const deutsch = api.bildUrl(info.bild, 'high');
-  // Reihenfolge: großes deutsches Bild, kleines deutsches (liegt für eigene Karten auf dem Gerät, hilft also auch
-  // bei gestörter Kartendatenbank), dann dasselbe auf Englisch. Lädt nichts davon, bleibt der Name stehen.
-  const kette = [deutsch, api.bildUrl(info.bild, 'low'), api.bildUrl(ersatzId, 'high'), api.bildUrl(ersatzId, 'low')].filter(Boolean);
+  const kette = bilderKette(info);
   const bild = kette[0];
   const englisch = !deutsch && kette.length > 0;
   const beiFehler = "var e=(this.dataset.ersatz||'').split(' ').filter(Boolean);if(e.length){this.dataset.ersatz=e.slice(1).join(' ');this.src=e[0]}else{this.remove()}";
   const offiziell = Math.max(0, Math.floor(Number(voll?.set?.cardCount?.official) || 0));
-  // Noch nie nachgeladen (z. B. ohne Netz eingetragen): Für die Anzeige hilft die mitgelieferte Tabelle.
-  // Nur für die Anzeige – gespeichert wird sie so nicht, sonst gälte die Karte als nachgeladen und bekäme keinen Preis.
-  const bekannt = info.verfuegbar?.length ? info.verfuegbar : api.tabellenVarianten(info.id) || [];
+  const bekannt = bekannteVarianten(info);
   const angeboten = angeboteneVarianten(bekannt, eigene);
   const weitere = weitereVarianten(bekannt, eigene, info.setId);
   // Feste Reihenfolge, damit nichts springt, wenn eine weitere Ausführung eingetragen wird.
@@ -238,7 +266,7 @@ function zeichnen() {
   const fokusWahl = fokus ? `[data-variante="${fokus.dataset.variante}"][data-schritt="${fokus.dataset.schritt}"]` : null;
   blatt.innerHTML = huelle(`
     ${bild
-      ? `<div class="blatt-bild"><span>${esc(info.name)}</span><img src="${esc(bild)}"${kette.length > 1 ? ` data-ersatz="${esc(kette.slice(1).join(' '))}"` : ''} alt="${esc(info.name)}" onerror="${beiFehler}"></div>${englisch ? '<p class="klein mitte">Englisches Bild – ein deutsches liegt für diese Karte nicht vor.</p>' : ''}`
+      ? `<button class="blatt-bild" data-3d aria-label="${esc(info.name)} groß ansehen, neigen und umdrehen"><span>${esc(info.name)}</span><img src="${esc(bild)}"${kette.length > 1 ? ` data-ersatz="${esc(kette.slice(1).join(' '))}"` : ''} alt="" onerror="${beiFehler}"><span class="bild-ansehen" aria-hidden="true">Ansehen</span></button>${englisch ? '<p class="klein mitte">Englisches Bild – ein deutsches liegt für diese Karte nicht vor.</p>' : ''}`
       : `<div class="blatt-bild ohne"><span>Kein Bild vorhanden</span></div>`}
     <h2>${esc(info.name)}</h2>
     <p class="klein"><a href="#/set/${encodeURIComponent(info.setId)}">${esc(info.setName || info.setId)}</a> · Nr. ${esc(info.nr)}${offiziell ? '/' + offiziell : ''}${info.selten ? ' · ' + esc(info.selten) : ''}</p>
