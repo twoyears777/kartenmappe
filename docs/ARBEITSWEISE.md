@@ -38,5 +38,6 @@ Vorrang laut Lukas (2.12.2026): erst stabil und sicher, dann neue Funktionen.
 | 0.7.x | Pflege: Lauf gegen die echte Kartendatenbank (erledigt in 0.7.4), Rückmeldungen von Lukas |
 | 0.8.0 | Sammlung als Tabelle (CSV) (erledigt) |
 | 0.8.x | Pflege: Rückmeldungen von Lukas, Tabellen bei neuen Sets |
-| 0.9.0 | Großes Update: Foto-Scan mit Claude inkl. Holo/Reverse-Erkennung, 3D-Ansicht der Karte, Etiketten, Pflege (Auswahl Lukas 7.12.2026) |
+| 0.9.0 | Großes Update: Foto-Scan mit Claude inkl. Holo/Reverse-Erkennung, 3D-Ansicht der Karte, Etiketten, Pflege; dazu Prüfung auf Stabilität, Sicherheit und Datenverlust (Auswahl Lukas 7.12.2026) (erledigt) |
+| 0.9.x | Pflege: Rückmeldungen von Lukas zum Foto-Scan, Trefferquote der Ausführung, offene Entscheidungen zum Konto-Server (siehe Plan) |
 | später | japanische und englische Karten |

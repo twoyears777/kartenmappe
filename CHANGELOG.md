@@ -2,6 +2,31 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.9.0 – 7. Dezember 2026 – Foto-Scan, Karte in 3D, Etiketten, mehr Schutz vor Datenverlust
+
+- **Neu: Foto-Scan** (nur mit Konto). In der Suche auf die Kamera tippen, Karte fotografieren: Die App liest Name, Set-Kürzel und Nummer ab, sucht die Karte in der Kartendatenbank und zeigt sie zum Bestätigen. Bei Unsicherheit stehen bis zu sechs Karten zur Auswahl. Eingetragen wird erst nach „Eintragen“; danach lässt es sich zurücknehmen. Das Foto geht zum Erkennen über den Konto-Server an Anthropic (KI-Modell Claude) und wird von der Kartenmappe nicht gespeichert – der Hinweis dazu steht vor dem ersten Scan. Höchstens 200 Scans je Konto und Tag.
+- **Neu: Ausführung vorschlagen.** Gibt es eine Karte als Normal, Holo oder Reverse, schlägt der Scan eine vor: nach deinen bisherigen Scans, sonst nach dem Folienglanz auf dem Foto, sonst die übliche – mit dem Hinweis, woher der Vorschlag kommt. Was du am Ende einträgst, merkt sich das Konto (nur Text, kein Foto); unter „Mehr“ steht, wie oft der Vorschlag gleich stimmte.
+- **Neu: Karte groß ansehen.** Im Kartenblatt aufs Bild tippen: mit dem Finger neigen, antippen dreht um. Lichtreflex und angedeuteter Folienglanz je Ausführung, eigene Rückseite der Kartenmappe. „Bewegung reduzieren“ wird beachtet.
+- **Neu: Etiketten.** Eigene Schlagworte je Karte im Kartenblatt („Tausch“, „Mappe 1“), mit Vorschlägen aus den bisher vergebenen, höchstens 12 je Karte. Sie wandern mit Abgleich, Sicherungsdatei und Tabelle (neue Spalte „Etiketten“) mit.
+- **Neu: Rückgängig.** Nach „−“ und nach dem Entfernen einer Angabe erscheint kurz „Rückgängig“. Vorher nahm ein Tipp auf „−“ Kaufpreis, Notiz und beim letzten Exemplar auch die Etiketten endgültig mit.
+- **Neu: Mehr Stände zum Zurückholen.** Auf dem Gerät drei Vorher-Stände statt einem (vor Import, Löschen, Einspielen), dazu der Stand vom Tagesbeginn; Zurückholen lässt sich selbst zurücknehmen. Im Konto zusätzlich zu den letzten sieben Tagen ältere Stände aus den letzten Wochen und Monaten (höchstens 14).
+- **Neu: Erinnerung ohne Konto.** Nach 30 Tagen ohne Sicherungsdatei ein Hinweis (mit „Später“ für eine Woche Ruhe); vor dem Ersetzen der Sammlung bietet die App an, erst eine Sicherung zu speichern. „Mehr“ zeigt, wenn der Browser nicht zusagt, die Daten dauerhaft zu behalten.
+- **Schutz: ältere und neuere Version.** Speichert eine neuere Version etwas, das eine ältere nicht kennt (jetzt die Etiketten), fasst die ältere diesen Stand nicht an und bittet ums Neuladen. Der Konto-Server lehnt den Rückschritt auf ein älteres Format ab. So löscht ein Gerät mit 0.8.2 keine Etiketten im Konto.
+- **Sicherheit:** Die Seite lädt Skripte und Stile nur noch aus eigenen Dateien, Bilder und Abrufe nur von TCGdex und vom Konto-Server (Content-Security-Policy). Zahlen aus der Kartendatenbank werden als Zahlen behandelt, Sicherungsdateien strenger geprüft (Größe, Kennungen, Felder), die Tabelle entschärft weitere Formelzeichen.
+- **Konto-Server:** höchstens 10 Konten (vorher 50), gezählt werden nur zugelassene Registrierungen; Rechte an den Tabellen enger gefasst. Der Foto-Scan liest Anfragen nur bis zur erlaubten Größe, kürzt Freitext in der Antwort und unterscheidet „Guthaben aufgebraucht“ von „überlastet“.
+- **Behoben (Abgleich):** Ein neues Etikett überstimmt keine Mengenänderung eines anderen Geräts mehr. Nach „entfernt und neu eingetragen“ kommen alte Etiketten nicht zurück. Zerschnittene Emojis in Notizen blockieren den Abgleich nicht mehr. Zwei Fenster mit verschiedenen Versionen im selben Browser führen ihre Stände zusammen.
+- **Behoben (Bedienung):** Ein Doppeltipp im Foto-Scan oder auf ein Etikett trifft nicht mehr den Knopf, der danach an dieselbe Stelle rückt. Antwortet die Kartendatenbank zäh, wartet der Scan höchstens 18 Sekunden und zeigt solange schon, was abgelesen wurde. Liefert die Erkennung einmal nichts Brauchbares, gibt es „Noch einmal versuchen“ mit demselben Foto. Die 3D-Karte bleibt nicht mehr hängen, wenn der Browser ein Loslassen verschluckt.
+- **Schonender:** Beim Nachladen nach großen Importen legt die App zwischen den Abrufen kurze Pausen ein (TCGdex ist ein freies Gemeinschaftsprojekt).
+
+**Unter der Haube**
+
+- Speicherformat 3 (`etiketten`, `etikettenZeit`); ältere Stände und Sicherungen bleiben lesbar (`ergaenzen()`).
+- Edge-Funktion `karte-erkennen` (Modell `claude-haiku-5-5`, strukturierte Ausgabe; Schlüssel nur als Secret), Migrationen `scan_zaehler`, `scan_erfahrungen`, `format_schutz`, `haertung_korrektur`, `grenzen_und_wochenstaende`.
+- Neue Logik mit Tests: `js/logik/scan.js`, `js/logik/karte3d.js`, `karteWiederherstellen`, `sicherungFaellig`; 230 Logik-Tests, 37 Browser-Prüfungen (neu: Foto-Scan, 3D-Ansicht, Etiketten, Sicherheit, „Konto: Etiketten und andere Versionen“; Doppeltipp je mit Gegenprobe).
+- Drei unabhängige Durchsichten (Sicherheit, Datenverlust, Bedienung/Fehlerfälle) vor der Veröffentlichung; Befunde behoben oder in `supabase/README.md` („Bekannte Grenzen“) und `docs/NAECHSTES-UPDATE.md` festgehalten.
+- CI: feste Playwright-Version, nur Leserechte. Zeitlimits für den Versionsabruf und das Sichern der Kartenbilder.
+- Bekannt: Die Registrierung ist offen (jeder kann eines der 10 Konten anlegen) und es gibt keine Schreibrate je Konto; siehe Plan fürs nächste Update.
+
 ## 0.8.2 – 6. Dezember 2026 – Pflege
 
 - **Verbessert:** Delta-Herrschaft-Karten, die noch bei „Normal“ stehen, obwohl es sie nur als Holo gibt (Altlast aus der Zeit, als TCGdex das Set als „nur Normal“ führte), werden jetzt schon beim Start umgebucht – nicht erst beim Öffnen der Karte oder bei „Preise aktualisieren“. Abgefragt werden nur diese Karten (laut mitgelieferter Tabelle ohne Normal), je zwei gleichzeitig. Ohne Verbindung bleibt alles, wie es ist, und es wird beim nächsten Mal nachgeholt. Kennt die Kartendatenbank die Karte doch als Normal (oder gar nicht), bleibt sie, wie sie ist, und wird danach nicht bei jedem Start erneut abgefragt.
