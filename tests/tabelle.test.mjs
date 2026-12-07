@@ -117,3 +117,18 @@ test('Tabelle: leere, alte und beschädigte Stände', () => {
   // Unbekanntes Kürzel → leer; ohne Kürzel-Funktion ebenso
   assert.equal(tabellenZeilen(beispiel())[0][spalte('Kürzel')], '');
 });
+
+test('Etiketten stehen in jeder Zeile der Karte, durch Komma getrennt; als Formel getarnte werden entschärft', () => {
+  const s = beispiel();
+  s.karten['me06-001'].etiketten = ['Tausch', 'Mappe 1'];
+  s.karten['sv04-010'].etiketten = ['=HYPERLINK("x")'];
+  const zeilen = tabellenZeilen(s, { kuerzel });
+  const von = (id) => zeilen.filter((z) => z[spalte('TCGdex-ID')] === id).map((z) => z[spalte('Etiketten')]);
+  assert.deepEqual(von('me06-001'), ['Tausch, Mappe 1', 'Tausch, Mappe 1', 'Tausch, Mappe 1'], 'Angabe-Zeile, übrige Normal, Reverse');
+  assert.deepEqual(von('sv04-002'), ['']);
+  const csv = alsCsv(s, { kuerzel });
+  assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`), 'Formel wird als Text ausgegeben');
+  const gelesen = leseCsv(csv.replace(/^﻿/, ''));
+  assert.ok(gelesen.every((z) => z.length === SPALTEN.length));
+  assert.equal(SPALTEN.at(-1), 'TCGdex-ID', 'die Kennung bleibt die letzte Spalte');
+});

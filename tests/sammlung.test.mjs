@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stempel, merkmalSetzen, ersetzeStand, unvollstaendige, veralteteNormale, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, weitereVarianten, merkmalPruefen, setIdAusKartenId } from '../js/logik/sammlung.js';
+import { stempel, merkmalSetzen, ersetzeStand, unvollstaendige, veralteteNormale, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, weitereVarianten, merkmalPruefen, setIdAusKartenId,
+  FORMAT, istNeuer, etikettPruefen, etikettenPruefen, etikettenSetzen, etikettHinzu, etikettWeg, alleEtiketten, etikettVorschlaege, ETIKETT_LAENGE, ETIKETTEN_JE_KARTE } from '../js/logik/sammlung.js';
 
 const glurak = { id: 'sv03.5-006', name: 'Glurak-ex', nr: '006', setId: 'sv03.5', setName: '151', verfuegbar: ['holo'] };
 const bisasam = { id: 'sv03.5-001', name: 'Bisasam', nr: '001', setId: 'sv03.5', setName: '151', verfuegbar: ['normal', 'reverse'] };
@@ -184,7 +185,7 @@ test('ergaenzen repariert kaputte und fremde Daten', () => {
   assert.equal(s.karten['base1-4'].setId, 'base1');
   assert.deepEqual(s.verlauf.map((e) => e.datum), ['2026-12-01', '2026-12-02']);
   assert.equal(s.preiseStand, 123);
-  assert.equal(s.version, 2);
+  assert.equal(s.version, FORMAT);
   assert.deepEqual(ergaenzen({ karten: [1, 2], verlauf: 'x', entfernt: [1] }), leererStand());
   const doppelt = ergaenzen({ karten: {}, verlauf: [{ datum: '2026-12-01', wert: 1 }, { datum: '2026-12-01', wert: 2 }, { datum: 'gestern', wert: 3 }] });
   assert.deepEqual(doppelt.verlauf, [{ datum: '2026-12-01', wert: 2, karten: 0 }], 'ein Eintrag je Tag, der letzte gewinnt');
@@ -389,4 +390,156 @@ test('veralteteNormale: nur Delta-Herrschaft-Karten mit Normal, die es laut Tabe
   aktualisiereKarte(stand, 'me06-011', { verfuegbar: ['normal', 'holo', 'reverse'] }, null);
   assert.equal(stand.karten['me06-011'].varianten.normal, 1, 'Normal bleibt, die Datenbank kennt es');
   assert.deepEqual(veralteteNormale(stand, tabelle), []);
+});
+
+// ---- Etiketten (seit 0.9.0, Format 3) ----
+
+test('Etikett prüfen: Leerraum, Trennzeichen, unsichtbare Zeichen und Überlänge', () => {
+  assert.equal(etikettPruefen('  Tausch   mit\tTom \n'), 'Tausch mit Tom');
+  assert.equal(etikettPruefen('a;b,c'), 'a b c', 'Komma und Semikolon trennen Listen');
+  assert.equal(etikettPruefen('ab​c‮d\u0000e﻿'), 'ab c d e', 'unsichtbare und umkehrende Zeichen');
+  assert.equal(etikettPruefen('<b>fett</b> & "so"'), '<b>fett</b> & "so"', 'Sonderzeichen bleiben Text (die Ansicht maskiert sie)');
+  assert.equal(etikettPruefen(151), '151');
+  for (const nichts of ['', '   ', ';;,', null, undefined, {}, [], true, '​']) assert.equal(etikettPruefen(nichts), '', JSON.stringify(nichts));
+  assert.equal([...etikettPruefen('ä'.repeat(80))].length, ETIKETT_LAENGE);
+  assert.equal([...etikettPruefen('😀'.repeat(80))].length, ETIKETT_LAENGE, 'gezählt werden Zeichen, kein Emoji wird zerschnitten');
+  assert.equal(etikettPruefen('ä'), 'ä', 'gleiche Zeichen, gleiche Form');
+  // Zweimal prüfen ändert nichts mehr (sonst liefe der Abgleich zwischen Geräten nie aus).
+  for (const x of ['  a  b ', 'x'.repeat(29) + '  y', '😀'.repeat(31), 'a'.repeat(29) + ' b', 'Ä;;b', '​x​']) {
+    assert.equal(etikettPruefen(etikettPruefen(x)), etikettPruefen(x), JSON.stringify(x));
+  }
+});
+
+test('Etiketten-Liste: keine Doppelten (Groß-/Kleinschreibung egal), begrenzt, Unsinn fällt weg', () => {
+  assert.deepEqual(etikettenPruefen(['Tausch', 'tausch', ' TAUSCH ', 'Mappe 1', '', null, 7]), ['Tausch', 'Mappe 1', '7']);
+  assert.deepEqual(etikettenPruefen('Tausch'), []);
+  assert.deepEqual(etikettenPruefen(null), []);
+  assert.deepEqual(etikettenPruefen({ 0: 'a', length: 1 }), []);
+  assert.equal(etikettenPruefen(Array.from({ length: 50 }, (_, i) => 'e' + i)).length, ETIKETTEN_JE_KARTE);
+});
+
+test('Etiketten setzen, hinzufügen, wegnehmen: zählt als Änderung, gleiche Schreibweise wie schon vorhanden', () => {
+  const s = leererStand();
+  setzeAnzahl(s, glurak, 'holo', 1, 1000);
+  setzeAnzahl(s, bisasam, 'normal', 1, 1000);
+  assert.equal(etikettHinzu(s, glurak.id, ' Tausch ', 2000), 'ok');
+  assert.deepEqual(s.karten[glurak.id].etiketten, ['Tausch']);
+  assert.equal(s.karten[glurak.id].geaendert, 2000);
+  assert.equal(s.karten[glurak.id].etikettenZeit, 2000);
+  assert.equal(etikettHinzu(s, glurak.id, 'TAUSCH', 3000), 'vorhanden');
+  assert.equal(s.karten[glurak.id].geaendert, 2000, 'nichts geändert, kein neuer Stempel');
+  assert.equal(etikettHinzu(s, glurak.id, ' ; ', 3000), 'leer');
+  assert.equal(etikettHinzu(s, 'gibt-es-nicht', 'x', 3000), 'fehlt');
+  // Auf der zweiten Karte klein getippt: Es gilt die Schreibweise, die es in der Sammlung schon gibt.
+  assert.equal(etikettHinzu(s, bisasam.id, 'tausch', 3000), 'ok');
+  assert.deepEqual(s.karten[bisasam.id].etiketten, ['Tausch']);
+  assert.equal(etikettHinzu(s, bisasam.id, 'Mappe 1', 3500), 'ok');
+  // Wegnehmen
+  assert.equal(etikettWeg(s, bisasam.id, 'TAUSCH', 4000), true);
+  assert.deepEqual(s.karten[bisasam.id].etiketten, ['Mappe 1']);
+  assert.equal(s.karten[bisasam.id].etikettenZeit, 4000);
+  assert.equal(etikettWeg(s, bisasam.id, 'gibt es nicht', 5000), false);
+  assert.equal(etikettWeg(s, bisasam.id, 'Mappe 1', 5000), true);
+  assert.equal(s.karten[bisasam.id].etiketten, undefined, 'ohne Etiketten kein Feld');
+  assert.equal(s.karten[bisasam.id].etikettenZeit, 5000, 'aber gemerkt, wann sie entfernt wurden');
+  // Voll
+  for (let i = 0; i < 20; i++) etikettHinzu(s, glurak.id, 'Nr ' + i, 6000 + i);
+  assert.equal(s.karten[glurak.id].etiketten.length, ETIKETTEN_JE_KARTE);
+  assert.equal(etikettHinzu(s, glurak.id, 'noch eins', 7000), 'voll');
+  // Geht die Uhr zurück, bleibt die Reihenfolge der Änderungen trotzdem erhalten.
+  const vorher = s.karten[glurak.id].etikettenZeit;
+  assert.equal(etikettenSetzen(s, glurak.id, ['neu'], 10), true);
+  assert.ok(s.karten[glurak.id].etikettenZeit > vorher);
+  assert.equal(s.karten[glurak.id].geaendert, s.karten[glurak.id].etikettenZeit);
+  assert.equal(etikettenSetzen(s, glurak.id, ['NEU'], 8000), true, 'andere Schreibweise ist eine Änderung');
+  assert.equal(etikettenSetzen(s, glurak.id, ['NEU'], 9000), false);
+});
+
+test('Etiketten der Sammlung und Vorschläge', () => {
+  const s = leererStand();
+  for (const [i, k] of [glurak, bisasam, pikachu].entries()) setzeAnzahl(s, k, 'normal', 1, 1000 + i);
+  etikettenSetzen(s, glurak.id, ['Tausch', 'Lieblinge'], 2000);
+  etikettenSetzen(s, bisasam.id, ['Tausch', 'Mappe 1'], 2000);
+  assert.deepEqual(alleEtiketten(s), [{ name: 'Tausch', karten: 2 }, { name: 'Lieblinge', karten: 1 }, { name: 'Mappe 1', karten: 1 }]);
+  assert.deepEqual(alleEtiketten(leererStand()), []);
+  assert.deepEqual(alleEtiketten(null), []);
+  // Verschiedene Schreibweisen (z. B. von einem anderen Gerät) zählen zusammen; die häufigere gilt.
+  s.karten[pikachu.id].etiketten = ['tausch'];
+  assert.deepEqual(alleEtiketten(s)[0], { name: 'Tausch', karten: 3 });
+  s.karten[pikachu.id].etiketten = [];
+  // Vorschläge: was die Karte noch nicht hat, häufigste zuerst; getippt: Anfang vor „enthält“.
+  assert.deepEqual(etikettVorschlaege(s, pikachu.id), ['Tausch', 'Lieblinge', 'Mappe 1']);
+  assert.deepEqual(etikettVorschlaege(s, glurak.id), ['Mappe 1']);
+  assert.deepEqual(etikettVorschlaege(s, pikachu.id, 'ma'), ['Mappe 1']);
+  assert.deepEqual(etikettVorschlaege(s, pikachu.id, 'e'), ['Lieblinge', 'Mappe 1'], '„enthält“ zählt auch');
+  assert.deepEqual(etikettVorschlaege(s, pikachu.id, 'L'), ['Lieblinge']);
+  assert.deepEqual(etikettVorschlaege(s, pikachu.id, 'zzz'), []);
+  assert.deepEqual(etikettVorschlaege(s, pikachu.id, '', 2), ['Tausch', 'Lieblinge']);
+  assert.deepEqual(etikettVorschlaege(s, 'gibt-es-nicht'), ['Tausch', 'Lieblinge', 'Mappe 1']);
+});
+
+test('Etiketten überstehen Speichern und Laden; fremde und kaputte Angaben werden bereinigt; alte Stände bleiben lesbar', () => {
+  const s = leererStand();
+  setzeAnzahl(s, glurak, 'holo', 1, 1000);
+  etikettenSetzen(s, glurak.id, ['Tausch', 'Mappe 1'], 2000);
+  const wieder = ergaenzen(JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(wieder, s);
+  const k = (etiketten, mehr = {}) => ergaenzen({ karten: { 'a-1': { id: 'a-1', varianten: { normal: 1 }, seit: 5, geaendert: 9, etiketten, ...mehr } } }).karten['a-1'];
+  assert.deepEqual(k(['<img src=x onerror=alert(1)>', 'a;b', 'A B', 'a  b', 42, null, { x: 1 }]).etiketten, ['<img src=x onerror=alert(1)>', 'a b', '42']);
+  assert.equal(k('Tausch').etiketten, undefined);
+  assert.equal(k({ 0: 'x' }).etiketten, undefined);
+  assert.equal(k([]).etiketten, undefined);
+  assert.equal(k([]).etikettenZeit, undefined);
+  assert.equal(k([], { etikettenZeit: 7 }).etikettenZeit, 7, '„bewusst keine“ behält seine Zeit');
+  assert.equal(k(['x']).etikettenZeit, 9, 'Etiketten ohne Zeit gelten ab der letzten Änderung der Karte');
+  assert.equal(k(['x'], { etikettenZeit: 'unsinn' }).etikettenZeit, 9);
+  assert.equal(k(['x'], { etikettenZeit: -4 }).etikettenZeit, 9);
+  // Ein Stand aus 0.8.2 (Format 2, ohne Etiketten) ist unverändert lesbar und bekommt keine leeren Felder.
+  const alt = ergaenzen({ version: 2, karten: { 'a-1': { id: 'a-1', name: 'A', varianten: { normal: 2 }, merkmale: [], seit: 5, geaendert: 9 } }, entfernt: {}, verlauf: [] });
+  assert.equal(alt.version, FORMAT);
+  assert.equal('etiketten' in alt.karten['a-1'], false);
+  assert.equal('etikettenZeit' in alt.karten['a-1'], false);
+});
+
+test('Etiketten: Menge ändern lässt sie stehen; mit dem letzten Exemplar gehen sie; Import behält sie; Sicherung ersetzt sie', () => {
+  const s = leererStand();
+  setzeAnzahl(s, glurak, 'holo', 1, 1000);
+  setzeAnzahl(s, bisasam, 'normal', 1, 1000);
+  etikettenSetzen(s, glurak.id, ['Tausch'], 2000);
+  etikettenSetzen(s, bisasam.id, ['Mappe 1'], 2000);
+  setzeAnzahl(s, glurak, 'holo', 3, 3000);
+  assert.deepEqual(s.karten[glurak.id].etiketten, ['Tausch']);
+  assert.equal(s.karten[glurak.id].etikettenZeit, 2000, 'die Zeit der Etiketten ändert sich durch die Menge nicht');
+  // Import „hinzu“ und „ersetzen“ (aus einer anderen App, kennt keine Etiketten): bleibende Karten behalten sie.
+  einfuegen(s, { [glurak.id]: { ...glurak, varianten: { holo: 1 }, merkmale: [] } }, 'hinzu', 4000);
+  assert.deepEqual(s.karten[glurak.id].etiketten, ['Tausch']);
+  einfuegen(s, { [glurak.id]: { ...glurak, varianten: { holo: 2 }, merkmale: [] }, [pikachu.id]: { ...pikachu, varianten: { normal: 1 }, merkmale: [] } }, 'ersetzen', 5000);
+  assert.deepEqual(s.karten[glurak.id].etiketten, ['Tausch']);
+  assert.equal(s.karten[glurak.id].etikettenZeit, 2000);
+  assert.equal(s.karten[bisasam.id], undefined);
+  assert.equal(s.karten[pikachu.id].etiketten, undefined);
+  // Sicherung einspielen: Es gilt, was in der Sicherung steht – auch „keine Etiketten“, und zwar ab jetzt.
+  const sicherung = JSON.parse(JSON.stringify(s));
+  sicherung.karten[glurak.id].etiketten = ['aus der Sicherung'];
+  etikettenSetzen(s, glurak.id, ['Tausch', 'später'], 6000);
+  etikettenSetzen(s, pikachu.id, ['später'], 6000);
+  const neu = ersetzeStand(s, sicherung, 7000);
+  assert.deepEqual(neu.karten[glurak.id].etiketten, ['aus der Sicherung']);
+  assert.ok(neu.karten[glurak.id].etikettenZeit > 6000);
+  assert.equal(neu.karten[pikachu.id].etiketten, undefined);
+  assert.ok(neu.karten[pikachu.id].etikettenZeit > 6000, '„keine“ gilt ab jetzt und setzt sich beim Abgleich durch');
+  // Letztes Exemplar weg: die Karte ist weg, ihre Etiketten auch; neu eingetragen beginnt sie ohne.
+  setzeAnzahl(neu, glurak, 'holo', 0, 8000);
+  setzeAnzahl(neu, glurak, 'holo', 1, 9000);
+  assert.equal(neu.karten[glurak.id].etiketten, undefined);
+  // Eine Sammlung ganz ohne Etiketten bekommt beim Einspielen keine zusätzlichen Felder.
+  const schlicht = leererStand();
+  setzeAnzahl(schlicht, glurak, 'holo', 1, 1000);
+  assert.equal('etikettenZeit' in ersetzeStand(schlicht, JSON.parse(JSON.stringify(schlicht)), 2000).karten[glurak.id], false);
+});
+
+test('istNeuer: erkennt Stände aus einer neueren App-Version', () => {
+  assert.equal(istNeuer({ version: FORMAT + 1 }), true);
+  assert.equal(istNeuer({ version: String(FORMAT + 1) }), true);
+  for (const x of [{ version: FORMAT }, { version: 1 }, {}, null, undefined, 'x', { version: 'neu' }, { version: null }, { version: Infinity }]) assert.equal(istNeuer(x), false, JSON.stringify(x));
 });

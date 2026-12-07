@@ -7,7 +7,7 @@
 //   4. Hat sich für das Konto etwas ergeben: dort speichern – aber nur, wenn im Konto noch die Fassung aus Schritt 1 liegt.
 //      Hat ein anderes Gerät dazwischen gespeichert, beginnt der Durchgang von vorn (höchstens einige Male).
 import { zusammenfuehren, fingerabdruck } from './abgleich.js';
-import { kennzahlen } from './sammlung.js';
+import { kennzahlen, istNeuer } from './sammlung.js';
 
 const MAX_ANLAEUFE = 4;
 
@@ -22,12 +22,17 @@ function nebendatenNeuer(lokal, fern) {
     || (lokal.verlauf?.length || 0) > (Array.isArray(fern?.verlauf) ? fern.verlauf.length : 0);
 }
 
+// Der Stand im Konto stammt aus einer neueren App-Version: nicht einlesen (Felder gingen verloren) und nicht überschreiben.
+export const VERALTET_TEXT = 'Im Konto liegt ein Stand aus einer neueren Version der App. Lade die App neu, dann geht der Abgleich weiter.';
+export const veraltet = () => Object.assign(new Error(VERALTET_TEXT), { art: 'veraltet' });
+
 // geraet: { lesen(): Stand, uebernehmen(stand) }   wolke: { holen(), anlegen(stand), aendern(stand, fassung) }
 // Rückgabe: { geraetGeaendert, kontoGeaendert, karten } – Fehler der Wolke werden durchgereicht.
 export async function abgleichen(geraet, wolke, jetzt = () => Date.now()) {
   let geraetGeaendert = false;
   for (let anlauf = 1; anlauf <= MAX_ANLAEUFE; anlauf++) {
     const fern = await wolke.holen();
+    if (istNeuer(fern?.daten)) throw veraltet();
     // Erst NACH dem Holen den Stand des Geräts lesen: Was der Nutzer inzwischen geändert hat, ist so mit dabei.
     const lokal = geraet.lesen();
     const gemeinsam = zusammenfuehren(lokal, fern?.daten, jetzt());

@@ -1,6 +1,6 @@
 // Dauerhaftes Speichern der Sammlung im Browser – so gebaut, dass nichts still verloren geht.
 // Alle Funktionen bekommen den Speicher (localStorage) übergeben und sind damit ohne Browser prüfbar.
-import { ergaenzen, leererStand } from '../logik/sammlung.js';
+import { ergaenzen, leererStand, istNeuer } from '../logik/sammlung.js';
 
 export const SCHLUESSEL = {
   stand: 'kartenmappe_stand',          // die Sammlung
@@ -18,23 +18,41 @@ function roh(speicher, schluessel) {
   }
 }
 
-function alsStand(rohtext) {
+// mitNeueren: auch Stände aus einer neueren App-Version liefern (dann mit dem, was diese Version davon versteht).
+// Für Hilfskopien (Tagessicherung, Vorher-Stand) gilt das nicht: Die würden beim Zurückholen unvollständig.
+function alsStand(rohtext, mitNeueren = false) {
   if (!rohtext) return null;
   try {
     const daten = JSON.parse(rohtext);
-    return daten && typeof daten === 'object' && daten.karten && typeof daten.karten === 'object' ? ergaenzen(daten) : null;
+    if (!daten || typeof daten !== 'object' || !daten.karten || typeof daten.karten !== 'object') return null;
+    if (istNeuer(daten) && !mitNeueren) return null;
+    return ergaenzen(daten);
   } catch {
     return null;
   }
 }
 
+// Steht in diesem gespeicherten Text ein Stand aus einer neueren App-Version? Die App schreibt „version“ immer als
+// erstes Feld (leererStand); so genügt meist ein Blick auf den Anfang, statt bei jedem Speichern alles zu lesen.
+function istNeuererText(rohtext) {
+  if (!rohtext) return false;
+  const kopf = /^\s*\{\s*"version"\s*:\s*(\d+)\s*[,}]/.exec(rohtext.slice(0, 60));
+  if (kopf) return istNeuer({ version: Number(kopf[1]) });
+  try {
+    return istNeuer(JSON.parse(rohtext));
+  } catch {
+    return false;
+  }
+}
+
 // Liest die Sammlung. Rückgabe: { stand, zustand } mit zustand:
 //   'ok' | 'neu' (noch nichts gespeichert) | 'wiederhergestellt' (aus der Tagessicherung) | 'defekt' (nicht lesbar, leer gestartet)
+//   | 'neuer' (von einer neueren App-Version gespeichert: nur ansehen, nicht überschreiben – siehe schreiben)
 export function lesen(speicher) {
   const text = roh(speicher, SCHLUESSEL.stand);
   if (text === null || text === '') return { stand: leererStand(), zustand: 'neu' };
-  const stand = alsStand(text);
-  if (stand) return { stand, zustand: 'ok' };
+  const stand = alsStand(text, true);
+  if (stand) return { stand, zustand: istNeuererText(text) ? 'neuer' : 'ok' };
   // Unlesbar: Rohtext aufheben, damit er nicht überschrieben wird, dann die Tagessicherung versuchen.
   try {
     speicher.setItem(SCHLUESSEL.defekt, text);
@@ -45,7 +63,9 @@ export function lesen(speicher) {
 }
 
 // Schreibt die Sammlung. Vor dem ersten Schreiben eines Tages wird der bisherige Stand als Tagessicherung abgelegt.
-// Rückgabe: { ok: true } (bei vollem Speicher mit geopfert: [Schlüssel]) oder { ok: false, grund: 'voll' | 'gesperrt' }
+// Rückgabe: { ok: true } (bei vollem Speicher mit geopfert: [Schlüssel]) oder { ok: false, grund: 'voll' | 'gesperrt' | 'neuer' }
+// 'neuer': Im Speicher liegt ein Stand aus einer neueren App-Version (z. B. aus einem zweiten Fenster, das schon
+// aktualisiert ist). Diese Version kennt nicht alle seine Felder und würde sie beim Überschreiben löschen.
 export function schreiben(speicher, stand, heute) {
   let text;
   try {
@@ -54,6 +74,7 @@ export function schreiben(speicher, stand, heute) {
     return { ok: false, grund: 'gesperrt' };
   }
   try {
+    if (istNeuererText(roh(speicher, SCHLUESSEL.stand))) return { ok: false, grund: 'neuer' };
     if (roh(speicher, SCHLUESSEL.tagDatum) !== heute) {
       const bisher = roh(speicher, SCHLUESSEL.stand);
       if (alsStand(bisher)) {

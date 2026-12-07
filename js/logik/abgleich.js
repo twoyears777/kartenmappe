@@ -18,6 +18,19 @@ function vorrang(x, y) {
   return tx >= ty ? x : y;
 }
 
+// Etiketten (seit 0.9.0) gelten unabhängig davon, welche Seite bei den Mengen gewinnt: Es zählt, wo sie zuletzt gesetzt
+// wurden (etikettenZeit). Eine Seite ohne Zeit hat nie Etiketten gesetzt – oder ist eine ältere App-Version, die das
+// Feld nicht kennt und wegwirft – und überstimmt deshalb nie eine echte Angabe. Gleichstand: mehr Etiketten, dann Text.
+function etikettenVorrang(x, y) {
+  const zx = x.etikettenZeit || 0;
+  const zy = y.etikettenZeit || 0;
+  if (zx !== zy) return zx > zy ? x : y;
+  const ex = x.etiketten || [];
+  const ey = y.etiketten || [];
+  if (ex.length !== ey.length) return ex.length > ey.length ? x : y;
+  return JSON.stringify(ex) >= JSON.stringify(ey) ? x : y;
+}
+
 const preisZeit = (k) => (k.preis && k.preis.quelle !== 'import' ? Date.parse(k.preis.stand || '') || 1 : k.preis ? 0.5 : 0);
 
 export function zusammenfuehren(einer, anderer, jetzt = Date.now()) {
@@ -37,6 +50,11 @@ export function zusammenfuehren(einer, anderer, jetzt = Date.now()) {
     }
     const andere = karte === ka ? kb : ka;
     const neu = { ...karte, varianten: { ...karte.varianten }, merkmale: karte.merkmale.map((m) => ({ ...m })), verfuegbar: [...karte.verfuegbar] };
+    const mitEtiketten = andere ? etikettenVorrang(karte, andere) : karte;
+    delete neu.etiketten;
+    delete neu.etikettenZeit;
+    if (mitEtiketten.etiketten?.length) neu.etiketten = [...mitEtiketten.etiketten];
+    if (mitEtiketten.etikettenZeit) neu.etikettenZeit = mitEtiketten.etikettenZeit;
     if (andere) {
       // Angaben, die nicht vom Nutzer stammen, kommen von der Seite mit den frischeren Daten.
       if (preisZeit(andere) > preisZeit(neu)) neu.preis = andere.preis;
@@ -74,7 +92,7 @@ export function zusammenfuehren(einer, anderer, jetzt = Date.now()) {
 // Nur der Teil eines Stands, den der Nutzer bestimmt – zum Vergleichen, ob zwei Stände dieselbe Sammlung sind.
 export function fingerabdruck(stand) {
   const s = ergaenzen(stand);
-  const karten = Object.keys(s.karten).sort().map((id) => [id, s.karten[id].varianten, s.karten[id].merkmale, s.karten[id].geaendert]);
+  const karten = Object.keys(s.karten).sort().map((id) => [id, s.karten[id].varianten, s.karten[id].merkmale, s.karten[id].geaendert, s.karten[id].etiketten || [], s.karten[id].etikettenZeit || 0]);
   const entfernt = Object.keys(s.entfernt).sort().map((id) => [id, s.entfernt[id]]);
   return JSON.stringify([karten, entfernt]);
 }

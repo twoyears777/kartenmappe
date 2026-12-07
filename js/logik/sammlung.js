@@ -1,16 +1,25 @@
 // Sammlung: reine Logik ohne Browser-Abhängigkeiten (in tests/ geprüft).
 //
-// Aufbau des Stands (Format 2):
+// Aufbau des Stands (Format 3):
 //   karten:   { [id]: Karte }           – nur Karten mit mindestens einem Exemplar
 //   entfernt: { [id]: Zeitstempel }     – wann eine Karte ganz entfernt wurde (für den Abgleich zwischen Geräten)
 //   verlauf:  [{ datum, wert, schnitt?, karten }] – ein Eintrag pro Tag (wert: Trend, schnitt: Ø 30 Tage, seit 0.5.0)
 // Karte: { id, name, nr, setId, setName, bild, selten, verfuegbar[], varianten{variante: anzahl},
-//          merkmale[], preis, seit, geaendert, geraten? }
+//          merkmale[], etiketten?[], etikettenZeit?, preis, seit, geaendert, geraten? }
 // geraten: Variante, die ein schnelles „+“ ohne Kenntnis der Karte angenommen hat (wird beim Nachladen bestätigt).
 // merkmale: Angaben zu einzelnen Exemplaren (Zustand, Kauf …). Höchstens so viele je Variante wie Exemplare;
 //           Exemplare ohne Eintrag gelten als „keine Angabe“.
+// etiketten: eigene Schlagworte zur Karte (seit Format 3); das Feld gibt es nur, wenn die Karte welche hat.
+// etikettenZeit: wann die Etiketten zuletzt vom Nutzer gesetzt wurden (auch auf „keine“). Sie haben eine eigene Zeit,
+//           weil sie beim Abgleich unabhängig von den Mengen gelten: Eine ältere App-Version kennt beide Felder nicht
+//           und wirft sie weg – ändert sie danach die Menge, gewinnt ihre Karte, aber die Etiketten bleiben, denn
+//           „Zeit fehlt“ (0) schlägt nie eine echte Angabe. Ohne Zeit hat noch nie jemand Etiketten gesetzt.
+//
+// Formate: 1 = vor dem Geräte-Abgleich, 2 = geaendert/entfernt, 3 = Etiketten. Ältere Formate liest ergaenzen().
+// Wer ein neues Feld einführt, zählt FORMAT hoch: Daran erkennen ältere App-Versionen, dass sie einen Stand nicht
+// vollständig verstehen, und fassen ihn nicht an (istNeuer; im Konto verweigert der Server den Rückschritt).
 
-export const FORMAT = 2;
+export const FORMAT = 3;
 export const VARIANTEN = ['normal', 'holo', 'reverse', 'firstEdition'];
 
 export const VARIANTEN_NAMEN = {
@@ -53,6 +62,39 @@ export function merkmalPruefen(m) {
   if (text(m.aus)) out.aus = text(m.aus, 80);
   if (text(m.notiz)) out.notiz = text(m.notiz, 500);
   return Object.keys(out).length > 1 ? out : null;
+}
+
+// Etiketten: kurze eigene Schlagworte. Komma und Semikolon trennen Listen (Eingabefeld, Tabelle) und kommen deshalb
+// in einem Etikett nicht vor.
+export const ETIKETT_LAENGE = 30;
+export const ETIKETTEN_JE_KARTE = 12;
+const etikettSchluessel = (t) => t.toLowerCase();
+
+// Ein Etikett in gültige Form; '' wenn nichts übrig bleibt.
+export function etikettPruefen(x) {
+  if (typeof x !== 'string' && typeof x !== 'number') return '';
+  // Steuerzeichen, unsichtbare Zeichen und Zeichen, die die Schreibrichtung umkehren, fliegen raus. Bewusst eine
+  // feste Liste statt Unicode-Klassen: Jedes Gerät muss dasselbe Ergebnis liefern, sonst gleicht der Abgleich nie aus.
+  const t = String(x).normalize('NFC')
+    .replace(/[\u0000-\u001F\u007F-\u009F\u00AD\u200B\u200C\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF,;]/g, ' ')
+    .replace(/\s+/gu, ' ').trim();
+  return [...t].slice(0, ETIKETT_LAENGE).join('').trim();
+}
+
+// Eine Liste von Etiketten in gültige Form: jedes geprüft, keines doppelt (Groß-/Kleinschreibung egal, die erste
+// Schreibweise bleibt), höchstens ETIKETTEN_JE_KARTE.
+export function etikettenPruefen(liste) {
+  if (!Array.isArray(liste)) return [];
+  const aus = [];
+  const gesehen = new Set();
+  for (const x of liste) {
+    const t = etikettPruefen(x);
+    if (!t || gesehen.has(etikettSchluessel(t))) continue;
+    gesehen.add(etikettSchluessel(t));
+    aus.push(t);
+    if (aus.length >= ETIKETTEN_JE_KARTE) break;
+  }
+  return aus;
 }
 
 // Kürzt die Merkmale so, dass es je Variante nie mehr gibt als Exemplare.
@@ -120,6 +162,11 @@ export function ergaenzen(roh) {
       geaendert: zeit(k.geaendert) || seit,
     };
     if (VARIANTEN.includes(k.geraten) && varianten[k.geraten]) karte.geraten = k.geraten;
+    const etiketten = etikettenPruefen(k.etiketten);
+    if (etiketten.length) karte.etiketten = etiketten;
+    // Etiketten ohne Zeit (von Hand bearbeitete Sicherung): Sie gelten ab der letzten Änderung der Karte.
+    const etikettenZeit = zeit(k.etikettenZeit) || (etiketten.length ? karte.geaendert : 0);
+    if (etikettenZeit) karte.etikettenZeit = etikettenZeit;
     merkmaleKuerzen(karte);
     stand.karten[id] = karte;
   }
@@ -141,6 +188,13 @@ export function ergaenzen(roh) {
   }
   if (zeit(roh.preiseStand)) stand.preiseStand = zeit(roh.preiseStand);
   return stand;
+}
+
+// Stammt der Stand aus einer neueren App-Version, als diese hier versteht? Dann darf er weder eingelesen noch
+// überschrieben werden: ergaenzen() würde Felder wegwerfen, die diese Version nicht kennt.
+export function istNeuer(roh) {
+  const v = Number(roh && typeof roh === 'object' ? roh.version : 0);
+  return Number.isFinite(v) && v > FORMAT;
 }
 
 export function setIdAusKartenId(id) {
@@ -263,6 +317,74 @@ export function merkmalSetzen(stand, id, index, daten, jetzt = Date.now()) {
   return true;
 }
 
+// Etiketten einer Karte setzen (die ganze Liste). Rückgabe: true, wenn sich etwas geändert hat.
+export function etikettenSetzen(stand, id, liste, jetzt = Date.now()) {
+  const karte = stand.karten[id];
+  if (!karte) return false;
+  const neu = etikettenPruefen(liste);
+  if (JSON.stringify(neu) === JSON.stringify(karte.etiketten || [])) return false;
+  if (neu.length) karte.etiketten = neu;
+  else delete karte.etiketten;
+  karte.geaendert = Math.max(stempel(stand, id, jetzt), (karte.etikettenZeit || 0) + 1);
+  karte.etikettenZeit = karte.geaendert;
+  return true;
+}
+
+// Alle Etiketten der Sammlung mit der Zahl der Karten, die sie tragen: [{ name, karten }], häufigste zuerst.
+// Verschiedene Schreibweisen („tausch“, „Tausch“) zählen zusammen; es gilt die häufigste, bei Gleichstand die
+// alphabetisch erste.
+export function alleEtiketten(stand) {
+  const gruppen = new Map();
+  for (const k of Object.values(stand?.karten || {})) {
+    for (const t of k.etiketten || []) {
+      const g = gruppen.get(etikettSchluessel(t)) || new Map();
+      g.set(t, (g.get(t) || 0) + 1);
+      gruppen.set(etikettSchluessel(t), g);
+    }
+  }
+  return [...gruppen.values()]
+    .map((g) => {
+      const formen = [...g.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+      return { name: formen[0][0], karten: formen.reduce((s, [, n]) => s + n, 0) };
+    })
+    .sort((a, b) => b.karten - a.karten || a.name.localeCompare(b.name, 'de'));
+}
+
+// Ein Etikett zu einer Karte hinzufügen. Gibt es das Etikett in der Sammlung schon in anderer Schreibweise, gilt die
+// vorhandene (sonst entstünden „Tausch“ und „tausch“ nebeneinander).
+// Rückgabe: 'ok' | 'leer' | 'vorhanden' | 'voll' | 'fehlt' (Karte nicht in der Sammlung)
+export function etikettHinzu(stand, id, name, jetzt = Date.now()) {
+  const karte = stand.karten[id];
+  if (!karte) return 'fehlt';
+  const t = etikettPruefen(name);
+  if (!t) return 'leer';
+  const bisher = karte.etiketten || [];
+  if (bisher.some((e) => etikettSchluessel(e) === etikettSchluessel(t))) return 'vorhanden';
+  if (bisher.length >= ETIKETTEN_JE_KARTE) return 'voll';
+  const bekannt = alleEtiketten(stand).find((e) => etikettSchluessel(e.name) === etikettSchluessel(t));
+  return etikettenSetzen(stand, id, [...bisher, bekannt ? bekannt.name : t], jetzt) ? 'ok' : 'vorhanden';
+}
+
+// Ein Etikett von einer Karte nehmen. Rückgabe: true, wenn es dort stand.
+export function etikettWeg(stand, id, name, jetzt = Date.now()) {
+  const karte = stand.karten[id];
+  if (!karte) return false;
+  const s = etikettSchluessel(etikettPruefen(name));
+  return etikettenSetzen(stand, id, (karte.etiketten || []).filter((e) => etikettSchluessel(e) !== s), jetzt);
+}
+
+// Vorschläge fürs Eingabefeld: Etiketten der Sammlung, die die Karte noch nicht hat; mit „getippt“ nur passende
+// (Anfang zuerst, dann „enthält“). Höchstens „hoechstens“ Stück.
+export function etikettVorschlaege(stand, id, getippt = '', hoechstens = 8) {
+  const hat = new Set((stand.karten[id]?.etiketten || []).map(etikettSchluessel));
+  const g = etikettSchluessel(etikettPruefen(getippt));
+  const frei = alleEtiketten(stand).filter((e) => !hat.has(etikettSchluessel(e.name)));
+  const passend = g
+    ? [...frei.filter((e) => etikettSchluessel(e.name).startsWith(g)), ...frei.filter((e) => !etikettSchluessel(e.name).startsWith(g) && etikettSchluessel(e.name).includes(g))]
+    : frei;
+  return passend.slice(0, hoechstens).map((e) => e.name);
+}
+
 // Varianten, für die noch eine Angabe frei ist (mehr Exemplare als Angaben).
 export function freieVarianten(karte) {
   return VARIANTEN.filter((v) => (karte.varianten[v] || 0) > karte.merkmale.filter((m) => m.v === v).length);
@@ -315,10 +437,13 @@ export function aktualisiereKarte(stand, id, info, preis, jetzt = Date.now()) {
 }
 
 // Führt importierte Karten in den Stand ein. modus: 'ersetzen' (Sammlung wird ersetzt) oder 'hinzu' (Mengen addieren).
+// Etiketten kennt ein Import nicht. Beim Ersetzen behalten Karten, die bleiben, ihre Etiketten: Sie sind eine eigene
+// Angabe des Nutzers zur Karte und hängen nicht an den Mengen aus der anderen App.
 export function einfuegen(stand, karten, modus, jetzt = Date.now()) {
   // Stempel vorab bestimmen, solange die bisherigen Zeiten noch bekannt sind.
   const zeiten = {};
   for (const id of new Set([...Object.keys(stand.karten), ...Object.keys(karten)])) zeiten[id] = stempel(stand, id, jetzt);
+  const bisher = stand.karten;
   if (modus === 'ersetzen') {
     for (const id of Object.keys(stand.karten)) {
       if (!karten[id]) stand.entfernt[id] = zeiten[id];
@@ -329,6 +454,8 @@ export function einfuegen(stand, karten, modus, jetzt = Date.now()) {
     const vorhanden = stand.karten[id];
     if (!vorhanden) {
       stand.karten[id] = { ...neueKarte(neu, neu.seit || jetzt), varianten: { ...neu.varianten }, merkmale: [...(neu.merkmale || [])], geaendert: zeiten[id] };
+      if (bisher[id]?.etiketten?.length) stand.karten[id].etiketten = [...bisher[id].etiketten];
+      if (bisher[id]?.etikettenZeit) stand.karten[id].etikettenZeit = bisher[id].etikettenZeit;
       delete stand.entfernt[id];
       continue;
     }
@@ -351,7 +478,12 @@ export function ersetzeStand(alt, neuRoh, jetzt = Date.now()) {
   const neu = ergaenzen(neuRoh);
   const kennt = { karten: { ...alt.karten, ...neu.karten }, entfernt: { ...neu.entfernt, ...alt.entfernt } };
   const zeit = (id) => Math.max(stempel(alt, id, jetzt), stempel(kennt, id, jetzt), (neu.karten[id]?.geaendert || 0) + 1, (neu.entfernt[id] || 0) + 1);
-  for (const [id, k] of Object.entries(neu.karten)) k.geaendert = zeit(id);
+  for (const [id, k] of Object.entries(neu.karten)) {
+    k.geaendert = zeit(id);
+    // Auch die Etiketten gelten ab jetzt so, wie sie in „neu“ stehen – auch „keine“. Die Zeit braucht es aber nur,
+    // wenn irgendwo Etiketten im Spiel sind oder waren (sonst trüge jede Karte ein Feld ohne Aussage).
+    if (k.etiketten?.length || k.etikettenZeit || alt.karten[id]?.etikettenZeit) k.etikettenZeit = Math.max(k.geaendert, (alt.karten[id]?.etikettenZeit || 0) + 1);
+  }
   neu.entfernt = {};
   for (const id of new Set([...Object.keys(alt.karten), ...Object.keys(alt.entfernt)])) {
     if (!neu.karten[id]) neu.entfernt[id] = alt.karten[id] ? zeit(id) : alt.entfernt[id];

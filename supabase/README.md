@@ -72,6 +72,21 @@ lange, und das Modell wich auf „unklar“ aus, wodurch das Gelernte nicht mehr
 Auswerten (für die nächste Schärfung der Anweisung), im SQL-Editor:
 `select verfuegbar, gesehen, grund, vorschlag, richtig, count(*) from scan_erfahrungen group by 1,2,3,4,5 order by 6 desc;`
 
+## Speicherformat und ältere App-Versionen (seit 0.9.0)
+
+Die App schickt in `daten.version` mit, in welchem Format sie speichert (0.8.2: 2, ab 0.9.0: 3 – Etiketten je Karte).
+Eine ältere App-Version kennt neue Felder nicht, wirft sie beim Einlesen weg und würde sie beim nächsten Speichern im
+Konto löschen. Deshalb lehnt `sammlung_vor_aenderung()` jede Änderung ab, deren Format kleiner ist als das im Konto
+(Fehler `P0001`, Meldung beginnt mit `format`). Die alte Version zeigt dann „Der Konto-Server hat gerade ein Problem“
+und bietet wie immer die neue zum Laden an; ihre Änderungen bleiben auf dem Gerät und gehen nach dem Laden mit hoch.
+
+Umgekehrt liest die App (ab 0.9.0) einen Stand mit höherem Format als ihrem eigenen nicht ein und überschreibt ihn
+nicht – weder im Konto noch im Gerätespeicher noch aus einer Sicherungsdatei. Sie sagt, dass neu geladen werden muss.
+
+Wer ein neues Feld einführt, zählt `FORMAT` in `js/logik/sammlung.js` hoch; am Server ist dafür nichts zu ändern.
+Im Notfall (Format im Konto versehentlich zu hoch): Zeile in `sammlungen` im Dashboard löschen, die App lädt den Stand
+des Geräts beim nächsten Abgleich neu hoch.
+
 ## Änderungen
 
 Jede Änderung an der Datenbank steht als Datei in `migrations/` und wird über das Supabase-Werkzeug angewendet.

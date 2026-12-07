@@ -1,8 +1,13 @@
 // Sammlung im Konto: lesen, anlegen, ändern (mit Schutz vor gegenseitigem Überschreiben), frühere Stände.
 // konto: Ergebnis von erstelleKonto (liefert angemeldete Anfragen).
 import { KontoFehler } from './konto.js';
+import { istNeuer } from '../logik/sammlung.js';
+import { VERALTET_TEXT } from '../logik/abgleich-ablauf.js';
 
 const serverFehler = () => new KontoFehler('server', 'Der Konto-Server hat gerade ein Problem. Versuch es später noch einmal.');
+const veraltet = () => new KontoFehler('veraltet', VERALTET_TEXT);
+// Der Server lehnt es ab, einen Stand durch einen aus einem älteren Format zu ersetzen (Meldung beginnt mit „format“).
+const istFormatFehler = (status, daten) => status === 400 && /^format/.test(daten?.message || '');
 const zuGross = () => new KontoFehler('zu_gross', 'Die Sammlung ist zu groß für das Konto.');
 
 export function erstelleWolke(konto) {
@@ -11,6 +16,7 @@ export function erstelleWolke(konto) {
     async holen() {
       const { status, daten } = await konto.mitZugang('/rest/v1/sammlungen?select=daten,fassung,geaendert', { methode: 'GET' });
       if (status !== 200 || !Array.isArray(daten)) throw serverFehler();
+      if (istNeuer(daten[0]?.daten)) throw veraltet();
       return daten[0] ? { daten: daten[0].daten, fassung: Number(daten[0].fassung), geaendert: daten[0].geaendert } : null;
     },
 
@@ -41,6 +47,7 @@ export function erstelleWolke(konto) {
         kopf: { prefer: 'return=representation' },
       });
       if (status === 200 && Array.isArray(daten)) return daten[0] ? Number(daten[0].fassung) : null;
+      if (istFormatFehler(status, daten)) throw veraltet();
       if (status === 400 && /groesse/.test(daten?.message || '')) throw zuGross();
       throw serverFehler();
     },
@@ -49,7 +56,8 @@ export function erstelleWolke(konto) {
     async staende() {
       const { status, daten } = await konto.mitZugang('/rest/v1/sammlung_staende?select=tag,daten&order=tag.desc', { methode: 'GET' });
       if (status !== 200 || !Array.isArray(daten)) throw serverFehler();
-      return daten.map((z) => ({ tag: String(z.tag), daten: z.daten }));
+      // Stände aus einer neueren App-Version lassen sich mit dieser nicht vollständig zurückholen: nicht anbieten.
+      return daten.filter((z) => !istNeuer(z.daten)).map((z) => ({ tag: String(z.tag), daten: z.daten }));
     },
   };
 }

@@ -1,7 +1,7 @@
 // Kartenblatt: Detailansicht einer Karte mit Preis und Anzahl je Variante.
 import * as api from '../daten/api.js';
-import { holeStand, anzahlSetzen, karteNachgeladen, merkmalAendern } from '../zustand.js';
-import { VARIANTEN, VARIANTEN_NAMEN, ZUSTAENDE, angeboteneVarianten, weitereVarianten, freieVarianten } from '../logik/sammlung.js';
+import { holeStand, anzahlSetzen, karteNachgeladen, merkmalAendern, etikettDazu, etikettEntfernen } from '../zustand.js';
+import { VARIANTEN, VARIANTEN_NAMEN, ZUSTAENDE, ETIKETT_LAENGE, ETIKETTEN_JE_KARTE, angeboteneVarianten, weitereVarianten, freieVarianten, etikettVorschlaege } from '../logik/sammlung.js';
 import { preisAusApi, stueckpreis, preisWieNormal, kartenwert } from '../logik/preise.js';
 import { preisbasis } from '../daten/einstellungen.js';
 import { esc, euro, datumKurz, fehlerText, melden } from './hilfen.js';
@@ -47,6 +47,10 @@ export function einrichten(beimSchliessen) {
       merkmalAendern(offeneId, stelle, null);
       return zeichnen();
     }
+    const etikettWeg = e.target.closest('[data-etikett-weg]');
+    if (etikettWeg && geladen) return etikettNehmen(etikettWeg);
+    const etikettVorschlag = e.target.closest('[data-etikett-dazu]');
+    if (etikettVorschlag && geladen) return etikettSetzen(etikettVorschlag.dataset.etikettDazu, false);
     const knopf = e.target.closest('[data-variante]');
     if (knopf && geladen) {
       const v = knopf.dataset.variante;
@@ -54,8 +58,15 @@ export function einrichten(beimSchliessen) {
       anzahlSetzen({ ...geladen.info, preis: geladen.preis }, v, bisher + (knopf.dataset.schritt === '-1' ? -1 : 1));
     }
   });
+  // Beim Tippen eines Etiketts nur die Vorschläge erneuern, nicht das ganze Blatt.
+  blatt.addEventListener('input', (e) => {
+    if (e.target.id !== 'etikett-neu' || !offeneId) return;
+    const ziel = blatt.querySelector('#etikett-vorschlaege');
+    if (ziel) ziel.innerHTML = vorschlaegeHtml(e.target.value);
+  });
   blatt.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (e.target.id === 'etikett-form' && geladen) return etikettSetzen(e.target.elements.etikett.value, true);
     if (e.target.id !== 'angabe-form' || !geladen) return;
     const f = e.target.elements;
     const preis = f.kaufpreis.value.trim().replace(',', '.');
@@ -164,6 +175,52 @@ function merkmalText(m) {
   return teile.join(' · ');
 }
 
+// Etikett hinzufügen (getippt oder aus den Vorschlägen). ausFeld: Das Eingabefeld wird danach geleert und bleibt
+// im Fokus, damit sich mehrere nacheinander eintragen lassen.
+function etikettSetzen(name, ausFeld) {
+  const ergebnis = etikettDazu(offeneId, name);
+  if (ergebnis === 'leer') return ausFeld ? melden('Gib ein Etikett ein, zum Beispiel „Tausch“') : undefined;
+  if (ergebnis === 'vorhanden') return melden('Dieses Etikett hat die Karte schon');
+  if (ergebnis === 'voll') return melden(`Mehr als ${ETIKETTEN_JE_KARTE} Etiketten je Karte gehen nicht`);
+  if (ergebnis !== 'ok') return melden('Die Karte ist nicht mehr in deiner Sammlung');
+  // Gespeichert (das Blatt ist dadurch schon neu gezeichnet): Eingabe leeren, Vorschläge erneuern.
+  const feld = blatt.querySelector('#etikett-neu');
+  if (!feld) return;
+  if (ausFeld) feld.value = '';
+  blatt.querySelector('#etikett-vorschlaege').innerHTML = vorschlaegeHtml(feld.value);
+  // Kam das Etikett aus einem Vorschlag, ist dessen Knopf jetzt weg: Fokus nicht ins Leere fallen lassen. Aber nur
+  // für Tastatur und VoiceOver – auf dem iPhone würde ein Fokus im Feld bei jedem Tipp die Tastatur aufklappen.
+  if (ausFeld) feld.focus({ preventScroll: true });
+  else if (!blatt.contains(document.activeElement)) (blatt.querySelector('[data-etikett-dazu]') || blatt.querySelector('#etikett-form button')).focus({ preventScroll: true });
+}
+
+function etikettNehmen(knopf) {
+  const hatteFokus = document.activeElement === knopf;
+  const stelle = [...blatt.querySelectorAll('[data-etikett-weg]')].indexOf(knopf);
+  if (!etikettEntfernen(offeneId, knopf.dataset.etikettWeg)) return;
+  if (!hatteFokus) return;
+  const uebrig = blatt.querySelectorAll('[data-etikett-weg]');
+  (uebrig[Math.min(stelle, uebrig.length - 1)] || blatt.querySelector('#etikett-form button'))?.focus({ preventScroll: true });
+}
+
+const vorschlaegeHtml = (getippt) => etikettVorschlaege(holeStand(), offeneId, getippt, 8)
+  .map((name) => `<button type="button" data-etikett-dazu="${esc(name)}" aria-label="Etikett ${esc(name)} hinzufügen">+ ${esc(name)}</button>`).join('');
+
+// Abschnitt „Etiketten“: eigene Schlagworte der Karte, Eingabefeld, Vorschläge aus den bisher vergebenen.
+function etikettenHtml(eigene, getippt) {
+  const liste = eigene.etiketten || [];
+  const voll = liste.length >= ETIKETTEN_JE_KARTE;
+  return `<h3 id="etiketten-titel">Etiketten</h3>
+    ${liste.length
+      ? `<ul class="etiketten" aria-labelledby="etiketten-titel">${liste.map((name) => `<li><span>${esc(name)}</span><button type="button" data-etikett-weg="${esc(name)}" aria-label="Etikett ${esc(name)} entfernen">×</button></li>`).join('')}</ul>`
+      : '<p class="klein">Eigene Schlagworte für diese Karte, zum Beispiel „Tausch“ oder „Mappe 1“.</p>'}
+    ${voll ? `<p class="klein">Mehr als ${ETIKETTEN_JE_KARTE} Etiketten je Karte gehen nicht.</p>` : `<form id="etikett-form" class="etikett-form" novalidate>
+      <input id="etikett-neu" name="etikett" type="text" maxlength="${ETIKETT_LAENGE}" autocomplete="off" enterkeyhint="done" aria-label="Neues Etikett" placeholder="Neues Etikett" value="${esc(getippt)}">
+      <button class="knopf zweit klein-knopf" type="submit">Hinzufügen</button>
+    </form>
+    <div class="wahl etikett-vorschlaege" id="etikett-vorschlaege" role="group" aria-label="Vorschläge aus deinen Etiketten">${vorschlaegeHtml(getippt)}</div>`}`;
+}
+
 // Abschnitt „Angaben zu einzelnen Exemplaren“: Liste, Bearbeiten, Hinzufügen.
 function angabenHtml(eigene, merkmale) {
   const frei = freieVarianten(eigene);
@@ -260,6 +317,10 @@ function zeichnen() {
   const formAlt = blatt.querySelector('#angabe-form');
   const getippt = formAlt && bearbeite !== null ? Object.fromEntries([...formAlt.elements].filter((f) => f.name).map((f) => [f.name, f.value])) : null;
   const imFeld = formAlt?.contains(document.activeElement) ? document.activeElement.name : null;
+  // Ebenso ein halb getipptes Etikett (samt Schreibmarke).
+  const etikettAlt = blatt.querySelector('#etikett-neu');
+  const etikettGetippt = etikettAlt?.value || '';
+  const etikettMarke = etikettAlt && document.activeElement === etikettAlt ? [etikettAlt.selectionStart, etikettAlt.selectionEnd] : null;
   const inhaltAlt = blatt.querySelector('.blatt-inhalt');
   const alt = inhaltAlt?.scrollTop || 0;
   const fokus = document.activeElement?.closest?.('[data-variante]');
@@ -288,6 +349,7 @@ function zeichnen() {
         : '<p><button class="textknopf" id="andere-ausfuehrung">Andere Ausführung eintragen</button></p>'}
     ${eigene ? `<p class="blatt-summe">Wert deiner Exemplare: <b>${euro(kartenwert({ ...eigene, preis }, preisbasis()))}</b></p>` : ''}
     ${eigene ? angabenHtml(eigene, merkmale) : ''}
+    ${eigene ? etikettenHtml(eigene, etikettGetippt) : ''}
     <h3>${ausImport ? 'Preis' : 'Preise bei Cardmarket'}</h3>
     ${zeilen.length
       ? `<dl class="preise">${zeilen.map(([n, w]) => `<div><dt>${n}</dt><dd>${euro(w)}</dd></div>`).join('')}</dl>
@@ -304,6 +366,13 @@ function zeichnen() {
       if (feld && (feld.tagName !== 'SELECT' || [...feld.options].some((o) => o.value === wert))) feld.value = wert;
     }
     if (imFeld && formNeu.elements[imFeld]) formNeu.elements[imFeld].focus({ preventScroll: true });
+  }
+  if (etikettMarke) {
+    const feld = blatt.querySelector('#etikett-neu');
+    if (feld) {
+      feld.focus({ preventScroll: true });
+      try { feld.setSelectionRange(etikettMarke[0], etikettMarke[1]); } catch { /* manche Browser erlauben das hier nicht */ }
+    }
   }
   blatt.querySelector('.blatt-inhalt').scrollTop = alt;
   const neuFokus = (fokusWahl && blatt.querySelector(fokusWahl + ':not([disabled])')) || (fokusWahl && blatt.querySelector('[data-variante]:not([disabled])'));

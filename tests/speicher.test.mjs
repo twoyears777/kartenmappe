@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lesen, schreiben, vorherMerken, vorherLesen, vorherVergessen, SCHLUESSEL, belegung } from '../js/daten/speicher.js';
-import { leererStand, setzeAnzahl } from '../js/logik/sammlung.js';
+import { leererStand, setzeAnzahl, FORMAT } from '../js/logik/sammlung.js';
 
 // Nachbau von localStorage; grenze = höchste Gesamtzahl Zeichen, danach wirft setItem wie ein voller Speicher.
 function lager(grenze = Infinity) {
@@ -158,4 +158,40 @@ test('Beschädigter Stand ohne Tagessicherung: der Vorher-Stand rettet die Samml
   const ergebnis = lesen(l);
   assert.equal(ergebnis.zustand, 'wiederhergestellt');
   assert.equal(Object.keys(ergebnis.stand.karten).length, 3);
+});
+
+// ---- Stand aus einer neueren App-Version (seit 0.9.0) ----
+
+test('Stand aus einer neueren App-Version: lesbar zum Ansehen, wird aber nie überschrieben', () => {
+  const l = lager();
+  const neuer = JSON.stringify({ version: FORMAT + 1, karten: mit(2).karten, entfernt: {}, verlauf: [], zukunft: { x: 1 } });
+  l.setItem(SCHLUESSEL.stand, neuer);
+  const gelesen = lesen(l);
+  assert.equal(gelesen.zustand, 'neuer');
+  assert.equal(Object.keys(gelesen.stand.karten).length, 2, 'was diese Version versteht, wird gezeigt');
+  assert.equal(l.getItem(SCHLUESSEL.defekt), null, 'gilt nicht als beschädigt');
+  assert.deepEqual(schreiben(l, gelesen.stand, '2026-12-07'), { ok: false, grund: 'neuer' });
+  assert.equal(l.getItem(SCHLUESSEL.stand), neuer, 'unverändert');
+  assert.equal(l.getItem(SCHLUESSEL.tag), null, 'auch keine (unvollständige) Tagessicherung');
+});
+
+test('Neuere Version wird auch erkannt, wenn „version“ nicht vorn steht; gleiche und ältere Formate werden normal geschrieben', () => {
+  const l = lager();
+  l.setItem(SCHLUESSEL.stand, JSON.stringify({ karten: mit(1).karten, version: FORMAT + 5 }));
+  assert.equal(lesen(l).zustand, 'neuer');
+  assert.equal(schreiben(l, mit(1), '2026-12-07').grund, 'neuer');
+  for (const version of [FORMAT, 2, 1, undefined, 'x']) {
+    const m = lager();
+    m.setItem(SCHLUESSEL.stand, JSON.stringify({ version, karten: mit(1).karten }));
+    assert.equal(lesen(m).zustand, 'ok', String(version));
+    assert.deepEqual(schreiben(m, mit(3), '2026-12-07'), { ok: true }, String(version));
+    assert.equal(lesen(m).stand.version, FORMAT);
+  }
+});
+
+test('Beschädigter Stand: eine Tagessicherung aus einer neueren Version wird nicht (unvollständig) zurückgeholt', () => {
+  const l = lager();
+  l.setItem(SCHLUESSEL.stand, '{kaputt');
+  l.setItem(SCHLUESSEL.tag, JSON.stringify({ version: FORMAT + 1, karten: mit(2).karten }));
+  assert.equal(lesen(l).zustand, 'defekt');
 });

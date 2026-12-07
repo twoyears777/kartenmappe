@@ -6,7 +6,7 @@ import { erstelleWolke } from './daten/wolke.js';
 import { abgleichen, ersteBegegnung } from './logik/abgleich-ablauf.js';
 import { zusammenfuehren } from './logik/abgleich.js';
 import { kennzahlen } from './logik/sammlung.js';
-import { holeStand, holeLager, uebernehmen, uebernehmenMitRueckweg, ersetzen, vorErsterBegegnungVorbereiten, beiAenderung as beiSammlungsAenderung, holeAusloeser } from './zustand.js';
+import { holeStand, holeLager, holeSpeicherProblem, uebernehmen, uebernehmenMitRueckweg, ersetzen, vorErsterBegegnungVorbereiten, beiAenderung as beiSammlungsAenderung, holeAusloeser } from './zustand.js';
 
 const GEHOERT = 'kartenmappe_geraet_konto'; // zu welchem Konto die Sammlung dieses Geräts gehört
 const NACH_AENDERUNG = 4000;   // so lange nach der letzten Änderung warten, dann sichern
@@ -33,8 +33,9 @@ export function beiStatus(h) {
   hoerer.add(h);
   return () => hoerer.delete(h);
 }
-function setze(art, text = '') {
-  status = { art, zeit: art === 'bereit' ? Date.now() : status.zeit, text };
+// grund: 'veraltet', wenn es an einer zu alten App-Version liegt (die Wache bietet dann die neue zum Laden an)
+function setze(art, text = '', grund = '') {
+  status = { art, zeit: art === 'bereit' ? Date.now() : status.zeit, text, grund };
   for (const h of hoerer) {
     try {
       h(holeStatus());
@@ -75,6 +76,12 @@ export function jetztAbgleichen() {
   // Gilt das Ergebnis noch? Nicht, wenn inzwischen abgemeldet oder ein anderes Konto angemeldet wurde.
   const nochDieselbe = () => konto.sitzung()?.nutzer === sitzung.nutzer;
   nachgeaendert = false;
+  // Im Gerätespeicher liegt ein Stand aus einer neueren App-Version (zweites Fenster): Was dieses Fenster zeigt, ist
+  // unvollständig und darf nicht ins Konto.
+  if (holeSpeicherProblem() === 'neuer') {
+    setze('fehler', 'Erst die App neu laden: Die Sammlung wurde mit einer neueren Version gespeichert.', 'veraltet');
+    return Promise.resolve(false);
+  }
   laeuft = (async () => {
     setze('laeuft');
     try {
@@ -107,8 +114,10 @@ export function jetztAbgleichen() {
       if (fehler.art === 'abgelaufen') {
         if (!absichtlich && status.art !== 'aus') setze('abgelaufen', fehler.message);
       } else if (fehler.art === 'offline') setze('offline', 'Wartet auf Internet');
-      else setze('fehler', fehler.message || 'Abgleich fehlgeschlagen');
+      else setze('fehler', fehler.message || 'Abgleich fehlgeschlagen', fehler.art === 'veraltet' ? 'veraltet' : '');
       if (fehler.art === 'zu_gross') pausiert = true;
+      // Zu alte App-Version: Das ändert sich erst mit dem Neuladen – bis dahin in Ruhe nachfragen.
+      else if (fehler.art === 'veraltet') planen(REGELMAESSIG);
       // Erneut versuchen: erst schnell, dann mit wachsendem Abstand (höchstens alle 5 Minuten).
       else if (fehler.art !== 'abgelaufen') planen(fehler.art === 'beschaeftigt' ? 5000 : Math.min(REGELMAESSIG, 15000 * 2 ** Math.min(fehlversuche - 1, 5)));
       return false;

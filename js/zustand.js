@@ -1,5 +1,5 @@
 // Zentraler Zustand: Sammlung laden, ändern, speichern, Ansichten benachrichtigen.
-import { merkmalSetzen, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, veralteteNormale, ersetzeStand } from './logik/sammlung.js';
+import { merkmalSetzen, etikettHinzu, etikettWeg, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, veralteteNormale, ersetzeStand } from './logik/sammlung.js';
 import { zusammenfuehren } from './logik/abgleich.js';
 import { vorErsterBegegnung } from './logik/abgleich-ablauf.js';
 import { preisAusApi, verlaufEintragen, datumHeute } from './logik/preise.js';
@@ -11,8 +11,8 @@ const hoerer = new Set();
 const lager = speicherHolen();
 const geladen = speicher.lesen(lager);
 let stand = geladen.stand;
-let speicherProblem = null; // 'voll' | 'gesperrt' | null
-export const startZustand = geladen.zustand; // 'ok' | 'neu' | 'wiederhergestellt' | 'defekt'
+let speicherProblem = geladen.zustand === 'neuer' ? 'neuer' : null; // 'voll' | 'gesperrt' | 'neuer' (siehe speicher.schreiben) | null
+export const startZustand = geladen.zustand; // 'ok' | 'neu' | 'wiederhergestellt' | 'defekt' | 'neuer'
 
 // localStorage kann (z. B. im privaten Modus mancher Browser) schon beim Zugriff werfen.
 function speicherHolen() {
@@ -73,7 +73,10 @@ export function beiAenderung(h) {
 window.addEventListener('storage', (e) => {
   if (e.storageArea !== lager || (e.key !== null && e.key !== speicher.SCHLUESSEL.stand)) return;
   const neu = speicher.lesen(lager);
-  if (neu.zustand === 'ok' || neu.zustand === 'neu') {
+  if (neu.zustand === 'ok' || neu.zustand === 'neu' || neu.zustand === 'neuer') {
+    // 'neuer': Das andere Fenster läuft schon mit einer neueren Version. Hier nur noch ansehen (Speichern lehnt
+    // speicher.schreiben ab), bis dieses Fenster neu geladen ist.
+    if (neu.zustand === 'neuer') speicherProblem = 'neuer';
     stand = neu.stand;
     melden();
   }
@@ -107,6 +110,19 @@ export function hinzuMitVariante(kurz, setInfo, variante) {
   sichern();
   vervollstaendigen();
   return variante;
+}
+
+// Etikett an eine Karte hängen. Rückgabe wie etikettHinzu in logik/sammlung.js ('ok' | 'leer' | 'vorhanden' | 'voll' | 'fehlt').
+export function etikettDazu(id, name) {
+  const ergebnis = etikettHinzu(stand, id, name);
+  if (ergebnis === 'ok') sichern();
+  return ergebnis;
+}
+
+export function etikettEntfernen(id, name) {
+  if (!etikettWeg(stand, id, name)) return false;
+  sichern();
+  return true;
 }
 
 // Angaben zu einem Exemplar setzen (index null = neu, daten null = entfernen). Rückgabe: true, wenn gespeichert.

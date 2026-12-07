@@ -107,6 +107,9 @@ async function kontoServer(route) {
     }
     if (anfrage.method() === 'PATCH') {
       if (!zeile || 'eq.' + zeile.fassung !== u.searchParams.get('fassung')) return antwort(200, []);
+      // wie der Server (Migration format_schutz): kein Rückschritt auf ein älteres Speicherformat
+      const format = (d) => (typeof d?.version === 'number' ? d.version : 0);
+      if (format(koerper.daten) < format(zeile.daten)) return antwort(400, { code: 'P0001', message: `format: im Konto liegt Format ${format(zeile.daten)}, gesendet wurde Format ${format(koerper.daten)}` });
       zeile.daten = koerper.daten;
       zeile.fassung += 1;
       tagesstand(koerper.daten);
@@ -958,6 +961,274 @@ async function kontoZweiGeraete(handy, bild, kontext, fehler, neuesGeraet) {
   await handy.waitForSelector('#konto-form', { timeout: 30000 });
 }
 
+// ---------- Etiketten im Kartenblatt (0.9.0) ----------
+async function etikettenPruefen(seite, bild) {
+  const chips = () => seite.$$eval('#blatt .etiketten li > span', (l) => l.map((e) => e.textContent));
+  const vorschlaege = () => seite.$$eval('#blatt [data-etikett-dazu]', (l) => l.map((e) => e.dataset.etikettDazu));
+  const meldung = async (muster) => {
+    await seite.waitForFunction((m) => new RegExp(m).test(document.querySelector('.meldung.sichtbar')?.textContent || ''), muster.source);
+    await seite.evaluate(() => document.querySelector('.meldung')?.remove());
+  };
+  const karte = async (id) => (await stand(seite)).karten[id];
+  const eintragen = async (name) => {
+    await seite.fill('#etikett-neu', name);
+    await seite.press('#etikett-neu', 'Enter');
+  };
+
+  // Karte, die nicht in der Sammlung ist: keine Etiketten (sie gehören zur eigenen Karte)
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-004');
+  await seite.waitForSelector('#blatt [data-variante="normal"][data-schritt="1"]');
+  assert.equal(await seite.locator('#etikett-form').count(), 0);
+  await seite.click('#blatt [data-variante="normal"][data-schritt="1"]');
+  await seite.waitForSelector('#etikett-form');
+  assert.match(await text(seite, '#blatt'), /Eigene Schlagworte für diese Karte/);
+  assert.deepEqual(await vorschlaege(), [], 'noch keine Etiketten in der Sammlung, also keine Vorschläge');
+  assert.equal(await seite.locator('#etikett-vorschlaege').isHidden(), true);
+  const vorher = await karte('sv03.5-004');
+  assert.equal('etiketten' in vorher, false);
+
+  // Tippen und Eingabetaste: Etikett steht da, Feld ist leer und bereit fürs nächste
+  await eintragen('  Tausch ');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 1);
+  assert.deepEqual(await chips(), ['Tausch']);
+  assert.equal(await seite.inputValue('#etikett-neu'), '');
+  assert.equal(await seite.evaluate(() => document.activeElement?.id), 'etikett-neu', 'bereit fürs nächste Etikett');
+  let k = await karte('sv03.5-004');
+  assert.deepEqual(k.etiketten, ['Tausch']);
+  assert.ok(k.geaendert > vorher.geaendert, 'zählt als Änderung (für den Abgleich)');
+  assert.equal(k.etikettenZeit, k.geaendert);
+  // Knopf „Hinzufügen“ geht genauso
+  await seite.fill('#etikett-neu', 'Mappe 1');
+  await seite.click('#etikett-form button[type="submit"]');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 2);
+  // Doppelt (andere Schreibweise), leer, nur Trennzeichen
+  await eintragen('TAUSCH');
+  await meldung(/hat die Karte schon/);
+  assert.equal(await seite.inputValue('#etikett-neu'), 'TAUSCH', 'die Eingabe bleibt zum Ändern stehen');
+  await eintragen('   ');
+  await meldung(/Gib ein Etikett ein/);
+  await eintragen(' ;, ');
+  await meldung(/Gib ein Etikett ein/);
+  // Sonderzeichen sind Text, kein HTML; Komma und Semikolon trennen nur Listen
+  await eintragen('<img src=x onerror=__xss=1>');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 3);
+  await eintragen('a;b, c');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 4);
+  assert.deepEqual(await chips(), ['Tausch', 'Mappe 1', '<img src=x onerror=__xss=1>', 'a b c']);
+  assert.equal(await seite.locator('#blatt .etiketten img').count(), 0);
+  assert.equal(await seite.evaluate(() => window.__xss), undefined);
+  // Überlang: das Feld nimmt nur 30 Zeichen; sehr breite Etiketten sprengen das Blatt nicht
+  await seite.fill('#etikett-neu', 'W'.repeat(60));
+  assert.equal((await seite.inputValue('#etikett-neu')).length, 30);
+  await seite.press('#etikett-neu', 'Enter');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 5);
+  assert.equal(await seite.evaluate(() => { const b = document.querySelector('#blatt .blatt-inhalt'); return b.scrollWidth <= b.clientWidth + 1; }), true, 'nichts steht seitlich über');
+  await bild('etiketten');
+
+  // Entfernen mit „×“; mit der Tastatur bleibt der Fokus bei den Etiketten
+  await seite.click('#blatt [data-etikett-weg="a b c"]');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 4);
+  assert.equal(await seite.getAttribute('#blatt [data-etikett-weg="Tausch"]', 'aria-label'), 'Etikett Tausch entfernen');
+  await seite.focus(`#blatt [data-etikett-weg="${'W'.repeat(30)}"]`);
+  await seite.keyboard.press('Enter');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 3);
+  assert.equal(await seite.evaluate(() => document.activeElement?.dataset.etikettWeg), '<img src=x onerror=__xss=1>', 'Fokus auf dem nächsten Etikett');
+  await seite.keyboard.press('Enter');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 2);
+  assert.deepEqual((await karte('sv03.5-004')).etiketten, ['Tausch', 'Mappe 1']);
+
+  // Menge ändern lässt die Etiketten stehen
+  await seite.click('#blatt [data-variante="normal"][data-schritt="1"]');
+  await seite.waitForFunction(() => document.querySelector('#blatt output[aria-label="Anzahl Normal"]')?.textContent === '2');
+  assert.deepEqual(await chips(), ['Tausch', 'Mappe 1']);
+
+  // Zweite Karte: Vorschläge aus den bisherigen Etiketten, häufigste zuerst
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-001');
+  await seite.waitForSelector('#blatt [data-variante="normal"][data-schritt="1"]');
+  await seite.click('#blatt [data-variante="normal"][data-schritt="1"]');
+  await seite.waitForSelector('#etikett-form');
+  assert.deepEqual(await vorschlaege(), ['Mappe 1', 'Tausch']);
+  assert.equal(await seite.getAttribute('#blatt [data-etikett-dazu="Tausch"]', 'aria-label'), 'Etikett Tausch hinzufügen');
+  // Tippen grenzt ein
+  await seite.type('#etikett-neu', 'ta');
+  assert.deepEqual(await vorschlaege(), ['Tausch']);
+  // Das Blatt zeichnet sich neu (Preise, Abgleich): Das halb getippte Etikett und die Schreibmarke bleiben
+  await seite.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'kartenmappe_stand', storageArea: localStorage, newValue: localStorage.getItem('kartenmappe_stand') })));
+  await seite.waitForTimeout(150);
+  assert.equal(await seite.inputValue('#etikett-neu'), 'ta');
+  assert.equal(await seite.evaluate(() => document.activeElement?.id), 'etikett-neu');
+  assert.deepEqual(await vorschlaege(), ['Tausch'], 'die Vorschläge passen weiter zum Getippten');
+  await seite.keyboard.type('u');
+  assert.equal(await seite.inputValue('#etikett-neu'), 'tau', 'weitertippen an derselben Stelle');
+  // Klein getippt, groß vorhanden: Es gilt die Schreibweise, die es schon gibt
+  await seite.fill('#etikett-neu', 'tausch');
+  await seite.press('#etikett-neu', 'Enter');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 1);
+  assert.deepEqual(await chips(), ['Tausch']);
+  // Vorschlag antippen
+  assert.deepEqual(await vorschlaege(), ['Mappe 1']);
+  await seite.click('#blatt [data-etikett-dazu="Mappe 1"]');
+  await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 2);
+  assert.deepEqual(await vorschlaege(), []);
+  assert.equal(await seite.evaluate(() => document.querySelector('#blatt').contains(document.activeElement)), true, 'der Fokus fällt nicht aus dem Blatt');
+
+  // Höchstens 12 je Karte: danach verschwindet das Feld, mit Erklärung
+  for (let i = 3; i <= 12; i++) {
+    await eintragen('Nr ' + i);
+    await seite.waitForFunction((n) => document.querySelectorAll('#blatt .etiketten li').length === n, i);
+  }
+  assert.equal(await seite.locator('#etikett-form').count(), 0);
+  assert.match(await text(seite, '#blatt'), /Mehr als 12 Etiketten je Karte gehen nicht/);
+  assert.equal(await seite.evaluate(() => document.querySelector('#blatt').contains(document.activeElement) || document.activeElement === document.body), true);
+  await seite.click('#blatt [data-etikett-weg="Nr 12"]');
+  await seite.waitForSelector('#etikett-form');
+
+  // Tabelle: Spalte „Etiketten“, in jeder Zeile der Karte
+  const csv = await seite.evaluate(async () => {
+    const { alsCsv } = await import('./js/logik/tabelle.js');
+    return alsCsv(JSON.parse(localStorage.getItem('kartenmappe_stand')));
+  });
+  const zeilen = csv.split('\r\n');
+  const spalte = zeilen[0].split(';').indexOf('Etiketten');
+  assert.ok(spalte > 0);
+  assert.equal(zeilen.find((z) => z.includes('sv03.5-004')).split(';')[spalte], 'Tausch, Mappe 1');
+
+  // Sicherungsdatei: speichern, Sammlung löschen, einspielen – die Etiketten sind wieder da
+  dialoge(seite);
+  await seite.click('.blatt-zu');
+  await seite.goto(URL_APP + '#/mehr');
+  const [download] = await Promise.all([seite.waitForEvent('download'), seite.click('#export')]);
+  const pfad = await download.path();
+  await seite.evaluate(() => { const s = JSON.parse(localStorage.getItem('kartenmappe_stand')); s.karten = {}; localStorage.setItem('kartenmappe_stand', JSON.stringify(s)); });
+  await seite.reload();
+  await seite.waitForSelector('#export');
+  assert.deepEqual(await kartenIds(seite), []);
+  await seite.setInputFiles('#import', pfad);
+  await seite.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('kartenmappe_stand')).karten).length === 2);
+  assert.deepEqual((await karte('sv03.5-004')).etiketten, ['Tausch', 'Mappe 1']);
+  assert.equal((await karte('sv03.5-001')).etiketten.length, 11);
+
+  // Sicherung aus einer neueren App-Version: wird nicht eingespielt (es ginge verloren, was diese Version nicht kennt)
+  const hinweise = [];
+  seite.on('dialog', (d) => hinweise.push(d.message()));
+  const neuere = JSON.stringify({ app: 'kartenmappe', version: 99, karten: { 'sv03.5-025': { id: 'sv03.5-025', name: 'Pikachu', varianten: { normal: 1 }, zukunft: 1 } } });
+  await seite.setInputFiles('#import', { name: 'neuer.json', mimeType: 'application/json', buffer: Buffer.from(neuere) });
+  await seite.waitForTimeout(400);
+  assert.ok(hinweise.some((h) => /neueren Version der App/.test(h)), 'Hinweis: ' + hinweise.join(' | '));
+  assert.deepEqual(await kartenIds(seite), ['sv03.5-001', 'sv03.5-004'], 'die Sammlung bleibt unverändert');
+
+  // Gerätespeicher aus einer neueren App-Version (zweites Fenster ist schon aktualisiert): ansehen ja, überschreiben nein
+  const zukunft = await seite.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('kartenmappe_stand'));
+    const neu = JSON.stringify({ version: 99, karten: s.karten, entfernt: {}, verlauf: s.verlauf, zukunft: { x: 1 } });
+    localStorage.setItem('kartenmappe_stand', neu);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'kartenmappe_stand', storageArea: localStorage, newValue: neu }));
+    return neu;
+  });
+  await seite.waitForFunction(() => /neueren Version der App gespeichert/.test(document.querySelector('#banner')?.textContent || ''));
+  assert.match(await text(seite, '#banner'), /Jetzt laden/);
+  await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-004');
+  await seite.waitForSelector('#blatt [data-variante="normal"][data-schritt="1"]');
+  await seite.click('#blatt [data-variante="normal"][data-schritt="1"]');
+  await seite.waitForTimeout(300);
+  assert.equal(await seite.evaluate(() => localStorage.getItem('kartenmappe_stand')), zukunft, 'der neuere Stand wird nicht überschrieben');
+  await bild('etiketten-neuere-version');
+  // Nach dem Neuladen (mit derselben, alten Version): weiterhin geschützt, mit Hinweis
+  await seite.reload();
+  await seite.waitForFunction(() => /neueren Version der App gespeichert/.test(document.querySelector('#banner')?.textContent || ''));
+  assert.equal(await seite.evaluate(() => localStorage.getItem('kartenmappe_stand')), zukunft);
+}
+
+// ---------- Konto: Etiketten wandern mit; ältere und neuere App-Versionen zerstören nichts (0.9.0) ----------
+async function kontoEtiketten(handy, bild, kontext, fehler, neuesGeraet) {
+  const name = 'pruef-' + Math.random().toString(36).slice(2, 10);
+  const passwort = 'Pruefung-' + Math.random().toString(36).slice(2, 12);
+  dialoge(handy);
+  const etikett = async (seite, id, neu, weg) => {
+    await seite.goto(URL_APP + '#/sammlung/karte/' + id);
+    await seite.waitForSelector('#etikett-form');
+    if (weg) await seite.click(`#blatt [data-etikett-weg="${weg}"]`);
+    if (neu) {
+      await seite.fill('#etikett-neu', neu);
+      await seite.press('#etikett-neu', 'Enter');
+      await seite.waitForSelector(`#blatt [data-etikett-weg="${neu}"]`);
+    }
+    await seite.click('.blatt-zu');
+  };
+  // Direkter Zugriff aufs Konto mit der Anmeldung der Seite – so, wie es eine andere App-Version täte.
+  const imKonto = (seite, methode, daten, fassung) => seite.evaluate(async ({ methode, daten, fassung }) => {
+    const { SERVER } = await import('./js/daten/konfig.js');
+    const sitzung = JSON.parse(localStorage.getItem('kartenmappe_konto'));
+    const antwort = await fetch(`${SERVER.url}/rest/v1/sammlungen?select=daten,fassung${fassung ? '&fassung=eq.' + fassung : ''}`, {
+      method: methode,
+      headers: { apikey: SERVER.schluessel, authorization: 'Bearer ' + sitzung.zugang, 'content-type': 'application/json', prefer: 'return=representation' },
+      body: daten ? JSON.stringify({ daten }) : undefined,
+    });
+    return { status: antwort.status, daten: await antwort.json().catch(() => null) };
+  }, { methode, daten, fassung });
+
+  // Handy: Karte mit Etikett, Konto anlegen
+  await plusImSet(handy, 'sv03.5-001', 'sv03.5-004');
+  await etikett(handy, 'sv03.5-001', 'Tausch');
+  await anmelden(handy, name, passwort, true);
+  await gesichert(handy);
+  let zeile = (await imKonto(handy, 'GET')).daten[0];
+  assert.equal(zeile.daten.version, 3, 'im Konto steht das Format der App');
+  assert.deepEqual(zeile.daten.karten['sv03.5-001'].etiketten, ['Tausch']);
+  // Rechner: anmelden – das Etikett ist da. Dort ersetzen; das Handy bekommt es.
+  const rechner = await neuesGeraet();
+  dialoge(rechner);
+  await anmelden(rechner, name, passwort);
+  await gesichert(rechner);
+  assert.deepEqual((await stand(rechner)).karten['sv03.5-001'].etiketten, ['Tausch']);
+  await etikett(rechner, 'sv03.5-001', 'Mappe 1', 'Tausch');
+  await abgleichen(rechner);
+  await abgleichen(handy);
+  assert.deepEqual((await stand(handy)).karten['sv03.5-001'].etiketten, ['Mappe 1']);
+  // Etikett ganz entfernen wandert auch mit
+  await etikett(handy, 'sv03.5-001', null, 'Mappe 1');
+  await etikett(handy, 'sv03.5-004', 'Lieblinge');
+  await abgleichen(handy);
+  await abgleichen(rechner);
+  assert.equal((await stand(rechner)).karten['sv03.5-001'].etiketten, undefined);
+  assert.deepEqual((await stand(rechner)).karten['sv03.5-004'].etiketten, ['Lieblinge']);
+
+  // Eine ältere App-Version (Format 2, kennt keine Etiketten) will ihren Stand speichern: Der Server lehnt ab.
+  zeile = (await imKonto(handy, 'GET')).daten[0];
+  const alt = JSON.parse(JSON.stringify(zeile.daten));
+  alt.version = 2;
+  for (const k of Object.values(alt.karten)) { delete k.etiketten; delete k.etikettenZeit; }
+  const abgelehnt = await imKonto(handy, 'PATCH', alt, zeile.fassung);
+  assert.equal(abgelehnt.status, 400, JSON.stringify(abgelehnt));
+  assert.match(abgelehnt.daten.message, /^format/);
+  assert.deepEqual((await imKonto(handy, 'GET')).daten[0].daten.karten['sv03.5-004'].etiketten, ['Lieblinge'], 'die Etiketten im Konto sind noch da');
+
+  // Eine neuere App-Version hat gespeichert (Format 99): Diese Version liest das nicht ein und überschreibt es nicht.
+  const neuer = { ...zeile.daten, version: 99, zukunft: { x: 1 } };
+  const angenommen = await imKonto(handy, 'PATCH', neuer, zeile.fassung);
+  assert.equal(angenommen.status, 200, JSON.stringify(angenommen));
+  await plusImSet(rechner, 'sv03.5-007');
+  await rechner.goto(URL_APP + '#/mehr');
+  await rechner.waitForFunction(() => /neueren Version der App/.test(document.querySelector('#konto-block')?.textContent || ''), null, { timeout: 30000 });
+  await bild('konto-neuere-version');
+  assert.ok((await kartenIds(rechner)).includes('sv03.5-007'), 'die Änderung bleibt auf dem Gerät');
+  const danach = (await imKonto(handy, 'GET')).daten[0];
+  assert.equal(danach.daten.version, 99);
+  assert.deepEqual(danach.daten.zukunft, { x: 1 }, 'im Konto ist nichts überschrieben');
+  assert.equal(danach.fassung, angenommen.daten[0].fassung);
+  // Frühere Stände aus der neueren Version werden nicht zum Zurückholen angeboten (heute liegt nur der neuere vor)
+  await rechner.click('[data-tun="staende"]');
+  await rechner.waitForFunction(() => /Noch keine früheren Stände/.test(document.querySelector('#konto-block')?.textContent || ''), null, { timeout: 20000 });
+  assert.equal(await rechner.locator('.staende li').count(), 0);
+
+  // Aufräumen: Konto löschen (wichtig im LIVE-Lauf)
+  await handy.goto(URL_APP + '#/mehr');
+  await handy.waitForSelector('#konto-block summary');
+  await handy.click('#konto-block summary');
+  await handy.click('[data-tun="loeschen"]');
+  await handy.waitForSelector('#konto-form');
+}
+
 // ---------- 11. Konto: erste Begegnung von Gerät und Konto, Passwort ändern, abgelaufene Anmeldung ----------
 async function kontoBegegnung(handy, bild, kontext, fehler, neuesGeraet) {
   const name = 'pruef-' + Math.random().toString(36).slice(2, 10);
@@ -1700,7 +1971,11 @@ function zugangPruefenImBrowser() {
 }
 async function barrierefreiheit(seite, bild) {
   await seite.goto(URL_APP + '#/mehr');
-  await seite.evaluate((s) => localStorage.setItem('kartenmappe_stand', JSON.stringify(s)), { ...wertStand(), preiseStand: Date.now() });
+  // Mit Etiketten: im Kartenblatt stehen dann Etiketten, Eingabefeld und Vorschläge (alles wird mitgeprüft).
+  const mitEtiketten = wertStand();
+  mitEtiketten.karten['sv03.5-006'].etiketten = ['Tausch', 'Mappe 1'];
+  mitEtiketten.karten[Object.keys(mitEtiketten.karten).find((id) => id !== 'sv03.5-006')].etiketten = ['Lieblinge', 'Ein ziemlich langes Etikett'];
+  await seite.evaluate((s) => localStorage.setItem('kartenmappe_stand', JSON.stringify(s)), { ...mitEtiketten, preiseStand: Date.now() });
   const ansichten = [
     ['Sammlung', '#/sammlung', '#liste .kachel'],
     ['Liste', null, '#liste .zeile', () => seite.click('#darstellung')],
@@ -1709,7 +1984,7 @@ async function barrierefreiheit(seite, bild) {
     ['Set', '#/set/sv03.5', '#setkarten .kachel'],
     ['Wert', '#/wert', '#w-sets .setwert'],
     ['Mehr', '#/mehr', '.tabs [aria-current]'],
-    ['Kartenblatt', '#/sammlung/karte/sv03.5-006', '.varianten'],
+    ['Kartenblatt', '#/sammlung/karte/sv03.5-006', '#blatt [data-etikett-dazu="Lieblinge"]'],
     ['Angabe bearbeiten', null, '#angabe-form', () => seite.click('[data-angabe="0"]')],
     ['Foto-Scan ohne Konto', '#/suche', '#scanblatt h2', () => seite.click('[data-scan-start]')],
     ['3D-Ansicht', '#/sammlung/karte/sv03.5-004', '#karte3d .k3-karte', async () => { await seite.waitForSelector('[data-3d]'); await seite.click('[data-3d]'); }],
@@ -2276,11 +2551,14 @@ await pruefung('Barrierefreiheit', barrierefreiheit);
 await pruefung('Barrierefreiheit dunkel', barrierefreiheit, { ...HANDY, colorScheme: 'dark' });
 await pruefung('3D-Ansicht', karte3dPruefen);
 await pruefung('3D-Ansicht dunkel', karte3dPruefen, { ...HANDY, colorScheme: 'dark' });
+await pruefung('Etiketten', etikettenPruefen);
+await pruefung('Etiketten dunkel', etikettenPruefen, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Foto-Scan', fotoScan);
 // Die dunkle Fassung nur mit nachgebautem Konto-Server: Jedes Wegwerf-Konto zählt bei der echten Registrierung mit (5 je Stunde).
 if (!KONTO_ECHT) await pruefung('Foto-Scan dunkel', fotoScan, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Konto: zwei Geräte', kontoZweiGeraete);
 await pruefung('Konto: erste Begegnung', kontoBegegnung);
+await pruefung('Konto: Etiketten und andere Versionen', kontoEtiketten);
 if (process.env.ARCA_DATEI && LIVE) await pruefung('Echter Export', echterExport);
 else if (process.env.ARCA_DATEI) console.log('Echter Export übersprungen: braucht LIVE=1');
 

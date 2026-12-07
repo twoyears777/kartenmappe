@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { erstelleKonto, nameGueltig, nameSaeubern } from '../js/daten/konto.js';
 import { erstelleWolke } from '../js/daten/wolke.js';
+import { FORMAT } from '../js/logik/sammlung.js';
 
 const SERVER = { url: 'https://server.test', schluessel: 'oeffentlich', domain: 'nutzer.test.invalid' };
 
@@ -56,6 +57,7 @@ function server() {
       s.sammlungen.delete(wer);
       return antwort(204);
     }
+    if (u.pathname === '/rest/v1/sammlung_staende') return antwort(200, s.staende || []);
     if (u.pathname === '/rest/v1/sammlungen') {
       const zeile = s.sammlungen.get(wer);
       if (opt.method === 'GET') return antwort(200, zeile ? [zeile] : []);
@@ -67,6 +69,8 @@ function server() {
       }
       if (opt.method === 'PATCH') {
         if (!zeile || 'eq.' + zeile.fassung !== u.searchParams.get('fassung')) return antwort(200, []);
+        const format = (d) => (typeof d?.version === 'number' ? d.version : 0);
+        if (format(koerper.daten) < format(zeile.daten)) return antwort(400, { code: 'P0001', message: 'format: im Konto liegt Format ' + format(zeile.daten) });
         zeile.daten = koerper.daten;
         zeile.fassung += 1;
         return antwort(200, [{ fassung: zeile.fassung }]);
@@ -216,4 +220,30 @@ test('Konto wurde von einem anderen Gerät gelöscht: klare Auskunft und lokal a
   assert.equal(await wolke.holen(), null);
   await assert.rejects(wolke.anlegen({ karten: {} }), (e) => e.art === 'abgelaufen' && /gibt es nicht mehr/.test(e.message));
   assert.equal(anderes.sitzung(), null);
+});
+
+// ---- Schutz vor älteren App-Versionen (seit 0.9.0) ----
+
+test('Konto: Stand aus neuerer App-Version wird nicht herausgegeben; der Server lehnt den Rückschritt aufs alte Format ab', async () => {
+  const { konto, s } = aufbau();
+  await konto.registrieren('lukas', 'geheim-geheim');
+  const wolke = erstelleWolke(konto);
+  assert.equal(await wolke.anlegen({ version: FORMAT, karten: {} }), 1);
+  // Ein anderes Gerät mit neuerer Version speichert.
+  const zeile = [...s.sammlungen.values()][0];
+  zeile.daten = { version: FORMAT + 1, karten: {}, neuesFeld: 1 };
+  await assert.rejects(wolke.holen(), (e) => e.art === 'veraltet' && /neu/.test(e.message));
+  // Selbst wenn diese Version trotzdem schriebe: Der Server nimmt es nicht an (wie die Datenbank).
+  await assert.rejects(wolke.aendern({ version: FORMAT, karten: {} }, zeile.fassung), (e) => e.art === 'veraltet');
+  assert.equal(zeile.daten.neuesFeld, 1);
+  // Gleiches Format geht weiter wie bisher.
+  zeile.daten = { version: FORMAT, karten: {} };
+  assert.equal(await wolke.aendern({ version: FORMAT, karten: {} }, zeile.fassung), zeile.fassung);
+});
+
+test('Konto: frühere Stände aus einer neueren App-Version werden nicht angeboten', async () => {
+  const { konto, s } = aufbau();
+  await konto.registrieren('lukas', 'geheim-geheim');
+  s.staende = [{ tag: '2026-12-07', daten: { version: FORMAT + 1, karten: {} } }, { tag: '2026-12-06', daten: { version: 2, karten: {} } }];
+  assert.deepEqual((await erstelleWolke(konto).staende()).map((z) => z.tag), ['2026-12-06']);
 });

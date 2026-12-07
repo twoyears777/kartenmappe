@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { abgleichen, ersteBegegnung, fuersKonto, vorErsterBegegnung } from '../js/logik/abgleich-ablauf.js';
 import { fingerabdruck } from '../js/logik/abgleich.js';
-import { leererStand, setzeAnzahl, ergaenzen } from '../js/logik/sammlung.js';
+import { leererStand, setzeAnzahl, ergaenzen, etikettenSetzen, FORMAT } from '../js/logik/sammlung.js';
 
 const T = 1_800_000_000_000;
 const kopie = (s) => JSON.parse(JSON.stringify(s));
@@ -253,4 +253,65 @@ test('Erste Begegnung: Löschvermerke im Konto löschen keine Karten des Geräts
   const s = leererStand();
   setzeAnzahl(s, { id: 'x-1', name: 'X' }, 'normal', 1, T + 50);
   assert.equal(vorErsterBegegnung(s, { entfernt: { 'x-1': T } }, T + 99), null);
+});
+
+// ---- Schutz vor älteren App-Versionen (seit 0.9.0) ----
+
+test('Im Konto liegt ein Stand aus einer neueren App-Version: nichts einlesen, nichts überschreiben, klare Meldung', async () => {
+  const k = konto();
+  const fremd = leererStand();
+  setzeAnzahl(fremd, B, 'holo', 2, T);
+  k.zeile = { daten: { ...kopie(fremd), version: FORMAT + 1, neuesFeld: { a: 1 } }, fassung: 7 };
+  const g = geraet();
+  setzeAnzahl(g.stand, A, 'normal', 1, T);
+  const vorher = kopie(g.stand);
+  await assert.rejects(abgleichen(g, k, jetzt), (e) => e.art === 'veraltet' && /neueren Version/.test(e.message));
+  assert.equal(k.schreibungen, 0, 'das Konto bleibt, wie es ist');
+  assert.equal(k.zeile.fassung, 7);
+  assert.deepEqual(k.zeile.daten.neuesFeld, { a: 1 });
+  assert.equal(g.uebernahmen, 0);
+  assert.deepEqual(g.stand, vorher, 'das Gerät auch');
+});
+
+test('Was ins Konto geht, trägt das Format der App; Etiketten kommen auf dem zweiten Gerät an', async () => {
+  const k = konto();
+  const g1 = geraet();
+  setzeAnzahl(g1.stand, A, 'normal', 1, T);
+  etikettenSetzen(g1.stand, 'a-1', ['Tausch'], T + 5);
+  await abgleichen(g1, k, jetzt);
+  assert.equal(k.zeile.daten.version, FORMAT);
+  assert.deepEqual(k.zeile.daten.karten['a-1'].etiketten, ['Tausch']);
+  const g2 = geraet();
+  await abgleichen(g2, k, jetzt);
+  assert.deepEqual(g2.stand.karten['a-1'].etiketten, ['Tausch']);
+  // Zweites Gerät nimmt das Etikett weg: Das kommt beim ersten an.
+  etikettenSetzen(g2.stand, 'a-1', [], T + 50);
+  await abgleichen(g2, k, jetzt);
+  await abgleichen(g1, k, jetzt);
+  assert.equal(g1.stand.karten['a-1'].etiketten, undefined);
+  assert.equal(k.zeile.daten.karten['a-1'].etiketten, undefined);
+  const ruhe = k.schreibungen;
+  await abgleichen(g1, k, jetzt);
+  await abgleichen(g2, k, jetzt);
+  assert.equal(k.schreibungen, ruhe, 'danach ist Ruhe');
+});
+
+test('Ein Stand aus Format 2 im Konto (ältere Version hat zuletzt gespeichert): Etiketten des Geräts gehen wieder hoch', async () => {
+  const k = konto();
+  const g = geraet();
+  setzeAnzahl(g.stand, A, 'normal', 1, T);
+  etikettenSetzen(g.stand, 'a-1', ['Tausch'], T + 5);
+  // Im Konto: dieselbe Karte, von der alten Version später geändert, ohne Etiketten-Feld.
+  const alt = kopie(g.stand);
+  delete alt.karten['a-1'].etiketten;
+  delete alt.karten['a-1'].etikettenZeit;
+  alt.version = 2;
+  setzeAnzahl(alt, A, 'normal', 3, T + 60);
+  k.zeile = { daten: alt, fassung: 1 };
+  const e = await abgleichen(g, k, jetzt);
+  assert.equal(e.kontoGeaendert, true);
+  assert.equal(g.stand.karten['a-1'].varianten.normal, 3);
+  assert.deepEqual(g.stand.karten['a-1'].etiketten, ['Tausch']);
+  assert.deepEqual(k.zeile.daten.karten['a-1'].etiketten, ['Tausch']);
+  assert.equal(k.zeile.daten.version, FORMAT);
 });

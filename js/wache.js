@@ -41,7 +41,10 @@ function speicherPruefen() {
       ? 'Der Speicher des Browsers ist voll. Deine letzten Änderungen sind nicht gesichert. Speichere unter „Mehr“ eine Sicherungsdatei.'
       : problem === 'gesperrt'
         ? 'Dieser Browser erlaubt gerade kein Speichern (z. B. privater Modus). Änderungen gehen beim Schließen verloren.'
-        : null,
+        : problem === 'neuer'
+          ? 'Deine Sammlung wurde mit einer neueren Version der App gespeichert. Bis du neu lädst, wird hier nichts gespeichert.'
+          : null,
+    problem === 'neuer' ? { text: 'Jetzt laden', tun: () => location.reload() } : undefined,
   );
 }
 
@@ -66,6 +69,10 @@ export function starten() {
   beiAenderung(speicherPruefen);
 
   // Anmeldung abgelaufen: deutlich sagen, denn bis zur neuen Anmeldung wird nichts gesichert.
+  // Im Konto liegt ein Stand aus einer neueren Version: gleich nachsehen, ob sie zum Laden bereitsteht.
+  beiStatus((s) => {
+    if (s.grund === 'veraltet') aufNeueVersionPruefen(true);
+  });
   beiStatus((s) => banner('konto', s.art === 'abgelaufen' ? 'Du bist abgemeldet. Bis du dich unter „Mehr“ neu anmeldest, wird die Sammlung nicht im Konto gesichert.' : null,
     s.art === 'abgelaufen' ? { text: 'Zu „Mehr“', tun: () => { location.hash = '#/mehr'; } } : undefined));
 

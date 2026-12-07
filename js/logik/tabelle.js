@@ -3,6 +3,7 @@
 // Eine Zeile je Karte und Ausführung. Gibt es Angaben zu einzelnen Exemplaren (Zustand, Kaufpreis, Notiz …),
 // bekommt jedes davon eine eigene Zeile mit Anzahl 1; die übrigen Exemplare stehen in einer Zeile ohne Angaben.
 // So ergibt die Summe der Spalte „Anzahl“ immer die Zahl der Karten, und Kaufpreise gehören zum richtigen Exemplar.
+// Etiketten gehören zur Karte und stehen deshalb in jeder ihrer Zeilen (durch Komma getrennt) – so lässt sich danach filtern.
 //
 // Format für deutsche Tabellenprogramme: Semikolon als Trenner, Komma als Dezimalzeichen, UTF-8 mit BOM
 // (sonst zeigt Excel Umlaute falsch), Zeilenende CRLF. Preise ohne „€“, damit sich mit ihnen rechnen lässt.
@@ -11,7 +12,7 @@ import { stueckpreis, runden } from './preise.js';
 
 export const SPALTEN = [
   'Name', 'Set', 'Kürzel', 'Nummer', 'Kürzel + Nr.', 'Ausführung', 'Anzahl', 'Seltenheit', 'Stückpreis (€)', 'Wert (€)',
-  'Zustand', 'Kaufpreis (€)', 'Kaufdatum', 'Erwerb', 'Notiz', 'Eingetragen am', 'TCGdex-ID',
+  'Zustand', 'Kaufpreis (€)', 'Kaufdatum', 'Erwerb', 'Notiz', 'Etiketten', 'Eingetragen am', 'TCGdex-ID',
 ];
 
 const zahl = (x) => (Number.isFinite(x) ? String(runden(x)).replace('.', ',') : '');
@@ -52,7 +53,7 @@ export function tabellenZeilen(stand, { basis = 'trend', kuerzel = () => '' } = 
         k.name || k.id, k.setName || k.setId || '', kz, k.nr || '', kennung(kz || k.setId, k.nr), VARIANTEN_NAMEN[v], String(anzahl),
         k.selten || '', zahl(preis), preis == null ? '' : zahl(preis * anzahl),
         m?.zustand ? `${m.zustand} (${ZUSTAENDE[m.zustand]})` : '', zahl(m?.kaufpreis), datum(m?.kaufdatum), m ? erwerbText(m) : '',
-        m?.notiz || '', lokalDatum(k.seit), k.id,
+        m?.notiz || '', (k.etiketten || []).join(', '), lokalDatum(k.seit), k.id,
       ];
       // Nie mehr Angaben als Exemplare (ergaenzen() sorgt schon dafür; hier nur zur Sicherheit)
       const angaben = (k.merkmale || []).filter((m) => m.v === v).slice(0, n);

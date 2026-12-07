@@ -1,7 +1,7 @@
 // Übernahme aus anderen Apps, Sicherung, Wiederherstellung, Diagnose.
 import { holeStand, exportieren, ersetzen, leeren, importieren, holeVorher, zurueckholen, preiseNeuAbrufen, AUS_KONTO,
   sicherungGespeichert, letzteSicherung, holeSpeicherProblem, speicherBelegung, startZustand } from '../zustand.js';
-import { kennzahlen, ergaenzen, unvollstaendige } from '../logik/sammlung.js';
+import { kennzahlen, ergaenzen, unvollstaendige, istNeuer } from '../logik/sammlung.js';
 import { arcaLesen } from '../logik/import.js';
 import { esc, melden, datumKurz } from './hilfen.js';
 import { fehlerProtokoll, geladeneVersion } from '../wache.js';
@@ -223,13 +223,17 @@ async function einspielen(e) {
   e.target.value = '';
   if (!datei) return;
   let neu;
+  let zuNeu = false;
   try {
     const roh = JSON.parse(await datei.text());
     if (!roh || typeof roh !== 'object' || !roh.karten) throw new Error('fremd');
+    zuNeu = istNeuer(roh);
     neu = ergaenzen(roh);
   } catch {
     return alert('Das ist keine Sicherungsdatei der Kartenmappe. Für einen Export aus Arca nimm oben „CSV-Datei auswählen“.');
   }
+  // Aus einer neueren Version der App: Beim Einspielen ginge verloren, was diese Version noch nicht kennt.
+  if (zuNeu) return alert('Diese Sicherung stammt aus einer neueren Version der App. Lade die App neu (oben erscheint dann „Jetzt laden“) und spiele sie danach ein. Deine Sammlung bleibt unverändert.');
   // Gezählt wird, was nach der Prüfung wirklich übrig bleibt – nicht, was in der Datei zu stehen scheint.
   const anzahlNeu = kennzahlen(neu).verschiedene;
   if (!anzahlNeu) return alert('In der Datei sind keine lesbaren Karten. Deine Sammlung bleibt unverändert.');

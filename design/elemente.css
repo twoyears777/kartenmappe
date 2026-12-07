@@ -241,6 +241,25 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; backgr
 }
 .angabe-form .breit { grid-column: 1 / -1; margin: 0; }
 .klein-knopf { min-height: 38px; font-size: 0.9rem; }
+/* Etiketten im Kartenblatt (seit 0.9.0) */
+.etiketten { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+.etiketten li {
+  display: inline-flex; align-items: center; max-width: 100%; min-height: 40px; padding-left: 14px;
+  border-radius: 999px; background: color-mix(in srgb, var(--akzent) 14%, var(--flaeche)); font-size: 0.9rem; font-weight: 600;
+}
+.etiketten li > span { overflow-wrap: anywhere; padding: 4px 0; }
+.etiketten button {
+  flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: inherit;
+  font-size: 1.25rem; line-height: 1; cursor: pointer;
+}
+.etikett-form { display: flex; gap: 8px; margin-bottom: 10px; }
+.etikett-form input {
+  flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--linie); border-radius: 12px;
+  background: var(--flaeche); color: var(--tinte); font: inherit; font-size: 1rem;
+}
+.etikett-vorschlaege { margin-bottom: 4px; }
+.etikett-vorschlaege:empty { display: none; }
+.etikett-vorschlaege button { max-width: 100%; overflow-wrap: anywhere; text-align: left; height: auto; padding-top: 6px; padding-bottom: 6px; }
 .klein.mitte { margin-top: -8px; }
 
 /* Wert: Diagramm, Kennzahlen, Gewinner und Verlierer, Wert je Set (seit 0.5.0) */

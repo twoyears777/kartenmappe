@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { zusammenfuehren, fingerabdruck } from '../js/logik/abgleich.js';
-import { leererStand, setzeAnzahl, ergaenzen, aktualisiereKarte } from '../js/logik/sammlung.js';
+import { leererStand, setzeAnzahl, ergaenzen, aktualisiereKarte, etikettenSetzen } from '../js/logik/sammlung.js';
 
 const T = 1_800_000_000_000; // fester Zeitpunkt „jetzt“
 const kopie = (s) => JSON.parse(JSON.stringify(s));
@@ -176,4 +176,157 @@ test('Umgebuchtes veraltetes „Normal“ setzt sich beim Abgleich durch', () =>
     assert.deepEqual(z.karten['me06-104'].verfuegbar, ['holo']);
   }
   gleich(zusammenfuehren(handy, rechner, T), zusammenfuehren(rechner, handy, T));
+});
+
+// ---- Etiketten (seit 0.9.0, Format 3) ----
+
+// So sieht ein Stand aus, nachdem eine ältere App-Version (0.8.2) ihn eingelesen hat: Die Etiketten-Felder sind weg.
+const wieAlteVersion = (stand) => {
+  const s = kopie(stand);
+  for (const k of Object.values(s.karten)) {
+    delete k.etiketten;
+    delete k.etikettenZeit;
+  }
+  s.version = 2;
+  return s;
+};
+const etiketten = (stand, id = 'a-1') => stand.karten[id].etiketten || [];
+
+test('Etiketten: die jüngere Änderung gilt, auch das Entfernen', () => {
+  const a = leererStand();
+  setzeAnzahl(a, A, 'normal', 1, T);
+  const b = kopie(a);
+  etikettenSetzen(a, 'a-1', ['Tausch'], T + 10);
+  let z = zusammenfuehren(a, b, T + 100);
+  assert.deepEqual(etiketten(z), ['Tausch']);
+  gleich(z, zusammenfuehren(b, a, T + 100));
+  // Gerät B nimmt das Etikett später weg: Das gilt, auch gegen den älteren Stand mit Etikett.
+  const b2 = kopie(z);
+  etikettenSetzen(b2, 'a-1', [], T + 20);
+  z = zusammenfuehren(a, b2, T + 100);
+  assert.deepEqual(etiketten(z), []);
+  assert.equal(z.karten['a-1'].etiketten, undefined, 'ohne Etiketten gibt es das Feld nicht');
+  assert.ok(z.karten['a-1'].etikettenZeit > a.karten['a-1'].etikettenZeit, 'aber die Zeit des Entfernens bleibt');
+  gleich(z, zusammenfuehren(b2, a, T + 100));
+  assert.notEqual(fingerabdruck(a), fingerabdruck(b2));
+});
+
+test('Etiketten und Mengen gelten unabhängig: Menge von einem Gerät, Etiketten vom anderen', () => {
+  const a = leererStand();
+  setzeAnzahl(a, A, 'normal', 1, T);
+  const b = kopie(a);
+  etikettenSetzen(a, 'a-1', ['Tausch'], T + 10); // Gerät A: Etikett
+  setzeAnzahl(b, A, 'normal', 4, T + 30);        // Gerät B: später die Menge
+  for (const z of [zusammenfuehren(a, b, T + 100), zusammenfuehren(b, a, T + 100)]) {
+    assert.equal(z.karten['a-1'].varianten.normal, 4);
+    assert.deepEqual(etiketten(z), ['Tausch']);
+    assert.equal(z.karten['a-1'].etikettenZeit, a.karten['a-1'].etikettenZeit);
+  }
+});
+
+test('Etiketten: ein Gerät mit älterer App-Version löscht sie nicht – auch wenn es die Karte danach ändert', () => {
+  const neu = leererStand();
+  setzeAnzahl(neu, A, 'normal', 1, T);
+  etikettenSetzen(neu, 'a-1', ['Tausch', 'Lieblinge'], T + 10);
+  // Das alte Gerät liest den Stand (Etiketten fallen weg) und trägt später ein zweites Exemplar ein.
+  const alt = ergaenzen(wieAlteVersion(neu));
+  assert.equal(alt.karten['a-1'].etiketten, undefined);
+  setzeAnzahl(alt, A, 'normal', 2, T + 50);
+  for (const z of [zusammenfuehren(neu, alt, T + 100), zusammenfuehren(alt, neu, T + 100)]) {
+    assert.equal(z.karten['a-1'].varianten.normal, 2, 'die jüngere Menge gilt');
+    assert.deepEqual(etiketten(z), ['Tausch', 'Lieblinge'], 'die Etiketten bleiben');
+  }
+  // Ohne eigene Änderung (gleiche Änderungszeit): ebenfalls kein Verlust, in beiden Richtungen.
+  const nurGelesen = ergaenzen(wieAlteVersion(neu));
+  assert.deepEqual(etiketten(zusammenfuehren(nurGelesen, neu, T + 100)), ['Tausch', 'Lieblinge']);
+  assert.deepEqual(etiketten(zusammenfuehren(neu, nurGelesen, T + 100)), ['Tausch', 'Lieblinge']);
+  // … und der Abgleich merkt, dass das Konto (Stand der alten Version) die Etiketten wieder braucht.
+  assert.notEqual(fingerabdruck(zusammenfuehren(nurGelesen, neu, T + 100)), fingerabdruck(nurGelesen));
+});
+
+test('Etiketten: bewusst entfernt bleibt entfernt – auch wenn danach eine ältere App-Version die Karte ändert', () => {
+  const a = leererStand();
+  setzeAnzahl(a, A, 'normal', 1, T);
+  etikettenSetzen(a, 'a-1', ['Tausch'], T + 10);
+  const veraltet = kopie(a);                      // ein drittes Gerät, das den Stand mit Etikett noch hat
+  etikettenSetzen(a, 'a-1', [], T + 20);          // entfernt
+  const alt = ergaenzen(wieAlteVersion(a));
+  setzeAnzahl(alt, A, 'normal', 2, T + 50);       // alte Version ändert die Menge
+  const z = (x, y) => zusammenfuehren(x, y, T + 100);
+  for (const ergebnis of [z(z(a, alt), veraltet), z(a, z(alt, veraltet)), z(z(veraltet, alt), a)]) {
+    assert.equal(ergebnis.karten['a-1'].varianten.normal, 2);
+    assert.deepEqual(etiketten(ergebnis), [], 'das alte Etikett kommt nicht zurück');
+  }
+});
+
+test('Etiketten: gleiche Zeit, verschiedener Inhalt – eindeutig, von der Reihenfolge unabhängig, lieber mehr als weniger', () => {
+  const a = leererStand();
+  setzeAnzahl(a, A, 'normal', 1, T);
+  const b = kopie(a);
+  Object.assign(a.karten['a-1'], { etiketten: ['Tausch'], etikettenZeit: T + 5 });
+  Object.assign(b.karten['a-1'], { etiketten: ['Mappe 1', 'Lieblinge'], etikettenZeit: T + 5 });
+  const ab = zusammenfuehren(a, b, T + 100);
+  gleich(ab, zusammenfuehren(b, a, T + 100));
+  assert.deepEqual(etiketten(ab), ['Mappe 1', 'Lieblinge']);
+  // Das Ergebnis ist eine eigene Kopie, keine geteilte Liste.
+  ab.karten['a-1'].etiketten.push('x');
+  assert.deepEqual(b.karten['a-1'].etiketten, ['Mappe 1', 'Lieblinge']);
+});
+
+// Zufällige Abläufe mit Etiketten; Gerät 3 läuft mit einer älteren App-Version (kennt keine Etiketten).
+function zufallsGeraete(saatStart, mitEntfernen, pruefe) {
+  let saat = saatStart;
+  const zufall = (n) => (saat = (saat * 1103515245 + 12345) % 2147483648) % n;
+  const NAMEN = ['Tausch', 'Mappe 1', 'Lieblinge', 'doppelt'];
+  for (let lauf = 0; lauf < 300; lauf++) {
+    const geraete = [leererStand(), leererStand(), leererStand()];
+    for (let schritt = 0; schritt < 14; schritt++) {
+      const nr = zufall(3);
+      const id = 'k-' + zufall(3);
+      const t = T + zufall(8);
+      if (zufall(3) === 0 && nr !== 2) {
+        if (geraete[nr].karten[id]) etikettenSetzen(geraete[nr], id, zufall(4) === 0 ? [] : [NAMEN[zufall(4)], NAMEN[zufall(4)]], t);
+      } else setzeAnzahl(geraete[nr], { id, name: 'K' }, ['normal', 'holo'][zufall(2)], mitEntfernen ? zufall(3) : 1 + zufall(3), t);
+    }
+    pruefe(geraete[0], geraete[1], ergaenzen(wieAlteVersion(geraete[2])), zufall);
+  }
+}
+
+test('Zufallsprobe mit Etiketten und einem Gerät alter Version: Reihenfolge egal, Wiederholen ändert nichts', () => {
+  const z = (x, y) => zusammenfuehren(x, y, T + 100);
+  zufallsGeraete(7, false, (a, b, c) => {
+    const eins = z(z(a, b), c);
+    gleich(eins, z(a, z(b, c)));
+    gleich(eins, z(z(c, a), b));
+    gleich(eins, z(eins, b));
+    gleich(eins, z(c, eins));
+    assert.deepEqual(ergaenzen(kopie(eins)), eins);
+    // Kein Etikett verschwindet, ohne dass es jemand entfernt hätte: Für jede Karte gelten die zuletzt gesetzten.
+    for (const [id, k] of Object.entries(eins.karten)) {
+      const quelle = [a, b].map((g) => g.karten[id]).filter((x) => x?.etikettenZeit).sort((x, y) => y.etikettenZeit - x.etikettenZeit)[0];
+      if (quelle && (quelle.etiketten || []).length) assert.ok((k.etiketten || []).length > 0, id);
+    }
+  });
+});
+
+test('Zufallsprobe mit Etiketten und entfernten Karten: zwei Stände ergeben in jeder Richtung dasselbe, und über das Konto kommen alle Geräte zur Ruhe', () => {
+  const z = (x, y) => zusammenfuehren(x, y, T + 100);
+  zufallsGeraete(11, true, (a, b, c, zufall) => {
+    gleich(z(a, b), z(b, a));
+    gleich(z(a, c), z(c, a));
+    gleich(z(z(a, b), b), z(a, b));
+    // Wie im Betrieb: Jedes Gerät gleicht nur mit dem Konto ab, in zufälliger Folge. Am Ende haben alle dasselbe.
+    const geraete = [a, b, c];
+    let kontoStand = null;
+    const abgleich = (i) => {
+      const gemeinsam = z(geraete[i], kontoStand);
+      geraete[i] = gemeinsam;
+      kontoStand = kopie(gemeinsam);
+    };
+    for (let i = 0; i < 6; i++) abgleich(zufall(3));
+    for (const i of [0, 1, 2, 0, 1, 2]) abgleich(i);
+    gleich(geraete[0], geraete[1]);
+    gleich(geraete[1], geraete[2]);
+    gleich(geraete[2], kontoStand);
+  });
 });
