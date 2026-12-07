@@ -1,15 +1,49 @@
-# Nächstes Update: 0.8.3 – Pflege
+# Nächstes Update: 0.9.0 – großes Update (Liste, wartet auf Freigabe der Punkte)
 
-Status: **wartet** (auf Rückmeldungen von Lukas). 0.8.2 (Delta-Herrschaft-Altlast beim Start umbuchen, Spalte „Kürzel + Nr.“ in der Tabelle, Kürzel neuer Sets) ist veröffentlicht, davor 0.8.1 (Set-Kürzel) und 0.8.0 (Sammlung als Tabelle).
+Status: **Liste gesammelt am 7.12.2026, Lukas wählt aus.** 0.8.2 ist veröffentlicht. „Text scannen“ (iOS) ist gestrichen (Lukas, 7.12.2026: unnötig, der Foto-Scan ersetzt es). Kein 0.8.3 mehr; alles kommt in ein großes 0.9.0.
 
-## Umfang
+Vorgehen: Zweig `v0.9.0`, gebaut in Zwischenständen (je Block Tests, Browser-Prüfung, unabhängige Durchsicht, Push auf den Zweig), veröffentlicht wird erst, wenn alles zusammen grün ist. Reihenfolge = Reihenfolge der Blöcke unten. Neue Felder im Speicherformat (Ort, Etiketten, verkauft, eigener Preis) kommen gebündelt in einer Formatänderung über `ergaenzen()`, mit Abgleich-Tests (Konto, zwei Geräte).
 
-1. Fehler und Wünsche aus Lukas' Rückmeldungen (Punkte unten).
-2. Erscheint ein neues Set: Kürzel- und Ausführungstabelle neu erzeugen (`werkzeuge/kuerzel-holen.mjs`, `werkzeuge/varianten-holen.mjs`), Lauf gegen die echte Kartendatenbank.
-3. **Karten mit der Kamera ablesen, ohne Dienst (Vorstufe zu 0.9.0):** Kamera-Knopf am Suchfeld, der die iOS-Funktion „Text scannen“ anstößt (Fotos verlassen das Gerät nicht). Suche toleranter für das, was die Kamera liest: „DLR DE 024/103“, Reihenfolge vertauscht („024/103 DLR“), O statt 0, Leerzeichen/Bindestriche. Mit Tests in `tests/suche.test.mjs`.
-4. Kleinigkeiten aus den Durchsichten (nur falls Zeit): Prüfung des Menüs beim langen Drücken mit einer Karte, bei der Datenbank und Tabelle verschiedene Ausführungen kennen. Spalte „Kürzel“ in der Tabelle: Bei Sets, die neuer sind als die Kürzel-Tabelle, ist sie leer, solange weder Suche noch „Sets“ geöffnet waren (bewusst nicht vor dem Speichern nachgeladen: das Teilen-Menü auf dem iPhone braucht den direkten Tipp).
+Legende: **[Muss]** nötig/aufgeräumt, **[Empfohlen]** Vorschlag Claude, **[Optional]** nur auf Wunsch.
 
-## Danach: 0.9.0 – Foto-Scan mit Claude (freigegeben von Lukas, 6.12.2026)
+## Die Liste
+
+### A. Foto-Scan (Kern des Updates)
+1. **[Empfohlen]** Einzelscan: Foto → Name, Set, Nummer → Treffer bestätigen → eintragen. Einzelheiten unten.
+2. **[Empfohlen]** Serienscan: mehrere Karten hintereinander fotografieren, am Ende eine Liste zum Durchsehen und gemeinsam Eintragen.
+3. **[Empfohlen]** Booster öffnen: Serienscan mit Zusammenfassung „8 neu, 2 doppelt, Wert 3,40 €“; „gezogen aus <Set>“ wird automatisch eingetragen.
+4. **[Optional]** Ausführung vom Foto vorschlagen (Holo/Reverse). Nur Vorschlag, Bestätigung nötig – auf Fotos oft nicht sicher zu erkennen.
+
+### B. Verwaltung der Sammlung
+5. **[Empfohlen]** Aufbewahrungsort je Exemplar („Ordner 2, Seite 14“, „Box Bulk“), mit Vorschlägen aus bisherigen Orten und Filter.
+6. **[Empfohlen]** Eigene Etiketten („Deck“, „Verkaufen“, „Für Max“, „Lieblinge“) mit Filter. Ersetzt die gestrichene Wunsch-/Tauschliste in allgemeiner Form.
+7. **[Empfohlen]** Mehrfachauswahl: mehrere Karten markieren → Ort setzen, Etikett vergeben, Zustand setzen, entfernen.
+8. **[Empfohlen]** Verkauft/abgegeben: beim Entfernen „verkauft für 12 €“ / „getauscht“ / „verschenkt“; fließt in „Einsatz und Gewinn“, bleibt im Verlauf sichtbar.
+9. **[Empfohlen]** Mehr Filter: Zustand, Ausführung (z. B. nur Reverse), Preisspanne, Kaufdatum, Ort, Etikett.
+10. **[Optional]** Ordner-Ansicht: ein Set als 9er-Seiten wie im Sammelordner, leere Plätze für fehlende Karten (Einsortieren).
+
+### C. Sets und Fortschritt
+11. **[Empfohlen]** Fehlliste teilen: je Set die fehlenden Karten als Text („DLR 012, 015, 031 …“) für Nachricht oder Börse. Nur Gerät, keine Abfragen.
+12. **[Empfohlen]** Master-Set-Fortschritt: wahlweise alle Ausführungen zählen (inkl. Reverse/Holo), nicht nur verschiedene Karten. Grundlage: Kartendatenbank + Ausführungstabelle.
+
+### D. Wert
+13. **[Empfohlen]** Eigener Preis von Hand: für Karten ohne Cardmarket-Preis oder Besonderes (signiert, Fehldruck). Wird in der App als „eigener Preis“ gekennzeichnet und zählt im Wert mit.
+14. **[Optional]** Bewertete Karten (PSA/CGC/BGS): Firma + Note je Exemplar, Wert über den eigenen Preis (es gibt keine freie Preisquelle für bewertete Karten).
+
+### E. Pflege und Technik (gehört dazu)
+15. **[Muss]** Kürzel- und Ausführungstabelle neu erzeugen, falls bis dahin ein neues Set erschienen ist.
+16. **[Muss]** Offene Prüfung aus den Durchsichten: Menü beim langen Drücken mit einer Karte, bei der Datenbank und Tabelle verschiedene Ausführungen kennen.
+17. **[Muss]** Neue Felder im Abgleich zwischen Geräten (Konto) und in Sicherung/Tabelle (CSV-Spalten Ort, Etiketten, eigener Preis, Bewertung); alte Sicherungen bleiben lesbar.
+18. **[Muss]** Konto-Server: neue Tabelle für die Scan-Tagesgrenze per Migration, danach Sicherheits- und Leistungshinweise von Supabase prüfen (Advisors).
+19. **[Muss]** README, Hilfe-Texte und Datenschutz-Hinweis (Foto geht an Anthropic) aktualisieren.
+20. **[Empfohlen]** Abnahme-Durchsicht am Ende wie bei 0.7.0: große Sammlung (Tempo), Barrierefreiheit, dunkel/hell, ohne Netz, mit allen neuen Funktionen.
+
+### Bewusst nicht auf der Liste
+- „Text scannen“ (gestrichen 7.12.2026), Wunsch-/Tauschliste (gestrichen 2.12.2026, Etiketten decken das ab), „Was kostet der Rest des Sets?“ (verworfen 3.12.2026: Massenabfragen bei TCGdex).
+- Preisalarm per Mitteilung: bräuchte einen Dienst, der im Hintergrund Preise abfragt (neuer Dienst + Massenabfragen).
+- Englische/japanische Karten: großer Umbau (Suche, Format, Sets) – eigenes Update danach, falls gewünscht.
+
+### A. Foto-Scan mit Claude – Einzelheiten (freigegeben von Lukas, 6.12.2026)
 
 Ziel: Karte fotografieren → App erkennt Name, Set, Nummer und (wenn sichtbar) Ausführung → Treffer zum Eintragen, wie bei der Suche.
 
@@ -29,10 +63,6 @@ Ziel: Karte fotografieren → App erkennt Name, Set, Nummer und (wenn sichtbar) 
 - Prüfungen: Logik (Antwort → Suchbegriff) mit Tests; Browser-Prüfung mit umgeleiteter Funktion (Muster-Antworten, keine echten Abrufe); einmal live mit 3–5 echten Fotos (kostet unter 1 Cent), Trefferquote im Bericht nennen. Lässt sich Haiku nicht genug treffen, Sonnet 5.5 vorschlagen (ca. 0,7 Cent/Scan) – Lukas fragen.
 - Datenschutz-Hinweis in der App (einmalig vor dem ersten Scan): Das Foto geht zur Erkennung an Anthropic und wird von der Kartenmappe nicht gespeichert. README ergänzen.
 - Kosten im Bericht: geschätzt ca. 0,03 Cent je Scan mit Haiku (≈ 1.300 Eingabe-, 400 Ausgabe-Tokens).
-
-## Vorgeschlagen, noch nicht freigegeben: Verwaltung der Sammlung
-
-Aus dem Gespräch am 6.12.2026: Aufbewahrungsort je Exemplar („Ordner 2, Seite 14“) mit Filter, eigene Etiketten („Deck“, „Verkaufen“), Mehrfachauswahl zum gemeinsamen Bearbeiten; danach „verkauft für …“ (fließt in „Einsatz und Gewinn“), Ordner-Ansicht (9er-Seiten), mehr Filter (Zustand, Ausführung, Preisspanne, Kaufdatum). Neue Felder im Speicherformat über `ergaenzen()`. Nach 0.9.0 mit Lukas klären.
 
 ## Offene Punkte, die Lukas auf dem iPhone ausprobieren sollte
 

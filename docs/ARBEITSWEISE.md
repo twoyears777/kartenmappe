@@ -38,6 +38,5 @@ Vorrang laut Lukas (2.12.2026): erst stabil und sicher, dann neue Funktionen.
 | 0.7.x | Pflege: Lauf gegen die echte Kartendatenbank (erledigt in 0.7.4), Rückmeldungen von Lukas |
 | 0.8.0 | Sammlung als Tabelle (CSV) (erledigt) |
 | 0.8.x | Pflege: Rückmeldungen von Lukas, Tabellen bei neuen Sets |
-| 0.8.3 | Pflege; Kamera-Knopf „Text scannen“ (iOS) und tolerantere Suche |
-| 0.9.0 | Foto-Scan mit Claude über den Konto-Server (freigegeben 6.12.2026; bezahlt aus dem API-Guthaben von Lukas' Abo) |
-| später | Verwaltung der Sammlung (Ort, Etiketten, Mehrfachauswahl – vorgeschlagen), japanische und englische Karten, bewertete Karten (PSA) |
+| 0.9.0 | Großes Update: Foto-Scan mit Claude (freigegeben 6.12.2026), Verwaltung der Sammlung, Fehlliste/Master-Set, eigener Preis – Liste in `docs/NAECHSTES-UPDATE.md`, Auswahl durch Lukas |
+| später | japanische und englische Karten |
