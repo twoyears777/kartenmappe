@@ -4,6 +4,8 @@
 //
 // Aufruf:
 //   git clone --depth 1 --filter=blob:none --no-checkout https://github.com/tcgdex/cards-database.git /tmp/tcgdex
+//   (viel schneller, wenn die Dateien vorab in einem Rutsch geholt werden – sonst lädt git jede einzeln nach:
+//    git -C /tmp/tcgdex sparse-checkout set --no-cone '/data/Scarlet & Violet/' '/data/Mega Evolution/' '/data/*/*.ts' && git -C /tmp/tcgdex checkout -q HEAD)
 //   node werkzeuge/kuerzel-holen.mjs /tmp/tcgdex
 // Neue Sets, die hier noch fehlen, holt die App beim Öffnen des Sets selbst nach (js/daten/api.js).
 import { execFileSync } from 'node:child_process';

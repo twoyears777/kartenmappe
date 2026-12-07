@@ -8,6 +8,7 @@ Live: https://twoyears777.github.io/kartenmappe/
 - Kartendaten und Bilder: [TCGdex](https://tcgdex.dev) (frei, deutsch)
 - Preise: Cardmarket in Euro (über TCGdex, täglich aktualisiert), wahlweise Trend oder 30-Tage-Schnitt
 - Die Sammlung liegt im Browser des Geräts. Mit einem Konto (Nutzername und Passwort, unter „Mehr“) wird sie von selbst gesichert und zwischen Geräten abgeglichen; der Server ist in [supabase/README.md](supabase/README.md) beschrieben
+- Foto-Scan (seit 0.9.0, nur mit Konto): Karte fotografieren, die App schlägt Karte und Ausführung vor, eingetragen wird erst nach Bestätigung. Das Foto geht zum Erkennen über den Konto-Server an Anthropic (KI-Modell Claude) und wird von der Kartenmappe nicht gespeichert; im Konto gemerkt wird nur, welche Ausführung vorgeschlagen und welche eingetragen wurde
 
 ## Wie der Wert berechnet wird
 
@@ -23,7 +24,11 @@ Live: https://twoyears777.github.io/kartenmappe/
 - Suche: deutscher Kartenname, optional mit Nummer („Glurak 006“, „006/165“) oder Set („Paradoxrift Morpeko“), oder Set-Kürzel und Nummer wie unten links auf der Karte („DLR 024“, „dlr24“, „Furnifraß DLR 24“). Die Kürzel stehen in `js/daten/kuerzel.js` (erzeugt mit `werkzeuge/kuerzel-holen.mjs` aus dem Datenarchiv von TCGdex); Kürzel ganz neuer Sets holt die App aus dem einzelnen Set nach.
 - Welche Ausführungen (Normal, Holo, Reverse) es von einer Karte gibt, sagt die Kartendatenbank. Ist das (noch) nicht bekannt, etwa ohne Verbindung, bietet das Kartenblatt alle drei an. Für Karmesin & Purpur und Mega-Entwicklung bringt die App zusätzlich eine Tabelle aus dem Datenarchiv von TCGdex mit, weil die Kartendatenbank neue Angaben manchmal erst spät ausliefert. Fehlt trotzdem eine Ausführung, die du besitzt, hilft im Kartenblatt „Andere Ausführung eintragen“. Delta-Herrschaft galt bei TCGdex (und Arca) bis 15.11.2026 als „nur Normal“: Steht dort eine Karte als Normal, die es nur als Holo gibt, bucht die App sie von selbst auf Holo um.
 
-- Sammlung als Tabelle: „Mehr“ → „Als Tabelle speichern (CSV)“. Eine Zeile je Karte und Ausführung, Angaben zu einzelnen Exemplaren (Zustand, Kaufpreis, Notiz) in eigenen Zeilen, damit die Summe der Spalte „Anzahl“ stimmt. Semikolon, Dezimalkomma und UTF-8 für deutsches Excel und Numbers; Preise nach der eingestellten Preisbasis, ohne Preis bleibt die Zelle leer. Die Spalte „Nummer“ wird in Excel/Numbers zur Zahl (aus „001“ wird 1, gut zum Sortieren); „Kürzel + Nr.“ („DLR 001“) bleibt Text. Die Tabelle ist keine Sicherung: Einspielen lässt sich nur die Sicherungsdatei.
+- Foto-Scan: „Suche“ → „Foto-Scan“. Erkannt werden Name, Set-Kürzel und Nummer; die Karte selbst sucht die App danach wie gewohnt in der Kartendatenbank. Gibt es die Karte in mehreren Ausführungen, schlägt die App eine vor (nach dem Foto und nach deinen bisherigen Scans) – bitte prüfen, Folienglanz ist auf Fotos nicht immer zu sehen. Grenzen: 200 Scans je Konto und Tag.
+- Karte groß ansehen: Im Kartenblatt aufs Bild tippen. Mit dem Finger neigen, antippen dreht um. Der Glanz bei Holo und Reverse ist angedeutet, kein Abbild der echten Folie; die Rückseite ist eine eigene der Kartenmappe.
+- Etiketten: eigene Schlagworte je Karte im Kartenblatt („Tausch“, „Mappe 1“), höchstens 12 je Karte. Sie wandern mit Abgleich, Sicherungsdatei und Tabelle mit.
+- Ältere und neuere Versionen: Speichert eine neuere Version der App etwas, das eine ältere nicht kennt (seit 0.9.0 z. B. Etiketten), fasst die ältere diesen Stand nicht an und bittet ums Neuladen. So gehen auf einem Gerät, das noch nicht aktualisiert ist, keine Angaben verloren.
+- Sammlung als Tabelle: „Mehr“ → „Als Tabelle speichern (CSV)“. Eine Zeile je Karte und Ausführung, Angaben zu einzelnen Exemplaren (Zustand, Kaufpreis, Notiz) in eigenen Zeilen, damit die Summe der Spalte „Anzahl“ stimmt. Etiketten stehen in jeder Zeile der Karte. Semikolon, Dezimalkomma und UTF-8 für deutsches Excel und Numbers; Preise nach der eingestellten Preisbasis, ohne Preis bleibt die Zelle leer. Die Spalte „Nummer“ wird in Excel/Numbers zur Zahl (aus „001“ wird 1, gut zum Sortieren); „Kürzel + Nr.“ („DLR 001“) bleibt Text. Die Tabelle ist keine Sicherung: Einspielen lässt sich nur die Sicherungsdatei.
 - Getestet mit 3000 verschiedenen Karten (Lukas' Sammlung: rund 400). Die Sammlung wird in Blöcken zu 120 Karten gezeichnet, weitere beim Scrollen.
 - Eine Karte braucht im Gerätespeicher etwa 0,5 KB; der Browser erlaubt pro Seite rund 5 MB, darin liegen die Sammlung und eine Tagessicherung. Wird es eng, opfert die App zuerst die Hilfskopien, dann die Tagessicherung; erst danach erscheint der Hinweis, dass nicht mehr gespeichert werden kann.
 - Barrierefreiheit: Bedienelemente haben Namen für VoiceOver, Kontraste nach WCAG AA (hell und dunkel), auf iPhone und iPad folgt die Schrift der Einstellung „Textgröße“. `npm run pruefen` prüft das bei jedem Lauf mit.
@@ -42,7 +47,7 @@ npm test
 npm run pruefen
 ```
 
-`npm test` prüft die Logik, `npm run pruefen` klickt die App im Browser durch (braucht Playwright; nutzt aufgezeichnete Antworten aus `tests/muster/api`, mit `LIVE=1` die echte Kartendatenbank).
+`npm test` prüft die Logik, `npm run pruefen` klickt die App im Browser durch (braucht Playwright; nutzt aufgezeichnete Antworten aus `tests/muster/api`, mit `LIVE=1` die echte Kartendatenbank). `NUR=Etiketten` prüft nur passende Prüfungen, `NICHT=Konto` lässt welche aus. `LIVE_KONTO=1 NUR=Konto npm run pruefen` läuft gegen den echten Konto-Server (Wegwerf-Konten, werden gelöscht); `LIVE_KONTO=1 SCAN_FOTO=/pfad/foto.jpg NUR=Foto-Scan npm run pruefen` schickt zusätzlich ein eigenes Foto durch den echten Foto-Scan (Kartenfotos gehören nicht ins Repo).
 
 Kein Build-Schritt, keine Abhängigkeiten: reines HTML, CSS und JavaScript.
 Was sich wann geändert hat steht in [CHANGELOG.md](CHANGELOG.md), der Plan fürs nächste Update in [docs/NAECHSTES-UPDATE.md](docs/NAECHSTES-UPDATE.md).

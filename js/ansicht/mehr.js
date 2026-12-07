@@ -60,12 +60,13 @@ function zeichnen() {
     </section>
     <section class="karte-block">
       <h2>Sammlung als Tabelle</h2>
-      <p>Alle Karten mit Ausführung, Anzahl, Preis (${esc(BASEN[preisbasis()])}), Wert und deinen Angaben zu einzelnen Exemplaren, zum Öffnen in Excel, Numbers oder Google Sheets.</p>
+      <p>Alle Karten mit Ausführung, Anzahl, Preis (${esc(BASEN[preisbasis()])}), Wert, deinen Etiketten und deinen Angaben zu einzelnen Exemplaren, zum Öffnen in Excel, Numbers oder Google Sheets.</p>
       <p><button class="knopf zweit" id="tabelle"${stueck ? '' : ' disabled'}>Als Tabelle speichern (CSV)</button></p>
     </section>
     <section class="karte-block">
       <h2>Über die App</h2>
       <p>Kartenmappe${geladeneVersion() ? ' ' + esc(geladeneVersion()) : ''}. Kartendaten und Bilder kommen von <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a>, die Preise von Cardmarket (Trendpreis in Euro, täglich aktualisiert).</p>
+      <p class="klein">Wo deine Daten liegen: Die Sammlung liegt auf diesem Gerät und, wenn du angemeldet bist, in deinem Konto. Beim Foto-Scan (nur mit Konto) geht das Foto zum Erkennen über den Konto-Server an Anthropic (Anbieter des KI-Modells Claude, USA); die Kartenmappe speichert es nicht. Im Konto gemerkt wird dabei nur, welche Ausführung vorgeschlagen und welche eingetragen wurde.</p>
       <p class="klein">Private, nicht kommerzielle App. Keine Verbindung zu Nintendo, The Pokémon Company oder Cardmarket. Pokémon und alle Kartenbilder sind Eigentum der jeweiligen Rechteinhaber.</p>
       <details><summary>Diagnose</summary>
         <pre id="diagnose">${esc(diagnose())}</pre>

@@ -1,5 +1,5 @@
 // Offizielle Set-Kürzel (wie unten links auf der Karte, z. B. „DLR 024/103“), je Set-Kennung der Kartendatenbank.
-// Erzeugt mit werkzeuge/kuerzel-holen.mjs aus dem Datenarchiv von TCGdex (Stand 2026-11-24). Nicht von Hand pflegen.
+// Erzeugt mit werkzeuge/kuerzel-holen.mjs aus dem Datenarchiv von TCGdex (Stand 2026-12-06). Nicht von Hand pflegen.
 export const SET_KUERZEL = {
   "2011bw": "MCD11",
   "2012bw": "MCD12",

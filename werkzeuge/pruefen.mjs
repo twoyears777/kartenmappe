@@ -1399,6 +1399,8 @@ async function suchePruefen(seite, bild) {
   await seite.goto(URL_APP + '#/set/sv03.5');
   await seite.waitForSelector('#setkarten .kachel');
   const lang = async (id) => {
+    // in die Bildmitte holen: Am unteren Rand läge der Knopf unter der Reiterleiste oder einer Meldung
+    await seite.locator(`[data-plus="${id}"]`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
     const feld = await seite.locator(`[data-plus="${id}"]`).boundingBox();
     await seite.mouse.move(feld.x + feld.width / 2, feld.y + feld.height / 2);
     await seite.mouse.down();
@@ -1428,6 +1430,81 @@ async function suchePruefen(seite, bild) {
   await seite.click('[data-plus="sv03.5-001"]'); // kurzer Tipp trägt weiter sofort ein
   await seite.waitForSelector('.kachel[data-id="sv03.5-001"] .marke');
   assert.deepEqual((await stand(seite)).karten['sv03.5-001'].varianten, { normal: 1 });
+
+  // --- Menü, wenn Kartendatenbank und mitgelieferte Tabelle voneinander abweichen ---
+  const wahl = () => seite.$$eval('.variantenmenue [data-wahl]', (l) => l.map((e) => e.dataset.wahl));
+  const musterKarte = async (id) => JSON.parse(await readFile(`tests/muster/api/cards_${id}.json`, 'utf8'));
+  // Antwort der Kartendatenbank für eine Karte festlegen, aber erst auf Zuruf ausliefern.
+  const verzoegert = async (id, antwort) => {
+    let los;
+    const warten = new Promise((r) => { los = r; });
+    await seite.route(new RegExp(`api\\.tcgdex\\.net/v2/de/cards/${id.replace('.', '\\.')}$`), async (r) => {
+      await warten;
+      if (antwort === 'fehler') return r.abort();
+      return r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify(antwort) });
+    });
+    return los;
+  };
+  // 1. Die Kartendatenbank kennt MEHR als die Tabelle (Schiggy: Tabelle Normal + Reverse, Datenbank zusätzlich Holo):
+  //    erst die Tabelle, dann wird das Menü um die neue Ausführung ergänzt – und sie lässt sich eintragen.
+  let los = await verzoegert('sv03.5-007', { ...(await musterKarte('sv03.5-007')), variants: { normal: true, holo: true, reverse: true, firstEdition: false } });
+  await lang('sv03.5-007');
+  assert.deepEqual(await wahl(), ['normal', 'reverse'], 'sofort: was die Tabelle kennt');
+  los();
+  await seite.waitForFunction(() => document.querySelectorAll('.variantenmenue [data-wahl]').length === 3);
+  assert.deepEqual(await wahl(), ['normal', 'holo', 'reverse'], 'danach: was die Kartendatenbank zusätzlich kennt');
+  const lage = await seite.locator('.variantenmenue').boundingBox();
+  assert.ok(lage.x >= 0 && lage.x + lage.width <= seite.viewportSize().width + 1 && lage.y >= 0, 'das gewachsene Menü bleibt im Bild');
+  await seite.click('.variantenmenue [data-wahl="holo"]');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-007"] .marke');
+  assert.deepEqual((await stand(seite)).karten['sv03.5-007'].varianten, { holo: 1 });
+  // 2. Die Kartendatenbank kennt WENIGER als die Tabelle (hinkt hinterher: Glumanda nur „Normal“):
+  //    Es bleibt bei dem, was die Tabelle kennt – nichts verschwindet aus dem Menü.
+  los = await verzoegert('sv03.5-004', { ...(await musterKarte('sv03.5-004')), variants: { normal: true, holo: false, reverse: false, firstEdition: false } });
+  await lang('sv03.5-004');
+  assert.deepEqual(await wahl(), ['normal', 'holo', 'reverse']);
+  los();
+  await seite.waitForTimeout(400);
+  assert.deepEqual(await wahl(), ['normal', 'holo', 'reverse'], 'Datenbank ODER Tabelle');
+  await seite.click('.variantenmenue [data-wahl="reverse"]');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-004"] .marke');
+  assert.deepEqual((await stand(seite)).karten['sv03.5-004'].varianten, { reverse: 1 });
+  // 3. Die Kartendatenbank antwortet gar nicht (Fehler): Das Menü bleibt benutzbar, mit dem Stand der Tabelle.
+  los = await verzoegert('sv03.5-025', 'fehler');
+  await lang('sv03.5-025');
+  los();
+  await seite.waitForTimeout(400);
+  assert.deepEqual(await wahl(), ['normal', 'reverse']);
+  await seite.click('.variantenmenue [data-wahl="reverse"]');
+  await seite.waitForSelector('.kachel[data-id="sv03.5-025"] .marke');
+  assert.deepEqual((await stand(seite)).karten['sv03.5-025'].varianten, { reverse: 1 });
+  // 4. Alte Karte, die die Tabelle nicht führt: erst Normal/Holo/Reverse, dann genau das, was die Kartendatenbank
+  //    nennt – hier auch „1. Edition“, die vorher nicht zur Wahl stand.
+  los = await verzoegert('ecard1-1', { id: 'ecard1-1', localId: '1', name: 'Simsala', rarity: 'Selten', set: { id: 'ecard1', name: 'Expedition', cardCount: { official: 165, total: 165 } }, variants: { normal: false, holo: true, reverse: true, firstEdition: true } });
+  await seite.goto(URL_APP + '#/set/ecard1');
+  await seite.waitForSelector('#setkarten [data-plus="ecard1-1"]');
+  await lang('ecard1-1');
+  assert.deepEqual(await wahl(), ['normal', 'holo', 'reverse'], 'ohne Wissen: die üblichen drei');
+  los();
+  await seite.waitForFunction(() => document.querySelector('.variantenmenue [data-wahl="firstEdition"]'));
+  assert.deepEqual(await wahl(), ['holo', 'reverse', 'firstEdition'], 'danach: was es von der Karte wirklich gibt');
+  assert.match(await text(seite, '.variantenmenue [data-wahl="firstEdition"]'), /1\. Edition/);
+  await seite.click('.variantenmenue [data-wahl="firstEdition"]');
+  await seite.waitForSelector('.kachel[data-id="ecard1-1"] .marke');
+  assert.deepEqual((await stand(seite)).karten['ecard1-1'].varianten, { firstEdition: 1 });
+  // Kurzer Tipp danach: Die Karte zählt hoch. Spätestens nach dem Nachladen steht nichts bei „Normal“, das es von
+  // dieser Karte nicht gibt (eine geratene Ausführung wird dann umgebucht), und die bewusst gewählte bleibt unberührt.
+  // Das Nachladen kommt auch dann, wenn gerade ein Durchgang an einer anderen Karte scheitert (hier: Pikachu aus
+  // Schritt 3, dessen Abruf weiter fehlschlägt) – Befund dieser Prüfung, 7.12.2026.
+  await seite.click('[data-plus="ecard1-1"]');
+  await seite.waitForFunction(() => {
+    const k = JSON.parse(localStorage.getItem('kartenmappe_stand')).karten['ecard1-1'];
+    return k.verfuegbar.length === 3 && !k.geraten && Object.values(k.varianten).reduce((a, b) => a + b, 0) === 2;
+  }, null, { timeout: 20000 });
+  const simsala = (await stand(seite)).karten['ecard1-1'];
+  assert.equal(simsala.varianten.normal, undefined, 'kein „Normal“, das es von der Karte nicht gibt');
+  assert.equal(simsala.varianten.firstEdition, 1, 'die gewählte Ausführung bleibt');
+  assert.deepEqual(simsala.verfuegbar, ['holo', 'reverse', 'firstEdition']);
 }
 
 // ---------- 13. Sammlung filtern, Liste, Sets nach Serie, Set-Wert, Angaben bearbeiten ----------
@@ -2304,14 +2381,17 @@ async function fotoScan(seite, bild, kontext) {
   assert.equal(await seite.$('#scanblatt [data-nochmal]'), null);
 
   // 9. Kartendatenbank nicht erreichbar: Abgelesenes bleibt stehen und lässt sich weitersuchen
+  // Alle Set-Listen sperren, nicht nur Paradoxrift: Mit der echten Kartendatenbank (LIVE=1) gibt es ein zweites Set
+  // mit 182 Karten, dessen Nr. 24 sonst zur Auswahl stünde.
   const funkloch = (r) => r.abort();
-  await kontext.route(/api\.tcgdex\.net\/v2\/de\/(sets\/sv04|cards\?name=Lokroko)/, funkloch);
+  const FUNKLOCH = /api\.tcgdex\.net\/v2\/de\/(sets\/|cards\?name=Lokroko)/;
+  await kontext.route(FUNKLOCH, funkloch);
   antworten.push(ok(karte({ name: 'Lokroko', setKuerzel: 'PAR', nummer: '024', gesamt: '182' })));
   await fotografieren('#scanblatt [data-foto]');
   await seite.waitForFunction(() => /nicht gefunden/.test(document.querySelector('#scanblatt h2')?.textContent), null, { timeout: 40000 });
   assert.match(await blattText(), /Abgelesen wurde: Lokroko · PAR 024\/182/);
   assert.ok(await seite.$('#scanblatt [data-weitersuchen]'));
-  await kontext.unroute(/api\.tcgdex\.net\/v2\/de\/(sets\/sv04|cards\?name=Lokroko)/, funkloch);
+  await kontext.unroute(FUNKLOCH, funkloch);
 
   // 10. Schließen, während die Erkennung läuft: Die späte Antwort öffnet nichts mehr und trägt nichts ein
   let loslassen;
@@ -2566,4 +2646,6 @@ await browser.close();
 server.kill();
 const fehl = ergebnisse.filter((e) => !e.ok);
 console.log(fehl.length ? `\n${fehl.length} von ${ergebnisse.length} Prüfungen fehlgeschlagen.` : `\nAlle ${ergebnisse.length} Prüfungen bestanden.`);
+// Eine abgebrochene Prüfung räumt ihr Wegwerf-Konto nicht mehr auf (auch „Foto-Scan“ und „Etiketten“ legen eins an).
+if (fehl.length && KONTO_ECHT) console.log('Achtung: Auf dem echten Konto-Server können Wegwerf-Konten (pruef-…) übrig sein – nachsehen und löschen.');
 process.exit(fehl.length ? 1 : 0);

@@ -133,39 +133,53 @@ export function merkmalAendern(id, index, daten) {
 }
 
 let vervollstaendigenLaeuft = false;
+let vervollstaendigenNochmal = false; // während eines Durchgangs kam ein neuer Anlass dazu
 // Lädt für Karten, die noch nie bestätigt wurden, Stammdaten und Preis nach. Läuft nie doppelt;
 // was diesmal nicht klappt (kein Netz), wird beim nächsten Anlass erneut versucht.
+// Kommt der nächste Anlass, während ein Durchgang noch läuft, folgt danach genau ein weiterer Durchgang: Sonst bliebe
+// eine eben eingetragene Karte unbestätigt, wenn der laufende Durchgang gerade an einer anderen Karte scheitert und
+// deshalb aufhört („offenbar kein Netz“).
 export async function vervollstaendigen() {
-  if (vervollstaendigenLaeuft) return;
+  if (vervollstaendigenLaeuft) {
+    vervollstaendigenNochmal = true;
+    return;
+  }
   vervollstaendigenLaeuft = true;
   try {
-    // Ein laufender Preisabruf kennt neu eingetragene Karten nicht: erst abwarten, dann nachholen.
-    while (preiseLaufen) await preiseLaufen.catch(() => {});
-    await altlastNachladen(); // vor der Schleife: was währenddessen eingetragen wird, holt die Schleife danach nach
-    const versucht = new Set();
-    for (;;) {
-      const offen = unvollstaendige(stand).filter((id) => !versucht.has(id)).slice(0, 4);
-      if (!offen.length) break;
-      offen.forEach((id) => versucht.add(id));
-      const ergebnisse = await Promise.allSettled(offen.map((id) => api.karte(id)));
-      let geaendert = false;
-      let fehler = 0;
-      const abrufe = [];
-      ergebnisse.forEach((e, i) => {
-        if (e.status === 'rejected') return void (fehler += 1);
-        if (!stand.karten[offen[i]]) return;
-        // Karte, die es in der Datenbank nicht gibt: als bestätigt behandeln, damit nicht endlos gefragt wird.
-        const preis = e.value ? preisAusApi(e.value.pricing) : null;
-        aktualisiereKarte(stand, offen[i], e.value ? api.infoAusApi(e.value) : { verfuegbar: Object.keys(stand.karten[offen[i]].varianten) }, preis);
-        if (preis) abrufe.push([offen[i], preis]);
-        geaendert = true;
-      });
-      if (geaendert) sichern();
-      gedaechtnisFuettern(abrufe);
-      if (fehler === offen.length) break; // offenbar kein Netz: später erneut
-    }
+    do {
+      vervollstaendigenNochmal = false;
+      await vervollstaendigenDurchgang();
+    } while (vervollstaendigenNochmal);
   } finally {
     vervollstaendigenLaeuft = false;
+  }
+}
+
+async function vervollstaendigenDurchgang() {
+  // Ein laufender Preisabruf kennt neu eingetragene Karten nicht: erst abwarten, dann nachholen.
+  while (preiseLaufen) await preiseLaufen.catch(() => {});
+  await altlastNachladen(); // vor der Schleife: was währenddessen eingetragen wird, holt die Schleife danach nach
+  const versucht = new Set();
+  for (;;) {
+    const offen = unvollstaendige(stand).filter((id) => !versucht.has(id)).slice(0, 4);
+    if (!offen.length) break;
+    offen.forEach((id) => versucht.add(id));
+    const ergebnisse = await Promise.allSettled(offen.map((id) => api.karte(id)));
+    let geaendert = false;
+    let fehler = 0;
+    const abrufe = [];
+    ergebnisse.forEach((e, i) => {
+      if (e.status === 'rejected') return void (fehler += 1);
+      if (!stand.karten[offen[i]]) return;
+      // Karte, die es in der Datenbank nicht gibt: als bestätigt behandeln, damit nicht endlos gefragt wird.
+      const preis = e.value ? preisAusApi(e.value.pricing) : null;
+      aktualisiereKarte(stand, offen[i], e.value ? api.infoAusApi(e.value) : { verfuegbar: Object.keys(stand.karten[offen[i]].varianten) }, preis);
+      if (preis) abrufe.push([offen[i], preis]);
+      geaendert = true;
+    });
+    if (geaendert) sichern();
+    gedaechtnisFuettern(abrufe);
+    if (fehler === offen.length) break; // offenbar kein Netz: später erneut
   }
 }
 window.addEventListener('online', () => vervollstaendigen());
