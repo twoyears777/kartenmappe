@@ -2,6 +2,9 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<!-- Was die Seite laden und ausführen darf: Skripte und Stile nur aus den eigenen Dateien (nichts im HTML selbst),
+     Bilder und Abrufe nur von der Kartendatenbank (TCGdex) und vom Konto-Server. Neue Herkunft? Hier eintragen. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://assets.tcgdex.net blob:; connect-src 'self' https://api.tcgdex.net https://assets.tcgdex.net https://ooyidrnrxhbxlfohvxrm.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kartenmappe</title>
 <meta name="description" content="Meine Sammelkarten: suchen, eintragen, Fortschritt und Wert sehen.">

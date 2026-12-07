@@ -132,3 +132,8 @@ test('Etiketten stehen in jeder Zeile der Karte, durch Komma getrennt; als Forme
   assert.ok(gelesen.every((z) => z.length === SPALTEN.length));
   assert.equal(SPALTEN.at(-1), 'TCGdex-ID', 'die Kennung bleibt die letzte Spalte');
 });
+
+test('Auch die breiten Formen von = + - @ werden als Formel-Anfang entschärft', () => {
+  for (const z of ['＝1+1', '＋1', '－1', '＠SUM(A1)', ' ＋1']) assert.ok(zelle(z).replace(/^"/, '').startsWith("'"), z);
+  assert.equal(zelle('Pikachu ＋ Evoli'), 'Pikachu ＋ Evoli', 'mitten im Text bleibt alles, wie es ist');
+});

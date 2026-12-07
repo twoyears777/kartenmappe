@@ -293,7 +293,6 @@ function zeichnen() {
   const kette = bilderKette(info);
   const bild = kette[0];
   const englisch = !deutsch && kette.length > 0;
-  const beiFehler = "var e=(this.dataset.ersatz||'').split(' ').filter(Boolean);if(e.length){this.dataset.ersatz=e.slice(1).join(' ');this.src=e[0]}else{this.remove()}";
   const offiziell = Math.max(0, Math.floor(Number(voll?.set?.cardCount?.official) || 0));
   const bekannt = bekannteVarianten(info);
   const angeboten = angeboteneVarianten(bekannt, eigene);
@@ -327,7 +326,7 @@ function zeichnen() {
   const fokusWahl = fokus ? `[data-variante="${fokus.dataset.variante}"][data-schritt="${fokus.dataset.schritt}"]` : null;
   blatt.innerHTML = huelle(`
     ${bild
-      ? `<button class="blatt-bild" data-3d aria-label="${esc(info.name)} groß ansehen, neigen und umdrehen"><span>${esc(info.name)}</span><img src="${esc(bild)}"${kette.length > 1 ? ` data-ersatz="${esc(kette.slice(1).join(' '))}"` : ''} alt="" onerror="${beiFehler}"><span class="bild-ansehen" aria-hidden="true">Ansehen</span></button>${englisch ? '<p class="klein mitte">Englisches Bild – ein deutsches liegt für diese Karte nicht vor.</p>' : ''}`
+      ? `<button class="blatt-bild" data-3d aria-label="${esc(info.name)} groß ansehen, neigen und umdrehen"><span>${esc(info.name)}</span><img src="${esc(bild)}"${kette.length > 1 ? ` data-ersatz="${esc(kette.slice(1).join(' '))}"` : ''} alt="" data-bei-fehler="kette"><span class="bild-ansehen" aria-hidden="true">Ansehen</span></button>${englisch ? '<p class="klein mitte">Englisches Bild – ein deutsches liegt für diese Karte nicht vor.</p>' : ''}`
       : `<div class="blatt-bild ohne"><span>Kein Bild vorhanden</span></div>`}
     <h2>${esc(info.name)}</h2>
     <p class="klein"><a href="#/set/${encodeURIComponent(info.setId)}">${esc(info.setName || info.setId)}</a> · Nr. ${esc(info.nr)}${offiziell ? '/' + offiziell : ''}${info.selten ? ' · ' + esc(info.selten) : ''}</p>

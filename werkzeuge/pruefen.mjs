@@ -320,6 +320,45 @@ async function importPruefen(seite, bild) {
   assert.match(await text(seite, '.kopf-zahlen'), /16 Karten · 6 verschiedene/);
   // Zurückholen
   await seite.click('.tabs [data-tab="mehr"]');
+  await seite.waitForSelector('#fruehere li');
+  assert.equal(await seite.locator('#fruehere li').count(), 1);
+  assert.match(await text(seite, '#fruehere li'), /Vor: Import \(hinzugefügt\)[\s\S]*8 Karten, 6 verschiedene/);
+  await seite.click('#zurueck');
+  await seite.click('.tabs [data-tab="sammlung"]');
+  assert.match(await text(seite, '.kopf-zahlen'), /8 Karten · 6 verschiedene/);
+  // Das Zurückholen lässt sich selbst zurücknehmen: Der Stand von eben (16 Karten) steht jetzt in der Liste.
+  await seite.click('.tabs [data-tab="mehr"]');
+  await seite.waitForSelector('#fruehere li');
+  assert.equal(await seite.locator('#fruehere li').count(), 1, 'der zurückgeholte Stand steht nicht doppelt da');
+  assert.match(await text(seite, '#fruehere li'), /Vor: Früheren Stand zurückgeholt[\s\S]*16 Karten, 6 verschiedene/);
+  await seite.click('#zurueck');
+  assert.match(await text(seite, '#fruehere li'), /8 Karten, 6 verschiedene/);
+  assert.equal(Object.values((await stand(seite)).karten).reduce((n, k) => n + Object.values(k.varianten).reduce((a, b) => a + b, 0), 0), 16);
+  // Dritter großer Schritt: Jetzt stehen zwei Stände zur Wahl; dazu der Stand vom Tagesbeginn (hier: von Hand hinterlegt).
+  await seite.setInputFiles('#csv', 'tests/muster/arca-beispiel.csv');
+  await seite.click('#uebernehmen-hinzu');
+  await seite.waitForSelector('#liste .kachel');
+  await seite.evaluate(() => {
+    const k = { id: 'sv03.5-006', name: 'Glurak-ex', setId: 'sv03.5', nr: '006', varianten: { holo: 1 }, seit: 5, geaendert: 5 };
+    localStorage.setItem('kartenmappe_sicherung_tag', JSON.stringify({ version: 3, karten: { 'sv03.5-006': k }, entfernt: {}, verlauf: [] }));
+  });
+  await seite.click('.tabs [data-tab="mehr"]');
+  await seite.waitForSelector('#fruehere li');
+  const zeilen = await seite.locator('#fruehere li').allInnerTexts();
+  assert.equal(zeilen.length, 3, zeilen.join(' | '));
+  assert.match(zeilen[0], /Vor: Import \(hinzugefügt\)[\s\S]*16 Karten/);
+  assert.match(zeilen[1], /Vor: Früheren Stand zurückgeholt[\s\S]*8 Karten/);
+  assert.match(zeilen[2], /Beginn des Tages[\s\S]*1 Karte, 1 verschiedene/);
+  await bild('fruehere-staende');
+  // Den älteren der beiden zurückholen: Der jetzige (24) rückt nach vorn, der gewählte verschwindet aus der Liste.
+  await seite.click('#fruehere li:nth-child(2) [data-zurueck]');
+  await seite.waitForFunction(() => document.querySelectorAll('#fruehere li').length === 3 && /24 Karten/.test(document.querySelector('#fruehere li').textContent));
+  assert.match(await text(seite, '#fruehere li:nth-child(2)'), /16 Karten/);
+  assert.equal(Object.keys((await stand(seite)).karten).length, 6);
+  // Stand vom Tagesbeginn zurückholen
+  await seite.click('#fruehere li:nth-child(3) [data-zurueck]');
+  await warteBis(seite, () => Object.keys(JSON.parse(localStorage.getItem('kartenmappe_stand')).karten).join() === 'sv03.5-006', null, 5000, 'Tagesstand zurückgeholt');
+  assert.match(await text(seite, '#fruehere li'), /Vor: Stand vom Tagesbeginn zurückgeholt[\s\S]*8 Karten/);
   await seite.click('#zurueck');
   await seite.click('.tabs [data-tab="sammlung"]');
   assert.match(await text(seite, '.kopf-zahlen'), /8 Karten · 6 verschiedene/);
@@ -647,6 +686,110 @@ async function kuerzelNeuesSet(seite, bild, kontext) {
   assert.equal(abrufe.length, 4, 'kein weiterer Abruf');
   await bild('kuerzel-neues-set');
   await kontext.unroute(/api\.tcgdex\.net\/v2\/de\/sets\/me07$/, setHandler);
+  await kontext.unroute(/api\.tcgdex\.net\/v2\/de\/sets$/, setsHandler);
+}
+
+// ---------- Sicherheit: Skript aus fremden Daten läuft nicht; Bilder, Balken und Grenzen kommen ohne Skript/Stil im HTML aus ----------
+async function sicherheitPruefen(seite, bild, kontext, fehler) {
+  const BOESE = '<img src=x onerror=__xss=1>';
+  // Eine verfälschte Set-Liste, wie sie eine gekaperte Kartendatenbank liefern könnte
+  const liste = JSON.parse(await readFile(new URL('../tests/muster/api/sets.json', import.meta.url), 'utf8'));
+  for (const s of liste) if (s.id === 'sv03.5') s.cardCount = { total: 207, official: BOESE };
+  liste.push({ id: 'constructor', name: BOESE, cardCount: { total: BOESE, official: BOESE } }, { id: 7 }, null);
+  const setsHandler = (r) => r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify(liste) });
+  await kontext.route(/api\.tcgdex\.net\/v2\/de\/sets$/, setsHandler);
+  const ohneLogo = (r) => r.abort();
+  await kontext.route(/assets\.tcgdex\.net\/.*\/(logo|symbol)\.webp$/, ohneLogo);
+  await seite.goto(URL_APP + '#/sets');
+  await seite.evaluate(() => {
+    document.addEventListener('securitypolicyviolation', () => { window.__csp = (window.__csp || 0) + 1; });
+  });
+  // 1. Set-Logo lädt nicht: An seine Stelle tritt das Kürzel (ohne onerror-Attribut)
+  await seite.waitForSelector('.setzeile[href="#/set/sv03.5"]');
+  await seite.locator('.setzeile[href="#/set/sv03.5"]').scrollIntoViewIfNeeded();
+  await warteBis(seite, () => {
+    const logo = document.querySelector('.setzeile[href="#/set/sv03.5"] .setlogo');
+    return !logo.querySelector('img') && logo.querySelector('.setkuerzel')?.textContent === 'MEW';
+  }, null, 10000, 'Kürzel statt Logo');
+  assert.equal(await seite.locator('#haupt [onerror], #haupt [style]').count(), 0, 'kein Skript und kein Stil im erzeugten HTML');
+  // 2. Verfälschte Zahlen werden zu Zahlen, nie zu HTML
+  assert.deepEqual(await seite.evaluate(async () => {
+    const v = (await import('./js/daten/api.js')).holeVerzeichnis();
+    return [v['sv03.5'].offiziell, v['sv03.5'].gesamt, typeof v.constructor === 'function' ? 'Funktion' : v.constructor?.offiziell, v.toString];
+  }), [0, 207, 0, undefined]);
+  await seite.goto(URL_APP + '#/set/sv03.5/karte/sv03.5-006');
+  await seite.waitForSelector('#blatt h2');
+  assert.doesNotMatch(await seite.locator('#blatt').innerHTML(), /<img src="?x/);
+  assert.equal(await seite.evaluate(() => window.__xss), undefined);
+  // 3. Großes Kartenbild lädt nicht: Das nächste aus der Kette tritt an seine Stelle (hier das kleine deutsche, das
+  //    der Browser aus der Set-Ansicht schon hat); der Rest der Kette bleibt für weitere Fehlschläge stehen.
+  const versucht = [];
+  const ohneBild = (r) => (versucht.push(new URL(r.request().url()).pathname), r.abort());
+  await kontext.route(/assets\.tcgdex\.net\/.*\/004\/high\.webp$/, ohneBild);
+  await seite.goto(URL_APP + '#/set/sv03.5/karte/sv03.5-004');
+  await warteBis(seite, () => {
+    const b = document.querySelector('#blatt .blatt-bild img');
+    return b && b.src.endsWith('/de/sv/sv03.5/004/low.webp') && b.naturalWidth > 0;
+  }, null, 10000, 'kleines Bild als Ersatz');
+  assert.deepEqual(versucht, ['/de/sv/sv03.5/004/high.webp']);
+  assert.equal(await seite.locator('#blatt .blatt-bild img').getAttribute('data-ersatz'), 'https://assets.tcgdex.net/en/sv/sv03.5/004/high.webp https://assets.tcgdex.net/en/sv/sv03.5/004/low.webp');
+  // Schlägt alles fehl, bleibt der Name der Karte stehen
+  await seite.evaluate(() => {
+    const b = document.querySelector('#blatt .blatt-bild img');
+    b.removeAttribute('data-ersatz');
+    b.dispatchEvent(new Event('error'));
+  });
+  assert.equal(await seite.locator('#blatt .blatt-bild img').count(), 0);
+  assert.match(await text(seite, '#blatt .blatt-bild'), /Glumanda/);
+  await kontext.unroute(/assets\.tcgdex\.net\/.*\/004\/high\.webp$/, ohneBild);
+  // 4. Balken: Die Breite kommt aus dem Stylesheet
+  assert.deepEqual(await seite.evaluate(() => [0, 1, 37, 50, 99, 100].map((p) => {
+    const b = document.createElement('span');
+    b.className = 'balken';
+    b.innerHTML = `<span data-breite="${p}"></span>`;
+    document.querySelector('#haupt').append(b);
+    const anteil = Math.round((b.firstChild.getBoundingClientRect().width / b.getBoundingClientRect().width) * 100);
+    b.remove();
+    return anteil;
+  })), [0, 1, 37, 50, 99, 100]);
+  // 5. Selbst wenn fremdes HTML in die Seite käme: Die Content-Security-Policy führt es nicht aus
+  await seite.evaluate(() => {
+    const haupt = document.querySelector('#haupt');
+    haupt.insertAdjacentHTML('beforeend', '<button id="probe" onclick="window.__xss=2">x</button><p id="probe2" style="display:none">y</p>');
+    document.querySelector('#probe').click();
+  });
+  await warteBis(seite, () => window.__csp >= 2, null, 5000, 'zwei gemeldete Verstöße');
+  assert.equal(await seite.evaluate(() => window.__xss), undefined, 'Skript im HTML läuft nicht');
+  assert.notEqual(await seite.evaluate(() => getComputedStyle(document.querySelector('#probe2')).display), 'none', 'Stil im HTML wirkt nicht');
+  await seite.evaluate(() => document.querySelectorAll('#probe, #probe2').forEach((e) => e.remove()));
+  await seite.waitForTimeout(200);
+  // Die beiden absichtlichen Verstöße stehen als Fehler in der Konsole – nur diese ausnehmen.
+  const verstoesse = fehler.filter((f) => /Content Security Policy/.test(f));
+  assert.equal(verstoesse.length, 2, verstoesse.join('\n'));
+  for (let i = fehler.length; i--;) if (/Content Security Policy/.test(fehler[i])) fehler.splice(i, 1);
+  // 6. Adressen, die wie Eigenschaften jedes Objekts heißen, führen zur Sammlung statt zu einem Fehler
+  for (const adresse of ['#/constructor', '#/__proto__', '#/toString/x']) {
+    await seite.goto(URL_APP + adresse);
+    await seite.waitForSelector('#haupt[data-ansicht="sammlung"]');
+    assert.doesNotMatch(await text(seite, '#haupt'), /konnte nicht aufgebaut werden/);
+  }
+  // 7. Sicherungsdatei: zu groß → abgelehnt; mit gefährlichen Kennungen und Ballast → nur die echte Karte kommt an
+  await seite.goto(URL_APP + '#/mehr');
+  let meldung = '';
+  seite.once('dialog', (d) => { meldung = d.message(); d.accept(); });
+  await seite.setInputFiles('#import', { name: 'riesig.json', mimeType: 'application/json', buffer: Buffer.alloc(20 * 1024 * 1024 + 1, 0x20) });
+  for (let i = 0; i < 50 && !meldung; i++) await seite.waitForTimeout(100);
+  assert.match(meldung, /zu groß/);
+  assert.equal(await stand(seite), null, 'nichts gespeichert');
+  const datei = `{"version":3,"karten":{"__proto__":{"name":"B","varianten":{"normal":1}},"constructor":{"name":"B","varianten":{"normal":1}},
+    "sv03.5-006":{"name":"Glurak-ex","setId":"sv03.5","nr":"006","varianten":{"holo":1},"preis":{"trend":5,"ballast":"${'y'.repeat(50000)}"}}}}`;
+  await seite.setInputFiles('#import', { name: 'sicherung.json', mimeType: 'application/json', buffer: Buffer.from(datei) });
+  await warteBis(seite, () => Object.keys(JSON.parse(localStorage.getItem('kartenmappe_stand') || '{"karten":{}}').karten).length === 1, null, 10000, 'eine Karte eingespielt');
+  const danach = await stand(seite);
+  assert.deepEqual(Object.keys(danach.karten), ['sv03.5-006']);
+  assert.equal(danach.karten['sv03.5-006'].preis.ballast, undefined);
+  assert.ok(JSON.stringify(danach).length < 2000, 'kein Ballast im Speicher');
+  await kontext.unroute(/assets\.tcgdex\.net\/.*\/(logo|symbol)\.webp$/, ohneLogo);
   await kontext.unroute(/api\.tcgdex\.net\/v2\/de\/sets$/, setsHandler);
 }
 
@@ -995,8 +1138,8 @@ async function etikettenPruefen(seite, bild) {
   assert.equal(await seite.evaluate(() => document.activeElement?.id), 'etikett-neu', 'bereit fürs nächste Etikett');
   let k = await karte('sv03.5-004');
   assert.deepEqual(k.etiketten, ['Tausch']);
-  assert.ok(k.geaendert > vorher.geaendert, 'zählt als Änderung (für den Abgleich)');
-  assert.equal(k.etikettenZeit, k.geaendert);
+  assert.equal(k.geaendert, vorher.geaendert, 'die Zeit der Mengen bleibt stehen (ein Etikett überstimmt keine Mengenänderung)');
+  assert.ok(k.etikettenZeit > vorher.geaendert, 'die Etiketten haben ihre eigene Zeit (für den Abgleich)');
   // Knopf „Hinzufügen“ geht genauso
   await seite.fill('#etikett-neu', 'Mappe 1');
   await seite.click('#etikett-form button[type="submit"]');
@@ -2076,12 +2219,13 @@ async function barrierefreiheit(seite, bild) {
     for (const m of await seite.evaluate(zugangPruefenImBrowser)) alle.push(`${name}: ${m}`);
     // Große Schrift (etwa die größte Stufe ohne „Größerer Text“ unter Bedienungshilfen, doppelte Grundgröße):
     // nichts darf seitlich überstehen. Die Set-Knöpfe der Suche sind eine absichtlich seitlich scrollbare Leiste.
-    const stil = await seite.addStyleTag({ content: 'html { font-size: 34px !important }' });
+    // Über das Stil-Objekt gesetzt: Ein eingefügtes <style> verbietet die Content-Security-Policy der Seite.
+    await seite.evaluate(() => document.documentElement.style.setProperty('font-size', '34px', 'important'));
     await seite.waitForTimeout(150);
     const breite = await seite.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     if (breite > 1) alle.push(`${name}: bei großer Schrift ${breite}px zu breit`);
     if (name === 'Sammlung' || name === 'Kartenblatt' || name === '3D-Ansicht') await bild('gross-schrift-' + name.toLowerCase());
-    await stil.evaluate((e) => e.remove());
+    await seite.evaluate(() => document.documentElement.style.removeProperty('font-size'));
   }
   assert.deepEqual(alle, [], 'Mängel bei der Barrierefreiheit:\n' + alle.join('\n'));
 }
@@ -2631,6 +2775,7 @@ await pruefung('Barrierefreiheit', barrierefreiheit);
 await pruefung('Barrierefreiheit dunkel', barrierefreiheit, { ...HANDY, colorScheme: 'dark' });
 await pruefung('3D-Ansicht', karte3dPruefen);
 await pruefung('3D-Ansicht dunkel', karte3dPruefen, { ...HANDY, colorScheme: 'dark' });
+await pruefung('Sicherheit', sicherheitPruefen);
 await pruefung('Etiketten', etikettenPruefen);
 await pruefung('Etiketten dunkel', etikettenPruefen, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Foto-Scan', fotoScan);

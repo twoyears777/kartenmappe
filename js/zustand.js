@@ -77,6 +77,14 @@ window.addEventListener('storage', (e) => {
     // 'neuer': Das andere Fenster läuft schon mit einer neueren Version. Hier nur noch ansehen (Speichern lehnt
     // speicher.schreiben ab), bis dieses Fenster neu geladen ist.
     if (neu.zustand === 'neuer') speicherProblem = 'neuer';
+    if (neu.zustand === 'ok' && speicher.vonAeltererVersion(lager)) {
+      // Das andere Fenster läuft noch mit einer älteren Version (seit vor dem Update offen). Sie kennt z. B. keine
+      // Etiketten und hat sie beim Speichern weggelassen. Darum nicht einfach übernehmen, sondern zusammenführen –
+      // wie beim Abgleich zweier Geräte: Seine Änderungen gelten, und was nur diese Version kennt, bleibt.
+      stand = zusammenfuehren(stand, neu.stand);
+      sichern();
+      return;
+    }
     stand = neu.stand;
     melden();
   }
@@ -301,6 +309,9 @@ export async function preiseNeuAbrufen(fortschritt) {
 // Großer Eingriff: vorher den jetzigen Stand merken, damit er sich zurückholen lässt.
 // Rückgabe: true, wenn sich der Eingriff zurücknehmen lässt (oder es nichts zum Aufheben gab).
 function grosserEingriff(grund, aendern) {
+  // Läuft dieses Fenster mit einer älteren App-Version als der gespeicherte Stand, wird nichts angefasst: weder die
+  // Sammlung noch die aufgehobenen Stände (die Ansicht fragt vorher mit istNurZumAnsehen() und erklärt es).
+  if (istNurZumAnsehen()) return false;
   const gemerkt = speicher.vorherMerken(lager, grund, Date.now());
   aendern();
   const geopfert = sichern();
@@ -315,9 +326,10 @@ export function importieren(karten, modus) {
 }
 
 // Ersetzt die Sammlung (Sicherung eingespielt, früherer Stand, gelöscht). Zeitstempel: siehe ersetzeStand.
-export function ersetzen(neu, grund = 'Sicherung eingespielt') {
+// ohneEtiketten: „neu“ stammt aus einer Version vor den Etiketten – Karten, die bleiben, behalten ihre.
+export function ersetzen(neu, grund = 'Sicherung eingespielt', { ohneEtiketten = false } = {}) {
   return grosserEingriff(grund, () => {
-    stand = ersetzeStand(stand, neu);
+    stand = ersetzeStand(stand, neu, Date.now(), { ohneEtiketten });
   });
 }
 
@@ -326,7 +338,12 @@ export function leeren() {
 }
 
 export const holeVorher = () => speicher.vorherLesen(lager);
+// Alle aufgehobenen Stände dieses Geräts, der jüngste zuerst (höchstens drei), und der Stand vom Tagesbeginn.
+export const holeVorherListe = () => speicher.vorherListe(lager);
+export const holeTagesstand = () => speicher.tagLesen(lager);
 export const holeLager = () => lager;
+// Im Speicher liegt ein Stand aus einer neueren App-Version: Dieses Fenster darf nur noch ansehen.
+export const istNurZumAnsehen = () => speicherProblem === 'neuer';
 
 // Übernimmt einen fertig zusammengeführten Stand aus dem Abgleich – ohne Änderungszeiten anzufassen.
 // kennung: wer die Änderung auslöst; Beobachter bekommen sie mit und können eigene Änderungen erkennen.
@@ -347,6 +364,7 @@ export function uebernehmen(neu, kennung = 'abgleich') {
 
 // Wie uebernehmen, hebt aber vorher den jetzigen Stand zum Zurückholen auf (z. B. „Sammlung aus dem Konto nehmen“).
 export function uebernehmenMitRueckweg(neu, grund = AUS_KONTO) {
+  if (istNurZumAnsehen()) return false;
   const gemerkt = speicher.vorherMerken(lager, grund, Date.now());
   const geopfert = uebernehmen(neu);
   return gemerkt !== 'fehler' && !geopfert.includes(speicher.SCHLUESSEL.vorher) && !speicherProblem;
@@ -354,20 +372,33 @@ export function uebernehmenMitRueckweg(neu, grund = AUS_KONTO) {
 
 export const AUS_KONTO = 'Sammlung aus dem Konto übernommen';
 
-// Holt den Stand vor dem letzten großen Eingriff zurück.
-export function zurueckholen() {
-  const vorher = speicher.vorherLesen(lager);
-  if (!vorher) return false;
-  if (vorher.grund === AUS_KONTO) {
+// Holt einen aufgehobenen Stand zurück. welcher: 1–3 (Platz in holeVorherListe) oder 'tag' (Stand vom Tagesbeginn).
+// Das Zurückholen ist selbst ein großer Schritt: Der jetzige Stand wird vorher aufgehoben und lässt sich wiederholen.
+// Rückgabe: false, wenn es den Stand nicht (mehr) gibt oder gerade nichts geändert werden darf.
+export function zurueckholen(welcher = 1) {
+  if (istNurZumAnsehen()) return false;
+  const quelle = welcher === 'tag' ? speicher.tagLesen(lager) : speicher.vorherListe(lager).find((v) => v.nr === welcher);
+  if (!quelle) return false;
+  const grund = welcher === 'tag' ? 'Stand vom Tagesbeginn zurückgeholt' : 'Früheren Stand zurückgeholt';
+  const gemerkt = speicher.vorherMerken(lager, grund, Date.now());
+  if (welcher !== 'tag' && quelle.grund === AUS_KONTO) {
     // Sonderfall: Das Gerät hatte beim Anmelden die Sammlung aus dem Konto genommen. „Zurückholen“ darf die
     // Sammlung im Konto nicht verdrängen – die frühere Sammlung des Geräts kommt deshalb DAZU (ohne etwas zu entfernen).
-    stand = zusammenfuehren({ ...vorher.stand, entfernt: {} }, stand);
+    stand = zusammenfuehren({ ...quelle.stand, entfernt: {} }, stand);
   } else {
-    stand = ersetzeStand(stand, vorher.stand);
+    stand = ersetzeStand(stand, quelle.stand, Date.now(), { ohneEtiketten: quelle.ohneEtiketten });
   }
   sichern();
-  // Den Vorher-Stand erst vergessen, wenn der zurückgeholte wirklich gespeichert ist.
-  if (!speicherProblem) speicher.vorherVergessen(lager);
+  // Den zurückgeholten Stand erst aus der Liste nehmen, wenn er wirklich gespeichert ist. Er ist durch das Aufheben
+  // des jetzigen Stands einen Platz weitergerückt (war er der dritte, ist er dabei schon herausgefallen).
+  if (!speicherProblem && welcher !== 'tag') {
+    const jetztNr = gemerkt === 'ok' ? welcher + 1 : welcher;
+    const nochDa = speicher.vorherListe(lager).find((v) => v.nr === jetztNr);
+    if (nochDa && nochDa.zeit === quelle.zeit && nochDa.grund === quelle.grund) {
+      speicher.vorherVergessen(lager, jetztNr);
+      melden(); // die Liste der früheren Stände hat sich noch einmal geändert
+    }
+  }
   return true;
 }
 
@@ -385,7 +416,10 @@ export function vorErsterBegegnungVorbereiten(fernDaten) {
   }
 }
 
+// Sicherungsdatei. Nicht, solange dieses Fenster nur ansehen darf: Die Datei enthielte dann nur, was diese ältere
+// Version vom neueren Stand versteht, und sähe trotzdem wie eine vollständige Sicherung aus.
 export function exportieren() {
+  if (istNurZumAnsehen()) return null;
   return JSON.stringify({ app: 'kartenmappe', exportiert: new Date().toISOString(), ...stand }, null, 1);
 }
 

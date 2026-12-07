@@ -80,15 +80,8 @@ export function einrichten() {
   };
   ebene.addEventListener('pointerup', loslassen);
   ebene.addEventListener('pointercancel', loslassen);
-  // Bild lädt nicht: das nächste aus der Kette; gibt es keins mehr, bleibt der Name der Karte stehen.
-  ebene.addEventListener('error', (e) => {
-    const img = e.target;
-    if (img.tagName !== 'IMG') return;
-    const rest = (img.dataset.ersatz || '').split(' ').filter(Boolean);
-    if (!rest.length) return img.remove();
-    img.dataset.ersatz = rest.slice(1).join(' ');
-    img.src = rest[0];
-  }, true);
+  // Lädt das Bild nicht, kommt das nächste aus der Kette; gibt es keins mehr, bleibt der Name der Karte stehen
+  // (data-bei-fehler am Bild, siehe bildFehlerEinrichten in hilfen.js).
   ebene.addEventListener('dragstart', (e) => e.preventDefault()); // das Bild soll sich nicht „herausziehen“ lassen
   window.addEventListener('hashchange', schliessen);
 }
@@ -110,7 +103,7 @@ export function oeffnen({ name, selten, bilder, varianten, eigene, zurueck }) {
   ebene.innerHTML = `<button class="blatt-zu k3-zu" data-zu aria-label="Schließen">×</button>
     <div class="k3-buehne">
       <div class="k3-karte k3-ruhe">
-        <div class="k3-seite k3-vorn"><span>${esc(name)}</span><img src="${esc(bilder[0])}"${bilder.length > 1 ? ` data-ersatz="${esc(bilder.slice(1).join(' '))}"` : ''} alt="${esc(name)}" draggable="false"><i class="k3-folie"></i><i class="k3-licht"></i></div>
+        <div class="k3-seite k3-vorn"><span>${esc(name)}</span><img src="${esc(bilder[0])}"${bilder.length > 1 ? ` data-ersatz="${esc(bilder.slice(1).join(' '))}"` : ''} alt="${esc(name)}" draggable="false" data-bei-fehler="kette"><i class="k3-folie"></i><i class="k3-licht"></i></div>
         <div class="k3-seite k3-hinten">${RUECKSEITE}<i class="k3-licht"></i></div>
       </div>
     </div>

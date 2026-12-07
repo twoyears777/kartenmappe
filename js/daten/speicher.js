@@ -1,12 +1,14 @@
 // Dauerhaftes Speichern der Sammlung im Browser – so gebaut, dass nichts still verloren geht.
 // Alle Funktionen bekommen den Speicher (localStorage) übergeben und sind damit ohne Browser prüfbar.
-import { ergaenzen, leererStand, istNeuer } from '../logik/sammlung.js';
+import { ergaenzen, leererStand, istNeuer, kenntEtiketten, FORMAT } from '../logik/sammlung.js';
 
 export const SCHLUESSEL = {
   stand: 'kartenmappe_stand',          // die Sammlung
   tag: 'kartenmappe_sicherung_tag',    // Stand vom Beginn des heutigen Tages (wird einmal täglich erneuert)
   tagDatum: 'kartenmappe_sicherung_datum',
-  vorher: 'kartenmappe_vorher',        // Stand vor dem letzten großen Eingriff (Import, Ersetzen, Löschen)
+  vorher: 'kartenmappe_vorher',        // Stand vor dem letzten großen Eingriff (Import, Ersetzen, Löschen, Zurückholen)
+  vorher2: 'kartenmappe_vorher_2',     // … vor dem vorletzten
+  vorher3: 'kartenmappe_vorher_3',     // … und dem davor (seit 0.9.0: drei statt einem)
   defekt: 'kartenmappe_defekt',        // unlesbarer Rohtext, falls je einer gefunden wird
 };
 
@@ -34,15 +36,24 @@ function alsStand(rohtext, mitNeueren = false) {
 
 // Steht in diesem gespeicherten Text ein Stand aus einer neueren App-Version? Die App schreibt „version“ immer als
 // erstes Feld (leererStand); so genügt meist ein Blick auf den Anfang, statt bei jedem Speichern alles zu lesen.
-function istNeuererText(rohtext) {
-  if (!rohtext) return false;
+function versionImText(rohtext) {
+  if (!rohtext) return null;
   const kopf = /^\s*\{\s*"version"\s*:\s*(\d+)\s*[,}]/.exec(rohtext.slice(0, 60));
-  if (kopf) return istNeuer({ version: Number(kopf[1]) });
+  if (kopf) return Number(kopf[1]);
   try {
-    return istNeuer(JSON.parse(rohtext));
+    const v = Number(JSON.parse(rohtext)?.version);
+    return Number.isFinite(v) ? v : 0;
   } catch {
-    return false;
+    return null;
   }
+}
+const istNeuererText = (rohtext) => istNeuer({ version: versionImText(rohtext) ?? 0 });
+
+// Hat eine ÄLTERE App-Version den Stand zuletzt gespeichert (z. B. ein Fenster, das seit vor dem Update offen ist)?
+// Was sie nicht kennt, hat sie dabei weggelassen – wer den Stand übernimmt, muss das Eigene dazunehmen (siehe zustand.js).
+export function vonAeltererVersion(speicher) {
+  const v = versionImText(roh(speicher, SCHLUESSEL.stand));
+  return v !== null && v < FORMAT;
 }
 
 // Liest die Sammlung. Rückgabe: { stand, zustand } mit zustand:
@@ -101,7 +112,7 @@ export function schreiben(speicher, stand, heute) {
       // einer Kopie von gestern (bleibt die Tagessicherung stehen, wären die heutigen Änderungen verloren).
       // geopfert: was dafür entfernt wurde (der Aufrufer muss z. B. wissen, ob sich ein Eingriff noch zurückholen lässt).
       const geopfert = [];
-      for (const opfer of [[SCHLUESSEL.defekt, SCHLUESSEL.vorher], [SCHLUESSEL.tag]]) {
+      for (const opfer of [[SCHLUESSEL.defekt, SCHLUESSEL.vorher3, SCHLUESSEL.vorher2], [SCHLUESSEL.vorher], [SCHLUESSEL.tag]]) {
         for (const s of opfer) {
           if (roh(speicher, s) !== null) geopfert.push(s);
           entfernen(speicher, s);
@@ -128,38 +139,88 @@ function entfernen(speicher, schluessel) {
   } catch { /* egal */ }
 }
 
-// Hält den jetzigen Stand fest, bevor etwas Großes passiert (Import, Ersetzen, Löschen).
-// Rückgabe: 'ok' | 'nichts' (es gibt noch keinen Stand zum Aufheben) | 'fehler' (kein Platz).
-// Bei 'fehler' wird ein älterer Vorher-Stand entfernt, damit „Zurückholen“ nie etwas Veraltetes anbietet.
+// Hält den jetzigen Stand fest, bevor etwas Großes passiert (Import, Ersetzen, Löschen, Zurückholen). Es gibt drei
+// Plätze: Der neue Stand kommt auf den ersten, die bisherigen rücken eins weiter, der dritte fällt weg.
+// Rückgabe: 'ok' | 'nichts' (es gibt noch keinen Stand zum Aufheben) | 'fehler' (kein Platz, oder im Speicher liegt
+// ein Stand aus einer neueren App-Version – dann bleibt alles, wie es ist).
+const VORHER = [SCHLUESSEL.vorher, SCHLUESSEL.vorher2, SCHLUESSEL.vorher3];
 export function vorherMerken(speicher, grund, jetzt) {
   const bisher = roh(speicher, SCHLUESSEL.stand);
+  if (istNeuererText(bisher)) return 'fehler';
   const stand = alsStand(bisher);
-  if (!stand || Object.keys(stand.karten).length === 0) {
-    entfernen(speicher, SCHLUESSEL.vorher);
-    return 'nichts';
-  }
+  if (!stand || Object.keys(stand.karten).length === 0) return 'nichts'; // nichts aufzuheben; frühere Stände bleiben
+  let text;
   try {
-    speicher.setItem(SCHLUESSEL.vorher, JSON.stringify({ grund, zeit: jetzt, stand: JSON.parse(bisher) }));
-    return 'ok';
+    text = JSON.stringify({ grund, zeit: jetzt, stand: JSON.parse(bisher) });
   } catch {
-    entfernen(speicher, SCHLUESSEL.vorher);
     return 'fehler';
   }
+  const alte = [roh(speicher, VORHER[0]), roh(speicher, VORHER[1])];
+  // Erst die älteren weiterrücken, dann den neuen ablegen. Fehlt der Platz, weichen die ältesten zuerst.
+  for (const behalten of [2, 1, 0]) {
+    try {
+      for (let i = 2; i >= 1; i--) {
+        if (i <= behalten && alte[i - 1]) speicher.setItem(VORHER[i], alte[i - 1]);
+        else entfernen(speicher, VORHER[i]);
+      }
+      speicher.setItem(VORHER[0], text);
+      return 'ok';
+    } catch { /* mit weniger älteren Ständen noch einmal */ }
+  }
+  // Nicht einmal der eine passt: Der bisherige erste Platz bleibt, wie er war (er ist dann der jüngste verfügbare).
+  try {
+    if (alte[0]) speicher.setItem(VORHER[0], alte[0]);
+    else entfernen(speicher, VORHER[0]);
+  } catch {
+    entfernen(speicher, VORHER[0]);
+  }
+  return 'fehler';
 }
 
-// Der Stand vor dem letzten großen Eingriff: { grund, zeit, stand } oder null.
-export function vorherLesen(speicher) {
+// Liest einen der aufgehobenen Stände. Unlesbares und Stände aus einer neueren App-Version gelten als nicht vorhanden.
+// ohneEtiketten: Der Stand stammt aus einer Version vor den Etiketten (siehe ersetzeStand).
+function vorherAus(speicher, schluessel) {
   try {
-    const daten = JSON.parse(roh(speicher, SCHLUESSEL.vorher));
-    if (!daten || typeof daten !== 'object' || !daten.stand) return null;
-    return { grund: String(daten.grund || ''), zeit: Number(daten.zeit) || 0, stand: ergaenzen(daten.stand) };
+    const daten = JSON.parse(roh(speicher, schluessel));
+    if (!daten || typeof daten !== 'object' || !daten.stand || typeof daten.stand !== 'object' || istNeuer(daten.stand)) return null;
+    return { grund: String(daten.grund || ''), zeit: Number(daten.zeit) || 0, stand: ergaenzen(daten.stand), ohneEtiketten: !kenntEtiketten(daten.stand) };
   } catch {
     return null;
   }
 }
 
-export function vorherVergessen(speicher) {
-  entfernen(speicher, SCHLUESSEL.vorher);
+// Der Stand vor dem letzten großen Eingriff: { grund, zeit, stand, ohneEtiketten } oder null.
+export const vorherLesen = (speicher) => vorherAus(speicher, VORHER[0]);
+
+// Alle aufgehobenen Stände, der jüngste zuerst: [{ nr (1–3), grund, zeit, stand, ohneEtiketten }]
+export function vorherListe(speicher) {
+  return VORHER.map((schluessel, i) => {
+    const eintrag = vorherAus(speicher, schluessel);
+    return eintrag && { nr: i + 1, ...eintrag };
+  }).filter(Boolean);
+}
+
+// Entfernt einen aufgehobenen Stand (nr 1–3); die älteren rücken auf.
+export function vorherVergessen(speicher, nr = 1) {
+  const rest = VORHER.map((s) => roh(speicher, s)).filter((_, i) => i !== nr - 1);
+  VORHER.forEach((schluessel, i) => {
+    try {
+      if (rest[i]) speicher.setItem(schluessel, rest[i]);
+      else speicher.removeItem(schluessel);
+    } catch { /* beim Aufrücken wird nichts größer; scheitert es trotzdem, bleibt der Platz, wie er ist */ }
+  });
+}
+
+// Die Tagessicherung: der Stand, wie er vor der ersten Änderung des Tages „datum“ war. { datum, stand, ohneEtiketten } oder null.
+export function tagLesen(speicher) {
+  const text = roh(speicher, SCHLUESSEL.tag);
+  const stand = alsStand(text);
+  if (!stand) return null;
+  let ohneEtiketten = true;
+  try {
+    ohneEtiketten = !kenntEtiketten(JSON.parse(text));
+  } catch { /* alsStand hat es gelesen */ }
+  return { datum: roh(speicher, SCHLUESSEL.tagDatum) || '', stand, ohneEtiketten };
 }
 
 // Ungefährer Platzbedarf der App-Daten in Bytes (für die Diagnose).

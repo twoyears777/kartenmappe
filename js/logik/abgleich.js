@@ -19,7 +19,8 @@ function vorrang(x, y) {
 }
 
 // Etiketten (seit 0.9.0) gelten unabhängig davon, welche Seite bei den Mengen gewinnt: Es zählt, wo sie zuletzt gesetzt
-// wurden (etikettenZeit). Eine Seite ohne Zeit hat nie Etiketten gesetzt – oder ist eine ältere App-Version, die das
+// wurden (etikettenZeit). Die Liste gilt als Ganzes: Vergeben zwei Geräte gleichzeitig (ohne Abgleich dazwischen)
+// verschiedene Etiketten für dieselbe Karte, bleibt die später gesetzte Liste. Eine Seite ohne Zeit hat nie Etiketten gesetzt – oder ist eine ältere App-Version, die das
 // Feld nicht kennt und wegwirft – und überstimmt deshalb nie eine echte Angabe. Gleichstand: mehr Etiketten, dann Text.
 function etikettenVorrang(x, y) {
   const zx = x.etikettenZeit || 0;
@@ -43,8 +44,10 @@ export function zusammenfuehren(einer, anderer, jetzt = Date.now()) {
     const kb = b.karten[id];
     const entfernt = Math.max(a.entfernt[id] || 0, b.entfernt[id] || 0);
     const karte = ka && kb ? vorrang(ka, kb) : ka || kb;
-    // Entfernen gewinnt nur, wenn es echt jünger ist als die letzte Änderung der Karte.
-    if (!karte || entfernt > karte.geaendert) {
+    // Entfernen gewinnt nur, wenn es echt jünger ist als die letzte Handlung an der Karte – das ist die letzte
+    // Änderung der Mengen und Angaben oder das letzte Setzen der Etiketten, auf welcher Seite auch immer.
+    const zuletzt = Math.max(ka?.geaendert || 0, kb?.geaendert || 0, ka?.etikettenZeit || 0, kb?.etikettenZeit || 0);
+    if (!karte || entfernt > zuletzt) {
       if (entfernt && jetzt - entfernt < JAHR) aus.entfernt[id] = entfernt;
       continue;
     }
@@ -90,9 +93,13 @@ export function zusammenfuehren(einer, anderer, jetzt = Date.now()) {
 }
 
 // Nur der Teil eines Stands, den der Nutzer bestimmt – zum Vergleichen, ob zwei Stände dieselbe Sammlung sind.
-export function fingerabdruck(stand) {
+// jetzt (beim Abgleich): Löschvermerke kurz vor dem Verfall (siehe JAHR oben) zählen dann nicht mehr mit. Sonst
+// schrieben zwei Geräte, deren Uhren etwas auseinandergehen, das Konto abwechselnd mit und ohne den Vermerk, bis
+// beide Uhren über die Grenze sind.
+const WOCHE = 7 * 24 * 60 * 60 * 1000;
+export function fingerabdruck(stand, jetzt = 0) {
   const s = ergaenzen(stand);
   const karten = Object.keys(s.karten).sort().map((id) => [id, s.karten[id].varianten, s.karten[id].merkmale, s.karten[id].geaendert, s.karten[id].etiketten || [], s.karten[id].etikettenZeit || 0]);
-  const entfernt = Object.keys(s.entfernt).sort().map((id) => [id, s.entfernt[id]]);
+  const entfernt = Object.keys(s.entfernt).filter((id) => !jetzt || jetzt - s.entfernt[id] < JAHR - WOCHE).sort().map((id) => [id, s.entfernt[id]]);
   return JSON.stringify([karten, entfernt]);
 }

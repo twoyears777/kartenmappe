@@ -41,3 +41,28 @@ test('Jede eingebundene JavaScript-Datei wird auch wirklich von der App geladen 
   await folge('js/app.js');
   assert.ok(gesehen.has('js/daten/speicher.js') && gesehen.has('js/logik/import.js') && gesehen.has('js/wache.js'));
 });
+
+test('Die Seite verbietet fremdes Skript (Content-Security-Policy) und die App kommt ohne Skript und Stil im HTML aus', async () => {
+  const html = await lies('index.html');
+  const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1] || '';
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /script-src 'self'(;|$)/, 'Skripte nur aus eigenen Dateien');
+  assert.match(csp, /style-src 'self'(;|$)/, 'Stile nur aus eigenen Dateien');
+  assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|\*/);
+  assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<link'), 'die Regel steht vor allem, was geladen wird');
+  // Der Konto-Server aus der Konfiguration muss erlaubt sein, sonst scheitern Anmeldung, Abgleich und Foto-Scan.
+  const { KONTO } = await import('../js/daten/konfig.js').catch(() => ({}));
+  const server = KONTO?.url || (await lies('js/daten/konfig.js')).match(/url: '([^']+)'/)[1];
+  assert.ok(csp.includes(server), 'Konto-Server steht in connect-src');
+  // Kein onerror=, onclick= … und kein style="…" in HTML, das die App erzeugt: Die Regel würde es still blockieren.
+  for (const ordner of ['js', 'js/ansicht']) {
+    for (const name of await readdir(new URL('../' + ordner, import.meta.url))) {
+      if (!name.endsWith('.js')) continue;
+      const text = await lies(ordner + '/' + name);
+      assert.doesNotMatch(text, /<[a-z][^>]*\son[a-z]+\s*=/i, `${ordner}/${name}: Ereignis-Attribut im HTML`);
+      assert.doesNotMatch(text, /<[a-z][^>]*\sstyle\s*=/i, `${ordner}/${name}: style-Attribut im HTML`);
+      assert.doesNotMatch(text, /setAttribute\(\s*['"]style['"]|\.cssText\s*=/, `${ordner}/${name}: Stil als Text gesetzt`);
+    }
+  }
+  assert.doesNotMatch(html, /\son[a-z]+\s*=|\sstyle\s*=|<style|<script(?![^>]*\ssrc=)/i, 'index.html ohne Skript und Stil im HTML');
+});

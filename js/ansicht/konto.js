@@ -12,9 +12,9 @@ let ansicht = 'haupt';   // 'haupt' | 'passwort' | 'staende'
 let beschaeftigt = false;
 let meldung = '';        // Fehlertext im Formular
 let staende = null;      // geladene frühere Stände
-let eingabe = { name: '', passwort: '' };
+let eingabe = { name: '', passwort: '' }; // zuletzt abgeschickte Anmeldedaten, damit sie nach einem Fehler stehen bleiben
 let neuesPasswort = '';  // Eingabe im Formular „Passwort ändern“, bleibt nach einem Fehler stehen
-let letzterKnopf = null; // zuletzt gedrückter Absende-Knopf (ältere iPhones nennen ihn beim Absenden nicht) // zuletzt abgeschickte Anmeldedaten, damit sie nach einem Fehler stehen bleiben
+let letzterKnopf = null; // zuletzt gedrückter Absende-Knopf (ältere iPhones nennen ihn beim Absenden nicht)
 
 export const element = () => el;
 export const wirdBenutzt = () => el.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
@@ -123,14 +123,7 @@ async function tun(aktion) {
   beschaeftigt = true;
   meldung = '';
   const offen = el.querySelector('details')?.open;
-  // Gemerkte Passwörter nicht länger als nötig behalten: beim Verlassen der App verwerfen.
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') {
-    eingabe = { name: eingabe.name, passwort: '' };
-    neuesPasswort = '';
-  }
-});
-zeichnen();
+  zeichnen();
   try {
     await aktion();
   } catch (fehler) {
@@ -172,7 +165,7 @@ el.addEventListener('click', (e) => {
   if (knopf.dataset.stand !== undefined) {
     const z = staende?.[Number(knopf.dataset.stand)];
     if (!z || !confirm(`Den Stand vom ${datumKurz(z.tag)} (${z.stueck} Karten) zurückholen? Er ersetzt deine jetzige Sammlung.`)) return;
-    const rueckholbar = dienst.standZurueckholen(z.daten, datumKurz(z.tag));
+    const rueckholbar = dienst.standZurueckholen(z.daten, datumKurz(z.tag), z.ohneEtiketten);
     ansicht = 'haupt';
     melden('Stand zurückgeholt.' + (rueckholbar ? '' : ' Achtung: Der Stand von davor ließ sich nicht aufheben (Speicher voll).'));
     return zeichnen();

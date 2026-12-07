@@ -6,7 +6,7 @@ import { nachSerien, istPocket, setAbzeichen } from '../logik/suche.js';
 import { SET_KUERZEL } from '../daten/kuerzel.js';
 import { wertJeSet } from '../logik/filter.js';
 import { preisbasis } from '../daten/einstellungen.js';
-import { esc, euro, kachel, melden, datumKurz, kachelnAbgleichen, fehlerText, plusBedienung } from './hilfen.js';
+import { esc, euro, kachel, melden, datumKurz, kachelnAbgleichen, fehlerText, plusBedienung, balkenHtml } from './hilfen.js';
 
 let wurzel = null;
 let alleSets = null;
@@ -20,7 +20,7 @@ let anfrage = 0; // zählt Aufrufe, damit eine verspätete Antwort keine neuere 
 const zahl = (x) => Math.max(0, Math.floor(Number(x) || 0));
 const balken = (habe, von) => {
   const prozent = von ? Math.min(100, Math.round((habe / von) * 100)) : 0;
-  return `<span class="balken" role="img" aria-label="${prozent} Prozent"><span style="width:${prozent}%"></span></span>`;
+  return balkenHtml(prozent, prozent + ' Prozent');
 };
 
 // ---------- Übersicht ----------
@@ -60,10 +60,9 @@ export async function zeigen(el) {
 function setZeile(s, habe, wert) {
   const von = zahl(s.cardCount?.total);
   const z = setAbzeichen(s, api.holeVerzeichnis()[s.id]?.kuerzel || SET_KUERZEL[s.id]);
-  // Lädt das Bild nicht, tritt das Kürzel an seine Stelle (textContent: kein HTML aus den Daten).
-  const ersatz = "this.replaceWith(Object.assign(document.createElement('span'),{className:'setkuerzel',textContent:this.dataset.ersatz}))";
+  // Lädt das Bild nicht, tritt das Kürzel an seine Stelle (data-bei-fehler, siehe bildFehlerEinrichten in hilfen.js).
   const bild = z.bild
-    ? `<img${z.art === 'symbol' ? ' class="symbol"' : ''} src="${esc(z.bild)}.webp" alt="" loading="lazy" data-ersatz="${esc(z.text)}" onerror="${ersatz}">`
+    ? `<img${z.art === 'symbol' ? ' class="symbol"' : ''} src="${esc(z.bild)}.webp" alt="" loading="lazy" data-ersatz="${esc(z.text)}" data-bei-fehler="kuerzel">`
     : `<span class="setkuerzel">${esc(z.text)}</span>`;
   return `<a class="setzeile" href="#/set/${encodeURIComponent(s.id)}">
     <span class="setlogo">${bild}</span>

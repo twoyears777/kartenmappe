@@ -92,15 +92,8 @@ export function einrichten({ beimWeitersuchen } = {}) {
     gedrueckt = true;
   });
   for (const ende of ['pointerup', 'pointercancel']) window.addEventListener(ende, beimLoslassen);
-  // Großes Kartenbild: lädt es nicht, das nächste aus der Kette versuchen (deutsch groß, deutsch klein, englisch).
-  blatt.addEventListener('error', (e) => {
-    const bild = e.target;
-    if (bild.tagName !== 'IMG' || !bild.closest('.blatt-bild')) return;
-    const rest = (bild.dataset.ersatz || '').split(' ').filter(Boolean);
-    if (!rest.length) return bild.remove();
-    bild.dataset.ersatz = rest.slice(1).join(' ');
-    bild.src = rest[0];
-  }, true);
+  // Großes Kartenbild: Lädt es nicht, kommt das nächste aus der Kette (deutsch groß, deutsch klein, englisch) –
+  // data-bei-fehler am Bild, siehe bildFehlerEinrichten in hilfen.js.
   // App verlassen, während „Eingetragen“ noch dasteht: Die Erfahrung trotzdem melden.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') erfahrungMelden();
@@ -296,7 +289,7 @@ function grossesBild(k, voll) {
   const deutsch = voll?.image || k.image;
   const kette = [api.bildUrl(deutsch, 'high'), api.bildUrl(deutsch, 'low'), api.bildUrl(ersatz, 'high'), api.bildUrl(ersatz, 'low')].filter(Boolean);
   if (!kette.length) return `<div class="blatt-bild ohne"><span>${esc(k.name)}<br>Kein Bild vorhanden</span></div>`;
-  return `<div class="blatt-bild"><span>${esc(k.name)}</span><img src="${esc(kette[0])}"${kette.length > 1 ? ` data-ersatz="${esc(kette.slice(1).join(' '))}"` : ''} alt="${esc(k.name)}"></div>`;
+  return `<div class="blatt-bild"><span>${esc(k.name)}</span><img src="${esc(kette[0])}"${kette.length > 1 ? ` data-ersatz="${esc(kette.slice(1).join(' '))}"` : ''} alt="${esc(k.name)}" data-bei-fehler="kette"></div>`;
 }
 
 function inhalt() {
@@ -329,7 +322,7 @@ function inhalt() {
       const voll999 = (eigene?.varianten[gewaehlt] || 0) >= 999;
       return `${grossesBild(k, z.voll)}
         ${titel(esc(name))}
-        <p class="klein">${esc(z.voll?.set?.name || setName(k))} · Nr. ${esc(k.localId)}${offiziell ? '/' + offiziell : ''}${z.voll?.rarity ? ' · ' + esc(z.voll.rarity) : ''}</p>
+        <p class="klein">${esc(z.voll?.set?.name || setName(k))} · Nr. ${esc(k.localId)}${offiziell ? '/' + esc(offiziell) : ''}${z.voll?.rarity ? ' · ' + esc(z.voll.rarity) : ''}</p>
         ${eigene ? `<p class="klein">Schon in deiner Sammlung: ${anzahl(eigene)}×</p>` : ''}
         ${z.laedt ? '<p class="klein">Lade Ausführungen …</p>' : `<h3 id="scan-ausfuehrung">Ausführung</h3>
         <div class="wahl" role="group" aria-labelledby="scan-ausfuehrung"${warum ? ' aria-describedby="scan-warum"' : ''}>${angeboten.map((v) => `<button data-variante="${v}" aria-pressed="${v === gewaehlt}">${VARIANTEN_NAMEN[v]}</button>`).join('')}</div>

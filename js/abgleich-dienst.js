@@ -5,7 +5,7 @@ import { erstelleKonto } from './daten/konto.js';
 import { erstelleWolke } from './daten/wolke.js';
 import { abgleichen, ersteBegegnung } from './logik/abgleich-ablauf.js';
 import { zusammenfuehren } from './logik/abgleich.js';
-import { kennzahlen } from './logik/sammlung.js';
+import { kennzahlen, kenntEtiketten } from './logik/sammlung.js';
 import { holeStand, holeLager, holeSpeicherProblem, uebernehmen, uebernehmenMitRueckweg, ersetzen, vorErsterBegegnungVorbereiten, beiAenderung as beiSammlungsAenderung, holeAusloeser } from './zustand.js';
 
 const GEHOERT = 'kartenmappe_geraet_konto'; // zu welchem Konto die Sammlung dieses Geräts gehört
@@ -195,13 +195,14 @@ export async function kontoLoeschen() {
 export async function fruehereStaende() {
   return (await wolke.staende()).map((z) => {
     const stand = zusammenfuehren(z.daten, null);
-    return { tag: z.tag, ...kennzahlen(stand), daten: stand };
+    // ohneEtiketten: Stand von vor 0.9.0 – beim Zurückholen behalten Karten, die bleiben, ihre Etiketten.
+    return { tag: z.tag, ...kennzahlen(stand), daten: stand, ohneEtiketten: !kenntEtiketten(z.daten) };
   });
 }
 
 // Holt einen früheren Stand zurück: Er ersetzt die Sammlung (lässt sich unter „Mehr“ zurücknehmen) und gilt als neueste Änderung.
-export function standZurueckholen(daten, tag) {
-  const rueckholbar = ersetzen(daten, `Stand vom ${tag} zurückgeholt`);
+export function standZurueckholen(daten, tag, ohneEtiketten = false) {
+  const rueckholbar = ersetzen(daten, `Stand vom ${tag} zurückgeholt`, { ohneEtiketten });
   planen(500);
   return rueckholbar;
 }

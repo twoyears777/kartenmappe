@@ -29,10 +29,10 @@ const erwerbText = (m) => (m.erwerb === 'gezogen' && m.aus ? `gezogen aus ${m.au
 
 // Eine Zelle: Anführungszeichen, wenn nötig. Text, der mit = + - @ beginnt, würde ein Tabellenprogramm als Formel
 // ausführen (z. B. aus einer fremden Notiz): davor kommt ein Apostroph. Auch mit Leerzeichen oder Zeilenumbruch davor
-// (manche Programme schneiden die beim Einlesen ab) und mit dem breiten Gleichheitszeichen.
+// (manche Programme schneiden die beim Einlesen ab) und mit den breiten Formen dieser Zeichen (＝ ＋ － ＠).
 export function zelle(wert) {
   let t = String(wert ?? '').replace(/\r\n?/g, '\n');
-  if (/^(\s*[=+\-@\uFF1D]|\t)/.test(t)) t = "'" + t;
+  if (/^(\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|\t)/.test(t)) t = "'" + t;
   return /[";\n]/.test(t) || /^\s|\s$/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
 

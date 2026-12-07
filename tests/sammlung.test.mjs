@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stempel, merkmalSetzen, ersetzeStand, unvollstaendige, veralteteNormale, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, weitereVarianten, merkmalPruefen, setIdAusKartenId,
-  FORMAT, istNeuer, etikettPruefen, etikettenPruefen, etikettenSetzen, etikettHinzu, etikettWeg, alleEtiketten, etikettVorschlaege, ETIKETT_LAENGE, ETIKETTEN_JE_KARTE } from '../js/logik/sammlung.js';
+  FORMAT, istNeuer, etikettPruefen, etikettenPruefen, etikettenSetzen, etikettHinzu, etikettWeg, alleEtiketten, etikettVorschlaege, ETIKETT_LAENGE, ETIKETTEN_JE_KARTE, gueltigeId, ID_LAENGE, inhalt } from '../js/logik/sammlung.js';
 
 const glurak = { id: 'sv03.5-006', name: 'Glurak-ex', nr: '006', setId: 'sv03.5', setName: '151', verfuegbar: ['holo'] };
 const bisasam = { id: 'sv03.5-001', name: 'Bisasam', nr: '001', setId: 'sv03.5', setName: '151', verfuegbar: ['normal', 'reverse'] };
@@ -418,16 +418,16 @@ test('Etiketten-Liste: keine Doppelten (Groß-/Kleinschreibung egal), begrenzt, 
   assert.equal(etikettenPruefen(Array.from({ length: 50 }, (_, i) => 'e' + i)).length, ETIKETTEN_JE_KARTE);
 });
 
-test('Etiketten setzen, hinzufügen, wegnehmen: zählt als Änderung, gleiche Schreibweise wie schon vorhanden', () => {
+test('Etiketten setzen, hinzufügen, wegnehmen: eigene Zeit (die der Mengen bleibt stehen), gleiche Schreibweise wie schon vorhanden', () => {
   const s = leererStand();
   setzeAnzahl(s, glurak, 'holo', 1, 1000);
   setzeAnzahl(s, bisasam, 'normal', 1, 1000);
   assert.equal(etikettHinzu(s, glurak.id, ' Tausch ', 2000), 'ok');
   assert.deepEqual(s.karten[glurak.id].etiketten, ['Tausch']);
-  assert.equal(s.karten[glurak.id].geaendert, 2000);
+  assert.equal(s.karten[glurak.id].geaendert, 1000, 'die Zeit der Mengen bleibt stehen');
   assert.equal(s.karten[glurak.id].etikettenZeit, 2000);
   assert.equal(etikettHinzu(s, glurak.id, 'TAUSCH', 3000), 'vorhanden');
-  assert.equal(s.karten[glurak.id].geaendert, 2000, 'nichts geändert, kein neuer Stempel');
+  assert.equal(s.karten[glurak.id].etikettenZeit, 2000, 'nichts geändert, kein neuer Stempel');
   assert.equal(etikettHinzu(s, glurak.id, ' ; ', 3000), 'leer');
   assert.equal(etikettHinzu(s, 'gibt-es-nicht', 'x', 3000), 'fehlt');
   // Auf der zweiten Karte klein getippt: Es gilt die Schreibweise, die es in der Sammlung schon gibt.
@@ -450,7 +450,9 @@ test('Etiketten setzen, hinzufügen, wegnehmen: zählt als Änderung, gleiche Sc
   const vorher = s.karten[glurak.id].etikettenZeit;
   assert.equal(etikettenSetzen(s, glurak.id, ['neu'], 10), true);
   assert.ok(s.karten[glurak.id].etikettenZeit > vorher);
-  assert.equal(s.karten[glurak.id].geaendert, s.karten[glurak.id].etikettenZeit);
+  assert.equal(s.karten[glurak.id].geaendert, 1000);
+  // Die nächste Handlung an der Karte (Menge ändern, entfernen) ist jünger als das letzte Etikett – auch wenn die Uhr nachgeht.
+  assert.ok(stempel(s, glurak.id, 10) > s.karten[glurak.id].etikettenZeit);
   assert.equal(etikettenSetzen(s, glurak.id, ['NEU'], 8000), true, 'andere Schreibweise ist eine Änderung');
   assert.equal(etikettenSetzen(s, glurak.id, ['NEU'], 9000), false);
 });
@@ -542,4 +544,92 @@ test('istNeuer: erkennt Stände aus einer neueren App-Version', () => {
   assert.equal(istNeuer({ version: FORMAT + 1 }), true);
   assert.equal(istNeuer({ version: String(FORMAT + 1) }), true);
   for (const x of [{ version: FORMAT }, { version: 1 }, {}, null, undefined, 'x', { version: 'neu' }, { version: null }, { version: Infinity }]) assert.equal(istNeuer(x), false, JSON.stringify(x));
+});
+
+test('Fremde Dateien: Kennungen, die jedes Objekt schon mitbringt, überlange Kennungen und Ballast im Preis werden nicht übernommen', () => {
+  assert.equal(gueltigeId('sv03.5-006'), true);
+  assert.equal(gueltigeId('ex10-?'), true);
+  for (const id of ['', 'constructor', '__proto__', 'toString', 'hasOwnProperty', 'x'.repeat(ID_LAENGE + 1), 5, null]) assert.equal(gueltigeId(id), false, String(id).slice(0, 20));
+  // JSON.parse legt „__proto__“ als eigenen Schlüssel an – genau so käme es aus einer Datei.
+  const roh = JSON.parse(`{"version":3,"karten":{
+    "__proto__":{"name":"Böse","varianten":{"normal":1}},
+    "constructor":{"name":"Böse","varianten":{"normal":1}},
+    "toString":{"name":"Böse","varianten":{"normal":1}},
+    "${'x'.repeat(5000)}":{"name":"Lang","varianten":{"normal":1}},
+    "sv03.5-006":{"name":"Glurak-ex","varianten":{"holo":1},"merkmale":[{"v":"holo","zustand":"constructor"}],
+      "preis":{"trend":12.5,"stand":"2026-12-01","produkt":733,"quelle":"import","ballast":"${'y'.repeat(2000)}","__proto__":{"trend":99}}}
+  },"entfernt":{"constructor":5,"__proto__":5,"sv04-001":7}}`);
+  const s = ergaenzen(roh);
+  assert.deepEqual(Object.keys(s.karten), ['sv03.5-006']);
+  assert.equal(Object.getPrototypeOf(s.karten), Object.prototype, 'der Prototyp der Kartenliste bleibt unberührt');
+  assert.deepEqual(Object.keys(s.entfernt), ['sv04-001']);
+  assert.deepEqual(s.karten['sv03.5-006'].preis, { trend: 12.5, produkt: 733, stand: '2026-12-01', quelle: 'import' });
+  assert.deepEqual(s.karten['sv03.5-006'].merkmale, [], 'ein „Zustand“ namens constructor sagt nichts aus');
+  assert.equal(merkmalPruefen({ v: 'holo', zustand: 'toString' }), null);
+  assert.deepEqual(merkmalPruefen({ v: 'holo', zustand: 'NM' }), { v: 'holo', zustand: 'NM' });
+  // Der Preis, wie ihn die App selbst speichert, bleibt vollständig erhalten.
+  const eigener = { trend: 1.2, schnitt30: 1.1, schnitt7: 1.3, ab: 0.5, trendFolie: 2, schnitt30Folie: 2.1, produkt: 5, stand: '2026-12-06T01:00:00.000Z' };
+  assert.deepEqual(ergaenzen({ karten: { 'a-1': { varianten: { normal: 1 }, preis: eigener } } }).karten['a-1'].preis, eigener);
+  assert.deepEqual(ergaenzen({ karten: { 'a-1': { varianten: { normal: 1 }, preis: { trend: 3, produkt: null, stand: null } } } }).karten['a-1'].preis, { trend: 3, produkt: null, stand: null });
+  // Auch beim Eintragen: Eine solche Kennung (z. B. aus einer verfälschten Kartendatenbank) wird abgelehnt.
+  assert.throws(() => setzeAnzahl(leererStand(), { id: 'constructor', name: 'x' }, 'normal', 1), /Kennung/);
+});
+
+test('Texte: Ein beim Kürzen zerschnittenes Emoji und das Zeichen U+0000 bleiben nicht im Stand (das Konto nähme ihn sonst nicht an)', () => {
+  const halb = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]|\u0000/;
+  const roh = { karten: { 'a-1': {
+    name: 'x'.repeat(199) + '😀', setName: 'Set\u0000Name', selten: '\uD83D allein', varianten: { normal: 2 },
+    merkmale: [{ v: 'normal', notiz: 'n'.repeat(499) + '😀', aus: 'a'.repeat(79) + '😀', erwerb: 'e'.repeat(39) + '😀' }, { v: 'normal', notiz: 'Schön 😀 erhalten' }],
+    etiketten: ['Tau\uD83Dsch', 'ok 😀', '\uDE00'],
+  } } };
+  const s = ergaenzen(roh);
+  const k = s.karten['a-1'];
+  assert.doesNotMatch(JSON.stringify(s), /\\ud[89a-f][0-9a-f]{2}|\\u0000/i, 'JSON.stringify müsste einsame Hälften als \\ud83d schreiben');
+  assert.ok(!halb.test(k.name + k.setName + k.selten + k.merkmale.map((m) => m.notiz + (m.aus || '') + (m.erwerb || '')).join('') + (k.etiketten || []).join('')));
+  assert.equal(k.name, 'x'.repeat(199), 'das zerschnittene Emoji entfällt ganz');
+  assert.equal(k.setName, 'SetName');
+  assert.equal(k.selten, ' allein');
+  assert.equal(k.merkmale[0].notiz, 'n'.repeat(499));
+  assert.equal(k.merkmale[1].notiz, 'Schön 😀 erhalten', 'ganze Emojis bleiben');
+  assert.deepEqual(k.etiketten, ['Tausch', 'ok 😀']);
+  assert.deepEqual(ergaenzen(JSON.parse(JSON.stringify(s))), s, 'ein zweiter Durchgang ändert nichts mehr');
+  assert.equal(etikettPruefen('a\u0000b'), 'a b', 'im Etikett wird U+0000 wie bisher zum Leerzeichen');
+});
+
+test('Sicherung oder früherer Stand von vor 0.9.0: Karten, die bleiben, behalten ihre Etiketten', () => {
+  const jetzt = leererStand();
+  setzeAnzahl(jetzt, glurak, 'holo', 2, 1000);
+  setzeAnzahl(jetzt, bisasam, 'normal', 1, 1000);
+  etikettenSetzen(jetzt, glurak.id, ['Tausch'], 2000);
+  const alt = { version: 2, karten: { [glurak.id]: { name: 'Glurak-ex', varianten: { holo: 1 }, geaendert: 500 }, [pikachu.id]: { name: 'Pikachu', varianten: { normal: 1 }, geaendert: 500 } } };
+  const mit = ersetzeStand(JSON.parse(JSON.stringify(jetzt)), alt, 5000, { ohneEtiketten: true });
+  assert.deepEqual(mit.karten[glurak.id].varianten, { holo: 1 }, 'die Mengen kommen aus der Sicherung');
+  assert.deepEqual(mit.karten[glurak.id].etiketten, ['Tausch']);
+  assert.equal(mit.karten[glurak.id].etikettenZeit, 2000);
+  assert.equal(mit.karten[pikachu.id].etiketten, undefined);
+  assert.ok(mit.entfernt[bisasam.id] >= 5000);
+  // Eine Sicherung aus 0.9.0 sagt dagegen auch über Etiketten etwas aus – auch „keine“.
+  const ohne = ersetzeStand(JSON.parse(JSON.stringify(jetzt)), { ...alt, version: 3 }, 5000);
+  assert.equal(ohne.karten[glurak.id].etiketten, undefined);
+  assert.ok(ohne.karten[glurak.id].etikettenZeit > 2000);
+});
+
+test('inhalt: gleicher Inhalt trotz anderer Zeitstempel und Reihenfolge; jede echte Abweichung zählt', () => {
+  const a = leererStand();
+  setzeAnzahl(a, glurak, 'holo', 2, 1000);
+  setzeAnzahl(a, bisasam, 'normal', 1, 1000);
+  const b = leererStand();
+  setzeAnzahl(b, bisasam, 'normal', 1, 7000);
+  setzeAnzahl(b, glurak, 'holo', 2, 9000);
+  assert.equal(inhalt(a), inhalt(b));
+  assert.equal(inhalt(ersetzeStand(a, b, 50000)), inhalt(a));
+  const c = JSON.parse(JSON.stringify(a));
+  etikettenSetzen(c, glurak.id, ['Tausch'], 2000);
+  assert.notEqual(inhalt(c), inhalt(a));
+  const d = JSON.parse(JSON.stringify(a));
+  setzeAnzahl(d, glurak, 'holo', 3, 2000);
+  assert.notEqual(inhalt(d), inhalt(a));
+  const e = JSON.parse(JSON.stringify(a));
+  merkmalSetzen(e, glurak.id, null, { v: 'holo', zustand: 'NM' }, 2000);
+  assert.notEqual(inhalt(e), inhalt(a));
 });

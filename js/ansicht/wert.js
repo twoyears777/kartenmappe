@@ -7,7 +7,7 @@ import {
 } from '../logik/wertentwicklung.js';
 import * as gedaechtnis from '../daten/preisgedaechtnis.js';
 import { preisbasis, preisbasisSetzen } from '../daten/einstellungen.js';
-import { esc, euro, euroDiff, prozentDiff, datumKurz, listenzeile, melden, preisStandHtml } from './hilfen.js';
+import { esc, euro, euroDiff, prozentDiff, datumKurz, listenzeile, melden, preisStandHtml, balkenHtml } from './hilfen.js';
 
 const merk = (schluessel, wert) => {
   try {
@@ -316,7 +316,7 @@ function wertJeSet() {
   el.innerHTML = `<h2>Wert je Set</h2>
     <div class="setwerte">${zeigen.map((s) => `<a class="setwert" href="#/set/${encodeURIComponent(s.setId)}">
       <span class="setwert-name">${esc(s.setName)}</span><b>${euro(s.wert)}</b>
-      <span class="balken"><span style="width:${max > 0 ? Math.max(1, Math.round((s.wert / max) * 100)) : 0}%"></span></span>
+      ${balkenHtml(max > 0 ? Math.max(1, Math.round((s.wert / max) * 100)) : 0)}
       <span class="klein">${s.karten} ${s.karten === 1 ? 'Karte' : 'Karten'} · ${s.anteil > 0 && s.anteil < 0.01 ? 'unter 1' : Math.round(s.anteil * 100)} % vom Gesamtwert</span></a>`).join('')}</div>
     ${sets.length > SETS_ANFANG ? `<p><button class="textknopf" id="sets-alle">${alleSetsZeigen ? 'Weniger zeigen' : `Alle ${sets.length} Sets zeigen`}</button></p>` : ''}`;
   el.querySelector('#sets-alle')?.addEventListener('click', () => {

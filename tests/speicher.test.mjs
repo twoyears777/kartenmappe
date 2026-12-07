@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lesen, schreiben, vorherMerken, vorherLesen, vorherVergessen, SCHLUESSEL, belegung } from '../js/daten/speicher.js';
+import { lesen, schreiben, vorherMerken, vorherLesen, vorherVergessen, vorherListe, tagLesen, SCHLUESSEL, belegung } from '../js/daten/speicher.js';
 import { leererStand, setzeAnzahl, FORMAT } from '../js/logik/sammlung.js';
 
 // Nachbau von localStorage; grenze = höchste Gesamtzahl Zeichen, danach wirft setItem wie ein voller Speicher.
@@ -131,23 +131,91 @@ test('Vorher-Stand: merken, lesen, vergessen', () => {
   assert.equal(vorherLesen(l), null);
 });
 
-test('Vorher-Stand lässt sich nicht aufheben (kein Platz): Fehler wird gemeldet, ein älterer Vorher-Stand verschwindet', () => {
+test('Vorher-Stand lässt sich nicht aufheben (kein Platz): Fehler wird gemeldet, der ältere bleibt mit seinem eigenen Grund und Datum stehen', () => {
   const l = lager(1900);
   schreiben(l, mit(2), '2026-12-02');
   assert.equal(vorherMerken(l, 'alt', 1), 'ok');
   schreiben(l, mit(5), '2026-12-02');
   assert.equal(vorherMerken(l, 'neu', 2), 'fehler');
-  assert.equal(vorherLesen(l), null, 'kein veralteter Stand, der fälschlich als „davor“ angeboten würde');
+  assert.deepEqual(vorherListe(l).map((v) => [v.nr, v.grund, v.zeit]), [[1, 'alt', 1]], 'nichts Neues behauptet, nichts Altes verloren');
   assert.equal(Object.keys(lesen(l).stand.karten).length, 5, 'die Sammlung selbst ist unberührt');
 });
 
-test('Leere Sammlung: nichts aufzuheben, alter Vorher-Stand wird nicht stehen gelassen', () => {
+test('Leere Sammlung: nichts aufzuheben, frühere Stände bleiben', () => {
   const l = lager();
   schreiben(l, mit(2), '2026-12-02');
   vorherMerken(l, 'alt', 1);
   schreiben(l, leererStand(), '2026-12-02');
   assert.equal(vorherMerken(l, 'Import', 2), 'nichts');
-  assert.equal(vorherLesen(l), null);
+  assert.equal(vorherLesen(l).grund, 'alt');
+});
+
+test('Drei Vorher-Stände: der jüngste zuerst, der vierte verdrängt den ältesten; einzeln entfernen lässt die übrigen aufrücken', () => {
+  const l = lager();
+  for (const [i, n] of [2, 3, 4, 5].entries()) {
+    schreiben(l, mit(n), '2026-12-02');
+    assert.equal(vorherMerken(l, 'Schritt ' + (i + 1), 10 + i), 'ok');
+  }
+  const karten = () => vorherListe(l).map((v) => [v.nr, v.grund, Object.keys(v.stand.karten).length]);
+  assert.deepEqual(karten(), [[1, 'Schritt 4', 5], [2, 'Schritt 3', 4], [3, 'Schritt 2', 3]]);
+  assert.equal(vorherLesen(l).grund, 'Schritt 4');
+  vorherVergessen(l, 2);
+  assert.deepEqual(karten(), [[1, 'Schritt 4', 5], [2, 'Schritt 2', 3]]);
+  vorherVergessen(l);
+  assert.deepEqual(karten(), [[1, 'Schritt 2', 3]]);
+  vorherVergessen(l, 3);
+  assert.deepEqual(karten(), [[1, 'Schritt 2', 3]], 'ein leerer Platz ändert nichts');
+  // Ein unlesbarer Platz in der Mitte wird übersprungen
+  schreiben(l, mit(6), '2026-12-02');
+  vorherMerken(l, 'Schritt 5', 20);
+  l.setItem(SCHLUESSEL.vorher2, 'kaputt');
+  assert.deepEqual(karten(), [[1, 'Schritt 5', 6]]);
+});
+
+test('Wenig Platz: Für den neuen Vorher-Stand weichen die ältesten zuerst; reicht es für die Sammlung nicht, erst die älteren Kopien', () => {
+  const eins = JSON.stringify(mit(3)).length;
+  const l = lager(eins * 4 + 400); // Sammlung, Tagessicherung und zwei Vorher-Stände passen, ein dritter nicht
+  schreiben(l, mit(3), '2026-12-01');
+  for (const z of [1, 2, 3]) {
+    schreiben(l, mit(3), '2026-12-02');
+    assert.equal(vorherMerken(l, 'Schritt ' + z, z), 'ok');
+  }
+  assert.deepEqual(vorherListe(l).map((v) => v.grund), ['Schritt 3', 'Schritt 2'], 'der älteste ist gewichen');
+  // Die Sammlung wächst: Erst die älteren Vorher-Stände gehen, der jüngste zuletzt, die Tagessicherung ganz zuletzt.
+  const ergebnis = schreiben(l, mit(6), '2026-12-02');
+  assert.equal(ergebnis.ok, true);
+  assert.ok(ergebnis.geopfert.includes(SCHLUESSEL.vorher2) && !ergebnis.geopfert.includes(SCHLUESSEL.vorher), ergebnis.geopfert.join());
+  assert.deepEqual(vorherListe(l).map((v) => v.grund), ['Schritt 3']);
+  assert.ok(tagLesen(l));
+});
+
+test('Tagessicherung lesen: Stand vor der ersten Änderung des Tages, mit Datum', () => {
+  const l = lager();
+  assert.equal(tagLesen(l), null);
+  schreiben(l, mit(2), '2026-12-01');
+  assert.equal(tagLesen(l), null, 'am ersten Tag gab es vorher nichts');
+  schreiben(l, mit(5), '2026-12-02');
+  schreiben(l, mit(7), '2026-12-02');
+  const t = tagLesen(l);
+  assert.equal(t.datum, '2026-12-02');
+  assert.equal(Object.keys(t.stand.karten).length, 2);
+  assert.equal(t.ohneEtiketten, false);
+  // Eine Tagessicherung von vor 0.9.0 sagt über Etiketten nichts aus
+  l.setItem(SCHLUESSEL.tag, JSON.stringify({ ...mit(2), version: 2 }));
+  assert.equal(tagLesen(l).ohneEtiketten, true);
+  l.setItem(SCHLUESSEL.vorher, JSON.stringify({ grund: 'alt', zeit: 1, stand: { ...mit(2), version: 2 } }));
+  assert.equal(vorherLesen(l).ohneEtiketten, true);
+});
+
+test('Stand aus einer neueren App-Version im Speicher: Vorher-Stände werden nicht angefasst; ein neuerer Vorher-Stand wird nicht angeboten', () => {
+  const l = lager();
+  schreiben(l, mit(2), '2026-12-02');
+  vorherMerken(l, 'alt', 1);
+  l.setItem(SCHLUESSEL.stand, JSON.stringify({ ...mit(4), version: FORMAT + 1 }));
+  assert.equal(vorherMerken(l, 'neu', 2), 'fehler');
+  assert.deepEqual(vorherListe(l).map((v) => v.grund), ['alt']);
+  l.setItem(SCHLUESSEL.vorher2, JSON.stringify({ grund: 'aus der Zukunft', zeit: 3, stand: { ...mit(4), version: FORMAT + 1 } }));
+  assert.deepEqual(vorherListe(l).map((v) => v.grund), ['alt']);
 });
 
 test('Beschädigter Stand ohne Tagessicherung: der Vorher-Stand rettet die Sammlung', () => {
@@ -194,4 +262,20 @@ test('Beschädigter Stand: eine Tagessicherung aus einer neueren Version wird ni
   l.setItem(SCHLUESSEL.stand, '{kaputt');
   l.setItem(SCHLUESSEL.tag, JSON.stringify({ version: FORMAT + 1, karten: mit(2).karten }));
   assert.equal(lesen(l).zustand, 'defekt');
+});
+
+test('vonAeltererVersion: erkennt, wenn eine ältere App-Version zuletzt gespeichert hat', async () => {
+  const { vonAeltererVersion } = await import('../js/daten/speicher.js');
+  const l = lager();
+  assert.equal(vonAeltererVersion(l), false, 'nichts gespeichert');
+  schreiben(l, mit(2), '2026-12-02');
+  assert.equal(vonAeltererVersion(l), false);
+  l.setItem(SCHLUESSEL.stand, JSON.stringify({ ...mit(2), version: FORMAT - 1 }));
+  assert.equal(vonAeltererVersion(l), true);
+  l.setItem(SCHLUESSEL.stand, JSON.stringify({ karten: mit(2).karten }));
+  assert.equal(vonAeltererVersion(l), true, 'ganz ohne Versionsangabe: sehr alt');
+  l.setItem(SCHLUESSEL.stand, JSON.stringify({ ...mit(2), version: FORMAT + 1 }));
+  assert.equal(vonAeltererVersion(l), false);
+  l.setItem(SCHLUESSEL.stand, 'kaputt');
+  assert.equal(vonAeltererVersion(l), false);
 });

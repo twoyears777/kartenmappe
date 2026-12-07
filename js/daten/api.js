@@ -107,7 +107,8 @@ async function mitCache(pfad, maxAlter) {
 // Alle Sets, neueste zuerst: [{id, name, logo, symbol, cardCount:{total, official}}]
 export async function sets() {
   const liste = (await mitCache('/sets', TAG)) || [];
-  return Array.isArray(liste) ? [...liste].reverse() : [];
+  // Nur Einträge mit Kennung und Name: Ein kaputter Eintrag in der Antwort soll keine Ansicht zum Absturz bringen.
+  return Array.isArray(liste) ? liste.filter((s) => s && typeof s === 'object' && typeof s.id === 'string' && s.id && typeof s.name === 'string').reverse() : [];
 }
 
 // Nachschlagewerk aller Sets: { [id]: { id, name, offiziell, gesamt, serie, pocket, kuerzel } }. Bleibt nach dem ersten
@@ -117,11 +118,14 @@ let verzeichnis = null;
 export async function setVerzeichnis() {
   if (verzeichnis) return verzeichnis;
   const liste = await sets();
-  const aus = {};
+  // Ohne Prototyp: Eine Kennung wie „constructor“ findet dann nichts, statt eine Funktion zu liefern.
+  const aus = Object.create(null);
+  const ganz = (x) => Math.max(0, Math.floor(Number(x) || 0)); // Zahlen aus der Kartendatenbank immer als Zahl (nie als Text ins HTML)
   for (const s of liste) {
+    if (!s || typeof s.id !== 'string' || !s.id) continue;
     aus[s.id] = {
-      id: s.id, name: s.name, offiziell: s.cardCount?.official || 0, gesamt: s.cardCount?.total || 0, serie: serieVonSet(s), pocket: istPocket(s),
-      kuerzel: SET_KUERZEL[s.id] || '',
+      id: s.id, name: s.name, offiziell: ganz(s.cardCount?.official), gesamt: ganz(s.cardCount?.total), serie: serieVonSet(s), pocket: istPocket(s),
+      kuerzel: (Object.hasOwn(SET_KUERZEL, s.id) && SET_KUERZEL[s.id]) || '',
     };
   }
   if (liste.length) verzeichnis = aus;

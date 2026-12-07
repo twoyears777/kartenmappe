@@ -35,15 +35,16 @@ export async function abgleichen(geraet, wolke, jetzt = () => Date.now()) {
     if (istNeuer(fern?.daten)) throw veraltet();
     // Erst NACH dem Holen den Stand des Geräts lesen: Was der Nutzer inzwischen geändert hat, ist so mit dabei.
     const lokal = geraet.lesen();
-    const gemeinsam = zusammenfuehren(lokal, fern?.daten, jetzt());
-    const abdruck = fingerabdruck(gemeinsam);
+    const t = jetzt();
+    const gemeinsam = zusammenfuehren(lokal, fern?.daten, t);
+    const abdruck = fingerabdruck(gemeinsam, t);
     // Übernehmen, wenn sich die Sammlung unterscheidet – oder wenn im Konto Verlaufstage liegen, die dem Gerät fehlen.
-    if (abdruck !== fingerabdruck(lokal) || gemeinsam.verlauf.length > (lokal.verlauf?.length || 0)) {
+    if (abdruck !== fingerabdruck(lokal, t) || gemeinsam.verlauf.length > (lokal.verlauf?.length || 0)) {
       geraet.uebernehmen(gemeinsam);
-      geraetGeaendert = geraetGeaendert || abdruck !== fingerabdruck(lokal);
+      geraetGeaendert = geraetGeaendert || abdruck !== fingerabdruck(lokal, t);
     }
     const fuerKonto = fuersKonto(gemeinsam);
-    const kontoBrauchtEs = !fern || abdruck !== fingerabdruck(fern.daten) || nebendatenNeuer(fuerKonto, fern.daten);
+    const kontoBrauchtEs = !fern || abdruck !== fingerabdruck(fern.daten, t) || nebendatenNeuer(fuerKonto, fern.daten);
     if (!kontoBrauchtEs) return { geraetGeaendert, kontoGeaendert: false, karten: kennzahlen(gemeinsam).stueck };
     const fassung = fern ? await wolke.aendern(fuerKonto, fern.fassung) : await wolke.anlegen(fuerKonto);
     if (fassung !== null) return { geraetGeaendert, kontoGeaendert: true, karten: kennzahlen(gemeinsam).stueck };

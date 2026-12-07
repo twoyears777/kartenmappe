@@ -1,7 +1,7 @@
 // Übernahme aus anderen Apps, Sicherung, Wiederherstellung, Diagnose.
-import { holeStand, exportieren, ersetzen, leeren, importieren, holeVorher, zurueckholen, preiseNeuAbrufen, AUS_KONTO,
-  sicherungGespeichert, letzteSicherung, holeSpeicherProblem, speicherBelegung, startZustand } from '../zustand.js';
-import { kennzahlen, ergaenzen, unvollstaendige, istNeuer } from '../logik/sammlung.js';
+import { holeStand, exportieren, ersetzen, leeren, importieren, holeVorherListe, holeTagesstand, zurueckholen, preiseNeuAbrufen, AUS_KONTO,
+  sicherungGespeichert, letzteSicherung, holeSpeicherProblem, speicherBelegung, startZustand, istNurZumAnsehen } from '../zustand.js';
+import { kennzahlen, ergaenzen, unvollstaendige, istNeuer, kenntEtiketten, inhalt } from '../logik/sammlung.js';
 import { arcaLesen } from '../logik/import.js';
 import { esc, melden, datumKurz } from './hilfen.js';
 import { fehlerProtokoll, geladeneVersion } from '../wache.js';
@@ -34,8 +34,7 @@ export function zeigen(el) {
 function zeichnen() {
   const stand = holeStand();
   const { stueck, verschiedene } = kennzahlen(stand);
-  const vorher = holeVorher();
-  const vorherZahl = vorher ? kennzahlen(vorher.stand).stueck : 0;
+  const fruehere = fruehereStaende(stand);
   const gesichert = letzteSicherung();
   const tage = gesichert ? Math.floor((Date.now() - gesichert) / 86400000) : null;
   const angemeldet = !['aus', 'abgelaufen'].includes(holeStatus().art);
@@ -46,10 +45,11 @@ function zeichnen() {
       ${vorschau ? vorschauHtml(verschiedene) : `<p>Exportiere in Arca deine Sammlung als CSV-Datei und wähle sie hier aus. Vor dem Übernehmen siehst du, was in der Datei steckt.</p>
       <p><label class="knopf">CSV-Datei auswählen<input type="file" id="csv" accept=".csv,text/csv,text/plain" hidden></label></p>`}
     </section>
-    ${vorher ? `<section class="karte-block">
-      <h2>Letzten großen Schritt zurücknehmen</h2>
-      <p>${esc(vorher.grund)} am ${esc(datumKurz(vorher.zeit))}. Davor hattest du ${vorherZahl} ${vorherZahl === 1 ? 'Karte' : 'Karten'}.</p>
-      <p><button class="knopf zweit" id="zurueck">Stand von davor zurückholen</button></p>
+    ${fruehere.length ? `<section class="karte-block" id="fruehere">
+      <h2>Frühere Stände auf diesem Gerät</h2>
+      <p>Vor jedem großen Schritt (Import, Sicherung einspielen, Löschen, Zurückholen) hebt die App den Stand von davor auf – die letzten drei – und dazu den Stand vom Beginn des Tages.</p>
+      <ul class="staende">${fruehere.map((f, i) => `<li><span><b>${esc(f.titel)}</b><span class="klein">${esc(f.zeile)}</span></span>
+        <button class="knopf zweit" data-zurueck="${i}"${f.welcher === 1 ? ' id="zurueck"' : ''} aria-label="${esc(f.titel)}: zurückholen">Zurückholen</button></li>`).join('')}</ul>
     </section>` : ''}
     <section class="karte-block">
       <h2>Sicherungsdatei</h2>
@@ -86,13 +86,17 @@ function zeichnen() {
     vorschau = null;
     zeichnen();
   });
-  beim('#zurueck', 'click', () => {
-    const frage = vorher.grund === AUS_KONTO
-      ? 'Die frühere Sammlung dieses Geräts zurückholen? Sie kommt zu deiner jetzigen Sammlung dazu; es wird nichts entfernt.'
-      : 'Den Stand von davor zurückholen? Alles, was du seitdem geändert hast, geht dabei verloren.' + (angemeldet ? ' Das gilt dann auch im Konto und auf deinen anderen Geräten.' : '');
-    if (!confirm(frage)) return;
-    melden(zurueckholen() ? 'Stand zurückgeholt' : 'Es gibt keinen früheren Stand mehr');
-  });
+  for (const knopf of wurzel.querySelectorAll('[data-zurueck]')) {
+    knopf.addEventListener('click', () => {
+      const f = fruehere[Number(knopf.dataset.zurueck)];
+      if (!f || nurAnsehen()) return;
+      const frage = f.dazu
+        ? 'Die frühere Sammlung dieses Geräts zurückholen? Sie kommt zu deiner jetzigen Sammlung dazu; es wird nichts entfernt.'
+        : `Diesen Stand (${f.karten}) zurückholen? Er ersetzt deine jetzige Sammlung; die wird vorher aufgehoben und steht danach hier in der Liste.` + (angemeldet ? ' Das gilt dann auch im Konto und auf deinen anderen Geräten.' : '');
+      if (!confirm(frage)) return;
+      melden(zurueckholen(f.welcher) ? 'Stand zurückgeholt' : 'Diesen Stand gibt es nicht mehr');
+    });
+  }
   beim('#export', 'click', sichern);
   beim('#tabelle', 'click', tabelleSpeichern);
   beim('#import', 'change', einspielen);
@@ -105,6 +109,7 @@ function zeichnen() {
     }
   });
   beim('#leeren', 'click', () => {
+    if (nurAnsehen()) return;
     if (confirm(`Wirklich alle ${stueck} Karten und den Wertverlauf löschen?${angemeldet ? ' Du bist angemeldet: Die Sammlung wird damit auch im Konto und auf deinen anderen Geräten gelöscht.' : ''}`)) {
       melden(leeren() ? 'Sammlung gelöscht – unter „Mehr“ lässt sie sich zurückholen' : 'Sammlung gelöscht.' + OHNE_RUECKWEG);
     }
@@ -147,8 +152,38 @@ async function csvGewaehlt(e) {
 
 const OHNE_RUECKWEG = ' Achtung: Der Stand von davor ließ sich nicht aufheben (Speicher voll).';
 
+// Dieses Fenster läuft mit einer älteren App-Version als der gespeicherte Stand (oben steht dazu ein Hinweis mit
+// „Jetzt laden“): Große Schritte und Sicherungsdateien gibt es erst nach dem Neuladen wieder.
+function nurAnsehen() {
+  if (!istNurZumAnsehen()) return false;
+  alert('Deine Sammlung wurde mit einer neueren Version der App gespeichert. Lade die App neu (oben „Jetzt laden“), dann geht das wieder. Bis dahin bleibt alles unverändert.');
+  return true;
+}
+
+// Was sich auf diesem Gerät zurückholen lässt: die aufgehobenen Stände (jüngster zuerst) und der Stand vom Tagesbeginn.
+// Stände, die der jetzigen Sammlung gleichen, stehen nicht in der Liste.
+function fruehereStaende(stand) {
+  const jetzt = inhalt(stand);
+  const zahl = (s) => {
+    const { stueck, verschiedene } = kennzahlen(s);
+    return `${stueck} ${stueck === 1 ? 'Karte' : 'Karten'}, ${verschiedene} verschiedene`;
+  };
+  const uhr = (zeit) => new Date(zeit).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  const liste = [];
+  for (const v of holeVorherListe()) {
+    if (inhalt(v.stand) === jetzt) continue;
+    liste.push({ welcher: v.nr, dazu: v.grund === AUS_KONTO, karten: zahl(v.stand), titel: `Vor: ${v.grund || 'großem Schritt'}`, zeile: `${datumKurz(v.zeit)}, ${uhr(v.zeit)} Uhr · ${zahl(v.stand)}` });
+  }
+  const tag = holeTagesstand();
+  if (tag && Object.keys(tag.stand.karten).length && inhalt(tag.stand) !== jetzt) {
+    liste.push({ welcher: 'tag', dazu: false, karten: zahl(tag.stand), titel: 'Beginn des Tages', zeile: `${tag.datum ? datumKurz(tag.datum) + ' · ' : ''}${zahl(tag.stand)}` });
+  }
+  return liste;
+}
+
 async function uebernehmen(modus) {
   if (!vorschau) return;
+  if (nurAnsehen()) return;
   const { karten, bericht } = vorschau;
   vorschau = null;
   const rueckholbar = importieren(karten, modus);
@@ -207,6 +242,7 @@ async function dateiAnbieten(text, name, typ, titel) {
 const heute = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 async function sichern() {
+  if (nurAnsehen()) return;
   if (!(await dateiAnbieten(exportieren(), `kartenmappe-${heute()}.json`, 'application/json', 'Kartenmappe-Sicherung'))) return;
   sicherungGespeichert();
   zeichnen();
@@ -222,13 +258,18 @@ async function tabelleSpeichern() {
 async function einspielen(e) {
   const datei = e.target.files[0];
   e.target.value = '';
-  if (!datei) return;
+  if (!datei || nurAnsehen()) return;
+  // Eine Sicherung mit einigen tausend Karten hat 1–2 MB. Größeres ist keine Sicherung der Kartenmappe und würde das
+  // Gerät beim Einlesen nur ausbremsen.
+  if (datei.size > 20 * 1024 * 1024) return alert('Die Datei ist zu groß für eine Sicherung der Kartenmappe. Deine Sammlung bleibt unverändert.');
   let neu;
   let zuNeu = false;
+  let ohneEtiketten = false;
   try {
     const roh = JSON.parse(await datei.text());
     if (!roh || typeof roh !== 'object' || !roh.karten) throw new Error('fremd');
     zuNeu = istNeuer(roh);
+    ohneEtiketten = !kenntEtiketten(roh); // Sicherung von vor 0.9.0: Karten, die bleiben, behalten ihre Etiketten
     neu = ergaenzen(roh);
   } catch {
     return alert('Das ist keine Sicherungsdatei der Kartenmappe. Für einen Export aus Arca nimm oben „CSV-Datei auswählen“.');
@@ -241,7 +282,7 @@ async function einspielen(e) {
   const { verschiedene } = kennzahlen(holeStand());
   const imKonto = ['aus', 'abgelaufen'].includes(holeStatus().art) ? '' : ' Du bist angemeldet: Das gilt dann auch im Konto und auf deinen anderen Geräten.';
   if (verschiedene && !confirm(`Die Sicherung (${anzahlNeu} verschiedene Karten) ersetzt deine jetzige Sammlung (${verschiedene}).${imKonto} Fortfahren?`)) return;
-  const rueckholbar = ersetzen(neu);
+  const rueckholbar = ersetzen(neu, undefined, { ohneEtiketten });
   melden('Sicherung eingespielt.' + (rueckholbar ? '' : OHNE_RUECKWEG));
 }
 

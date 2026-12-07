@@ -71,7 +71,7 @@ export function varianteAusFinish(finish) {
 const ZUSTAND_NAMEN = { MINT: 'MT', M: 'MT', 'NEAR MINT': 'NM', EXCELLENT: 'EX', GOOD: 'GD', 'LIGHT PLAYED': 'LP', 'LIGHTLY PLAYED': 'LP', PLAYED: 'PL', POOR: 'PO' };
 function zustandLesen(x) {
   const z = sauber(x).toUpperCase();
-  return ZUSTAENDE[z] ? z : ZUSTAND_NAMEN[z] || null;
+  return Object.hasOwn(ZUSTAENDE, z) ? z : (Object.hasOwn(ZUSTAND_NAMEN, z) ? ZUSTAND_NAMEN[z] : null);
 }
 
 // "20.10.2026" oder "2026-10-20" → "2026-10-20"; sonst null.

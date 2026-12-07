@@ -35,7 +35,8 @@ export function kartenLink(id) {
 
 // Bild einer Karte als HTML: deutsches Bild, sonst (oder wenn es nicht lädt) das englische als Ersatz.
 // Darunter liegt immer der Namens-Platzhalter: sichtbar, solange das Bild lädt oder falls es keines gibt.
-const BEI_FEHLER = "var e=this.dataset.ersatz;if(e){this.removeAttribute('data-ersatz');this.src=e;this.parentNode.classList.add('englisch')}else{this.parentNode.classList.remove('englisch');this.remove()}";
+// Was bei einem Ladefehler passiert, steht am Bild (data-bei-fehler) und wird von bildFehlerEinrichten() erledigt –
+// ohne Skript im HTML, damit die Seite fremdes Skript grundsätzlich verbieten kann (Content-Security-Policy).
 export function bildHtml(k, groesse = 'low') {
   const deutsch = bildUrl(k.image ?? k.bild, groesse);
   const ersatz = bildUrl(ersatzBildFuer(k.setId || setIdAusKartenId(k.id), k.localId ?? k.nr), groesse);
@@ -43,8 +44,44 @@ export function bildHtml(k, groesse = 'low') {
   return {
     englisch: !deutsch && Boolean(ersatz),
     html: `<span class="kachel-ersatz"><b>${esc(k.localId ?? k.nr ?? '')}</b>${esc(k.name)}</span>${
-      quelle ? `<img src="${esc(quelle)}"${deutsch && ersatz ? ` data-ersatz="${esc(ersatz)}"` : ''} alt="" loading="lazy" decoding="async" onerror="${BEI_FEHLER}">` : ''}`,
+      quelle ? `<img src="${esc(quelle)}"${deutsch && ersatz ? ` data-ersatz="${esc(ersatz)}"` : ''} alt="" loading="lazy" decoding="async" data-bei-fehler="englisch">` : ''}`,
   };
+}
+
+// Ein gemeinsamer Hörer für Bilder, die nicht laden (einmal beim Start aufrufen). Am Bild steht, was dann gilt:
+//   data-bei-fehler="kette"    – nächste Adresse aus data-ersatz (durch Leerzeichen getrennt), sonst Bild entfernen
+//                                 (darunter liegt der Name der Karte)
+//   data-bei-fehler="englisch" – wie „kette“; das Elternelement wird als englisches Ersatzbild markiert
+//   data-bei-fehler="kuerzel"  – das Bild wird durch das Set-Kürzel aus data-ersatz ersetzt (als Text, nie als HTML)
+// Bilder ohne diese Angabe bleiben unberührt.
+export function bildFehlerEinrichten(wurzel = document) {
+  wurzel.addEventListener('error', (e) => {
+    const bild = e.target;
+    const art = bild?.tagName === 'IMG' ? bild.dataset.beiFehler : '';
+    if (!art) return;
+    if (art === 'kuerzel') {
+      bild.replaceWith(Object.assign(document.createElement('span'), { className: 'setkuerzel', textContent: bild.dataset.ersatz || '' }));
+      return;
+    }
+    const rest = (bild.dataset.ersatz || '').split(' ').filter(Boolean);
+    const eltern = bild.parentNode;
+    if (rest.length) {
+      if (rest.length > 1) bild.dataset.ersatz = rest.slice(1).join(' ');
+      else bild.removeAttribute('data-ersatz');
+      bild.src = rest[0];
+      if (art === 'englisch') eltern?.classList.add('englisch');
+    } else {
+      if (art === 'englisch') eltern?.classList.remove('englisch');
+      bild.remove();
+    }
+  }, true); // Fehler von Bildern steigen nicht auf: in der Fangphase abholen
+}
+
+// Balken (Fortschritt, Anteil) von 0 bis 100 Prozent. Die Breite steht als data-breite am inneren Element und kommt
+// aus dem Stylesheet (design/elemente.css) – ein style-Attribut im HTML verbietet die Content-Security-Policy.
+export function balkenHtml(prozent, beschriftung = '') {
+  const p = Math.max(0, Math.min(100, Math.round(Number(prozent) || 0)));
+  return `<span class="balken"${beschriftung ? ` role="img" aria-label="${esc(beschriftung)}"` : ''}><span data-breite="${p}"></span></span>`;
 }
 
 // Eine Kartenkachel. opt: {anzahl, zeile, fehlt, plus}

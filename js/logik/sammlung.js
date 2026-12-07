@@ -44,7 +44,12 @@ export function leererStand() {
   return { version: FORMAT, karten: {}, entfernt: {}, verlauf: [] };
 }
 
-const text = (x, max = 200) => (x === undefined || x === null ? '' : String(x).slice(0, max));
+// Halbe Zeichenpaare (z. B. ein beim Kürzen zerschnittenes Emoji) und das Zeichen U+0000 nimmt die Datenbank des
+// Kontos nicht an – ein einziger solcher Text würde den Abgleich des ganzen Geräts blockieren. Darum fliegen sie raus.
+// (Ohne „Lookbehind“ geschrieben: Ältere iPhones kennen das nicht und würden die ganze Datei ablehnen.)
+export const ohneHalbeZeichen = (t) => t.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]|\u0000/g, (z) => (z.length === 2 ? z : ''));
+// Text in gültige Form: höchstens max Zeichen (ein dabei zerschnittenes Zeichenpaar entfällt ganz).
+const text = (x, max = 200) => (x === undefined || x === null ? '' : ohneHalbeZeichen(ohneHalbeZeichen(String(x)).slice(0, max)));
 const zeit = (x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Math.floor(Number(x)) : 0);
 const istDatum = (x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
 
@@ -52,7 +57,7 @@ const istDatum = (x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
 export function merkmalPruefen(m) {
   if (!m || typeof m !== 'object' || !VARIANTEN.includes(m.v)) return null;
   const out = { v: m.v };
-  if (ZUSTAENDE[m.zustand]) out.zustand = m.zustand;
+  if (typeof m.zustand === 'string' && Object.hasOwn(ZUSTAENDE, m.zustand)) out.zustand = m.zustand;
   const preis = Number(m.kaufpreis);
   if (m.kaufpreis !== undefined && m.kaufpreis !== null && m.kaufpreis !== '' && Number.isFinite(preis) && preis >= 0) {
     out.kaufpreis = Math.round(preis * 100) / 100;
@@ -75,8 +80,8 @@ export function etikettPruefen(x) {
   if (typeof x !== 'string' && typeof x !== 'number') return '';
   // Steuerzeichen, unsichtbare Zeichen und Zeichen, die die Schreibrichtung umkehren, fliegen raus. Bewusst eine
   // feste Liste statt Unicode-Klassen: Jedes Gerät muss dasselbe Ergebnis liefern, sonst gleicht der Abgleich nie aus.
-  const t = String(x).normalize('NFC')
-    .replace(/[\u0000-\u001F\u007F-\u009F\u00AD\u200B\u200C\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF,;]/g, ' ')
+  const t = ohneHalbeZeichen(String(x).normalize('NFC')
+    .replace(/[\u0000-\u001F\u007F-\u009F\u00AD\u200B\u200C\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF,;]/g, ' '))
     .replace(/\s+/gu, ' ').trim();
   return [...t].slice(0, ETIKETT_LAENGE).join('').trim();
 }
@@ -121,16 +126,30 @@ function bildAdresse(x) {
 
 // Preis-Objekt in gültige Form: Zahlenfelder nur als positive Zahl (sonst stünde „NaN €“ im Gesamtwert).
 const PREIS_ZAHLEN = ['trend', 'schnitt30', 'schnitt7', 'ab', 'trendFolie', 'schnitt30Folie'];
+// Übernommen werden nur die bekannten Felder – eine fremde Sicherungsdatei könnte hier sonst beliebig viel Ballast
+// unterbringen, der Gerätespeicher und Konto füllt.
 function preisPruefen(p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
-  const aus = { ...p };
+  const aus = {};
   for (const f of PREIS_ZAHLEN) {
-    if (!(f in p)) continue;
+    if (!Object.hasOwn(p, f)) continue;
     const n = Number(p[f]);
     aus[f] = p[f] !== null && p[f] !== '' && typeof p[f] !== 'boolean' && Number.isFinite(n) && n > 0 ? n : null;
   }
-  return PREIS_ZAHLEN.some((f) => aus[f]) ? aus : null;
+  if (!PREIS_ZAHLEN.some((f) => aus[f])) return null;
+  // produkt: Nummer des Artikels bei Cardmarket · stand: wann der Preis dort zuletzt erneuert wurde · quelle: 'import'
+  if (Object.hasOwn(p, 'produkt')) aus.produkt = (typeof p.produkt === 'number' && Number.isFinite(p.produkt)) || typeof p.produkt === 'string' ? (typeof p.produkt === 'string' ? text(p.produkt, 40) || null : p.produkt) : null;
+  if (Object.hasOwn(p, 'stand')) aus.stand = typeof p.stand === 'string' ? text(p.stand, 40) || null : null;
+  if (p.quelle === 'import') aus.quelle = 'import';
+  return aus;
 }
+
+// Karten-Kennungen sind Schlüssel in stand.karten. Abgelehnt wird nur, was dort Schaden anrichten würde: Namen, die
+// jedes Objekt schon mitbringt („constructor“, „__proto__“ – eine solche „Karte“ würde beim Nachschlagen für
+// vorhanden gehalten), und überlange Texte. Echte Kennungen („sv03.5-006“, „ex10-?“) sind kurz und nie so benannt;
+// ein strengeres Muster könnte dagegen echte Karten aus einem gespeicherten Stand werfen.
+export const ID_LAENGE = 80;
+export const gueltigeId = (id) => typeof id === 'string' && id.length > 0 && id.length <= ID_LAENGE && !(id in Object.prototype);
 
 // Macht aus beliebigen gespeicherten/importierten Daten einen gültigen Stand (auch aus älteren Formaten).
 export function ergaenzen(roh) {
@@ -138,7 +157,7 @@ export function ergaenzen(roh) {
   if (!roh || typeof roh !== 'object') return stand;
   const karten = roh.karten && typeof roh.karten === 'object' && !Array.isArray(roh.karten) ? roh.karten : {};
   for (const [id, k] of Object.entries(karten)) {
-    if (!k || typeof k !== 'object' || !id) continue;
+    if (!k || typeof k !== 'object' || !gueltigeId(id)) continue;
     const varianten = {};
     for (const v of VARIANTEN) {
       const n = Math.min(999, Math.floor(Number(k.varianten?.[v]) || 0));
@@ -172,7 +191,7 @@ export function ergaenzen(roh) {
   }
   if (roh.entfernt && typeof roh.entfernt === 'object' && !Array.isArray(roh.entfernt)) {
     for (const [id, t] of Object.entries(roh.entfernt)) {
-      if (zeit(t) && !stand.karten[id]) stand.entfernt[id] = zeit(t);
+      if (gueltigeId(id) && zeit(t) && !stand.karten[id]) stand.entfernt[id] = zeit(t);
     }
   }
   if (Array.isArray(roh.verlauf)) {
@@ -196,6 +215,10 @@ export function istNeuer(roh) {
   const v = Number(roh && typeof roh === 'object' ? roh.version : 0);
   return Number.isFinite(v) && v > FORMAT;
 }
+
+// Kennt der (rohe, noch nicht ergänzte) Stand schon Etiketten? Sicherungen und frühere Stände von vor 0.9.0
+// (Format 2 und älter) sagen über Etiketten nichts aus – siehe ohneEtiketten bei ersetzeStand.
+export const kenntEtiketten = (roh) => Number(roh && typeof roh === 'object' ? roh.version : 0) >= 3;
 
 export function setIdAusKartenId(id) {
   const i = String(id).lastIndexOf('-');
@@ -258,15 +281,16 @@ function neueKarte(info, jetzt) {
 
 // Zeitstempel für eine neue Handlung an einer Karte: nie kleiner als das, was zu dieser Karte schon bekannt ist.
 // Geht die Uhr eines Geräts vor, hätte sonst eine spätere Änderung auf einem anderen Gerät den kleineren Stempel
-// und würde beim Abgleich gegen die ältere verlieren.
+// und würde beim Abgleich gegen die ältere verlieren. Auch die Zeit der Etiketten zählt: Ein Entfernen muss jünger
+// sein als die letzte Handlung an der Karte, egal welche.
 export function stempel(stand, id, jetzt) {
-  return Math.max(jetzt, (stand.karten[id]?.geaendert || 0) + 1, (stand.entfernt[id] || 0) + 1);
+  return Math.max(jetzt, (stand.karten[id]?.geaendert || 0) + 1, (stand.karten[id]?.etikettenZeit || 0) + 1, (stand.entfernt[id] || 0) + 1);
 }
 
 // Setzt die Anzahl einer Variante. info: {id, name, nr, setId, setName, bild, selten, verfuegbar, preis}
 export function setzeAnzahl(stand, info, variante, n, jetzt = Date.now()) {
   if (!VARIANTEN.includes(variante)) throw new Error('Unbekannte Variante: ' + variante);
-  if (!info?.id) throw new Error('Karte ohne Kennung');
+  if (!gueltigeId(info?.id)) throw new Error('Karte ohne gültige Kennung');
   n = Math.max(0, Math.min(999, Math.floor(Number(n) || 0)));
   let karte = stand.karten[info.id];
   if (!karte && n === 0) return stand;
@@ -274,6 +298,9 @@ export function setzeAnzahl(stand, info, variante, n, jetzt = Date.now()) {
   const zeit = stempel(stand, info.id, jetzt);
   if (!karte) {
     karte = stand.karten[info.id] = neueKarte(info, jetzt);
+    // Die Karte war schon einmal da und wurde entfernt: Sie beginnt ohne Etiketten, und das gilt seit dem Entfernen –
+    // sonst hängte der Abgleich ihr die alten wieder an, solange ein anderes Gerät die frühere Karte noch kennt.
+    if (stand.entfernt[info.id]) karte.etikettenZeit = stand.entfernt[info.id];
     delete stand.entfernt[info.id];
   }
   if (n === 0) delete karte.varianten[variante];
@@ -325,8 +352,9 @@ export function etikettenSetzen(stand, id, liste, jetzt = Date.now()) {
   if (JSON.stringify(neu) === JSON.stringify(karte.etiketten || [])) return false;
   if (neu.length) karte.etiketten = neu;
   else delete karte.etiketten;
-  karte.geaendert = Math.max(stempel(stand, id, jetzt), (karte.etikettenZeit || 0) + 1);
-  karte.etikettenZeit = karte.geaendert;
+  // Nur die Zeit der Etiketten rückt vor, nicht „geaendert“: Sonst überstimmte ein neues Etikett beim Abgleich eine
+  // Mengenänderung, die ein anderes Gerät kurz vorher gemacht und noch nicht abgeglichen hat.
+  karte.etikettenZeit = stempel(stand, id, jetzt);
   return true;
 }
 
@@ -456,6 +484,7 @@ export function einfuegen(stand, karten, modus, jetzt = Date.now()) {
       stand.karten[id] = { ...neueKarte(neu, neu.seit || jetzt), varianten: { ...neu.varianten }, merkmale: [...(neu.merkmale || [])], geaendert: zeiten[id] };
       if (bisher[id]?.etiketten?.length) stand.karten[id].etiketten = [...bisher[id].etiketten];
       if (bisher[id]?.etikettenZeit) stand.karten[id].etikettenZeit = bisher[id].etikettenZeit;
+      else if (stand.entfernt[id]) stand.karten[id].etikettenZeit = stand.entfernt[id]; // früher entfernt: beginnt ohne Etiketten (siehe setzeAnzahl)
       delete stand.entfernt[id];
       continue;
     }
@@ -474,12 +503,23 @@ export function einfuegen(stand, karten, modus, jetzt = Date.now()) {
 // Ersetzt die ganze Sammlung durch „neu“ (Sicherung eingespielt, früherer Stand zurückgeholt, gelöscht).
 // Das ist eine bewusste Handlung von jetzt: Jede Karte bekommt einen frischen Stempel, und was es bisher gab und
 // in „neu“ fehlt, gilt als entfernt – so setzt sich der Schritt beim Abgleich auch auf anderen Geräten durch.
-export function ersetzeStand(alt, neuRoh, jetzt = Date.now()) {
+// ohneEtiketten: „neu“ stammt aus einer App-Version, die noch keine Etiketten kannte (Sicherung oder früherer Stand
+// von vor 0.9.0). Dann sagt es über Etiketten nichts aus, und Karten, die bleiben, behalten ihre (wie beim Import).
+export function ersetzeStand(alt, neuRoh, jetzt = Date.now(), { ohneEtiketten = false } = {}) {
   const neu = ergaenzen(neuRoh);
   const kennt = { karten: { ...alt.karten, ...neu.karten }, entfernt: { ...neu.entfernt, ...alt.entfernt } };
   const zeit = (id) => Math.max(stempel(alt, id, jetzt), stempel(kennt, id, jetzt), (neu.karten[id]?.geaendert || 0) + 1, (neu.entfernt[id] || 0) + 1);
   for (const [id, k] of Object.entries(neu.karten)) {
     k.geaendert = zeit(id);
+    if (ohneEtiketten) {
+      const bisher = alt.karten[id];
+      delete k.etiketten;
+      delete k.etikettenZeit;
+      if (bisher?.etiketten?.length) k.etiketten = [...bisher.etiketten];
+      if (bisher?.etikettenZeit) k.etikettenZeit = bisher.etikettenZeit;
+      else if (!bisher && alt.entfernt[id]) k.etikettenZeit = alt.entfernt[id]; // früher entfernt: beginnt ohne Etiketten (siehe setzeAnzahl)
+      continue;
+    }
     // Auch die Etiketten gelten ab jetzt so, wie sie in „neu“ stehen – auch „keine“. Die Zeit braucht es aber nur,
     // wenn irgendwo Etiketten im Spiel sind oder waren (sonst trüge jede Karte ein Feld ohne Aussage).
     if (k.etiketten?.length || k.etikettenZeit || alt.karten[id]?.etikettenZeit) k.etikettenZeit = Math.max(k.geaendert, (alt.karten[id]?.etikettenZeit || 0) + 1);
@@ -489,6 +529,15 @@ export function ersetzeStand(alt, neuRoh, jetzt = Date.now()) {
     if (!neu.karten[id]) neu.entfernt[id] = alt.karten[id] ? zeit(id) : alt.entfernt[id];
   }
   return neu;
+}
+
+// Der Inhalt einer Sammlung ohne Zeitstempel: Welche Karten, wie viele, mit welchen Angaben und Etiketten.
+// Zum Vergleichen, ob ein aufgehobener Stand dasselbe enthält wie die jetzige Sammlung.
+export function inhalt(stand) {
+  return JSON.stringify(Object.keys(stand.karten).sort().map((id) => {
+    const k = stand.karten[id];
+    return [id, VARIANTEN.map((v) => k.varianten[v] || 0), k.merkmale || [], k.etiketten || []];
+  }));
 }
 
 export function kennzahlen(stand) {

@@ -11,7 +11,9 @@ import { setVerzeichnis, holeVerzeichnis } from './daten/api.js';
 import * as blatt from './ansicht/karte.js';
 import * as wache from './wache.js';
 import * as abgleichDienst from './abgleich-dienst.js';
+import { bildFehlerEinrichten } from './ansicht/hilfen.js';
 
+bildFehlerEinrichten(); // vor dem ersten Zeichnen: Bilder, die nicht laden, bekommen ihren Ersatz
 const haupt = document.querySelector('#haupt');
 const ansichten = {
   sammlung: { modul: sammlung, zeigen: (el) => sammlung.zeigen(el), tab: 'sammlung' },
@@ -38,7 +40,7 @@ function zerlegen() {
     kartenId = teile[k + 1] || null;
     teile.splice(k);
   }
-  const name = ansichten[teile[0]] ? teile[0] : 'sammlung';
+  const name = Object.hasOwn(ansichten, teile[0] ?? '') ? teile[0] : 'sammlung'; // hasOwn: „#/constructor“ ist keine Ansicht
   return { name, arg: teile[1] || '', kartenId };
 }
 

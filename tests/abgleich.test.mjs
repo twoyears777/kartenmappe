@@ -330,3 +330,118 @@ test('Zufallsprobe mit Etiketten und entfernten Karten: zwei Stände ergeben in 
     gleich(geraete[2], kontoStand);
   });
 });
+
+test('Ein neues Etikett überstimmt keine Mengenänderung, die ein anderes Gerät kurz vorher gemacht hat', () => {
+  const basis = leererStand();
+  setzeAnzahl(basis, A, 'normal', 1, T);
+  const handy = kopie(basis);
+  const rechner = kopie(basis);
+  setzeAnzahl(rechner, A, 'normal', 3, T + 2000); // ohne Netz drei Stück eingetragen
+  etikettenSetzen(handy, 'a-1', ['Tausch'], T + 3000); // danach am Handy nur ein Etikett vergeben
+  for (const m of [zusammenfuehren(handy, rechner, T + 5000), zusammenfuehren(rechner, handy, T + 5000)]) {
+    assert.deepEqual(m.karten['a-1'].varianten, { normal: 3 }, 'die drei Stück bleiben');
+    assert.deepEqual(m.karten['a-1'].etiketten, ['Tausch']);
+    assert.equal(m.karten['a-1'].geaendert, T + 2000);
+    assert.equal(m.karten['a-1'].etikettenZeit, T + 3000);
+  }
+  // Der Unterschied ist trotzdem einer: Beide Seiten müssen den zusammengeführten Stand bekommen.
+  const m = zusammenfuehren(handy, rechner, T + 5000);
+  assert.notEqual(fingerabdruck(m), fingerabdruck(handy));
+  assert.notEqual(fingerabdruck(m), fingerabdruck(rechner));
+});
+
+test('Etikett und Entfernen: Die jüngere Handlung gilt – ein Etikett nach dem Entfernen holt die Karte zurück, eins davor nicht', () => {
+  const basis = leererStand();
+  setzeAnzahl(basis, A, 'normal', 2, T);
+  // Rechner entfernt die Karte, das Handy vergibt danach (ohne es zu wissen) ein Etikett
+  let handy = kopie(basis);
+  let rechner = kopie(basis);
+  setzeAnzahl(rechner, A, 'normal', 0, T + 2000);
+  etikettenSetzen(handy, 'a-1', ['Tausch'], T + 3000);
+  for (const m of [zusammenfuehren(handy, rechner, T + 5000), zusammenfuehren(rechner, handy, T + 5000)]) {
+    assert.deepEqual(m.karten['a-1']?.varianten, { normal: 2 });
+    assert.deepEqual(m.karten['a-1'].etiketten, ['Tausch']);
+    assert.equal(m.entfernt['a-1'], undefined);
+  }
+  // Umgekehrt: erst das Etikett, dann das Entfernen
+  handy = kopie(basis);
+  rechner = kopie(basis);
+  etikettenSetzen(handy, 'a-1', ['Tausch'], T + 2000);
+  setzeAnzahl(rechner, A, 'normal', 0, T + 3000);
+  for (const m of [zusammenfuehren(handy, rechner, T + 5000), zusammenfuehren(rechner, handy, T + 5000)]) {
+    assert.equal(m.karten['a-1'], undefined);
+    assert.equal(m.entfernt['a-1'], T + 3000);
+  }
+  // Auf demselben Gerät, dessen Uhr nachgeht: Entfernen nach einem Etikett aus der „Zukunft“ ist trotzdem jünger.
+  const eins = kopie(basis);
+  etikettenSetzen(eins, 'a-1', ['Tausch'], T + 90000);
+  const zwei = kopie(eins);
+  setzeAnzahl(zwei, A, 'normal', 0, T + 10);
+  assert.ok(zwei.entfernt['a-1'] > T + 90000);
+  assert.equal(zusammenfuehren(eins, zwei, T + 99999).karten['a-1'], undefined);
+});
+
+test('Karte entfernt und neu eingetragen: Die alten Etiketten kommen nicht zurück, auch wenn ein anderes Gerät die frühere Karte noch hat', () => {
+  const basis = leererStand();
+  setzeAnzahl(basis, A, 'normal', 1, T);
+  etikettenSetzen(basis, 'a-1', ['Tausch'], T + 500);
+  const handy = kopie(basis);
+  const rechner = kopie(basis); // kennt weder das Entfernen noch das Neueintragen
+  setzeAnzahl(handy, A, 'normal', 0, T + 2000);
+  setzeAnzahl(handy, A, 'holo', 1, T + 3000);
+  assert.equal(handy.karten['a-1'].etiketten, undefined);
+  assert.equal(handy.karten['a-1'].etikettenZeit, T + 2000, '„keine Etiketten“ gilt seit dem Entfernen');
+  for (const m of [zusammenfuehren(handy, rechner, T + 5000), zusammenfuehren(rechner, handy, T + 5000)]) {
+    assert.deepEqual(m.karten['a-1'].varianten, { holo: 1 });
+    assert.equal(m.karten['a-1'].etiketten, undefined);
+  }
+  // Hat der Rechner inzwischen (nach dem Entfernen am Handy) selbst ein Etikett vergeben, ist das die jüngste Angabe.
+  etikettenSetzen(rechner, 'a-1', ['Mappe 2'], T + 2500);
+  assert.deepEqual(zusammenfuehren(handy, rechner, T + 5000).karten['a-1'].etiketten, ['Mappe 2']);
+  // Drei Stände in jeder Reihenfolge: alte Karte mit Etikett, Löschvermerk, neu eingetragene Karte
+  const alt = kopie(basis);
+  const weg = kopie(basis);
+  setzeAnzahl(weg, A, 'normal', 0, T + 2000);
+  const neu = kopie(weg);
+  setzeAnzahl(neu, A, 'holo', 1, T + 3000);
+  const z = (x, y) => zusammenfuehren(x, y, T + 5000);
+  const ergebnisse = [z(z(alt, weg), neu), z(alt, z(weg, neu)), z(z(alt, neu), weg), z(z(neu, alt), weg), z(neu, z(alt, weg))].map((s) => fingerabdruck(s));
+  assert.equal(new Set(ergebnisse).size, 1);
+});
+
+test('Löschvermerke kurz vor dem Verfall: Geräte mit leicht verschiedenen Uhren schreiben das Konto nicht im Wechsel', async () => {
+  const { abgleichen } = await import('../js/logik/abgleich-ablauf.js');
+  const JAHR = 365 * 24 * 60 * 60 * 1000;
+  const basis = leererStand();
+  setzeAnzahl(basis, A, 'normal', 1, T);
+  setzeAnzahl(basis, B, 'normal', 1, T);
+  setzeAnzahl(basis, B, 'normal', 0, T + 1000); // Löschvermerk für B
+  const konto = { daten: kopie(basis), fassung: 1, geschrieben: 0 };
+  const wolke = {
+    holen: async () => ({ daten: kopie(konto.daten), fassung: konto.fassung }),
+    anlegen: async () => { throw new Error('gibt es schon'); },
+    aendern: async (stand, fassung) => {
+      if (fassung !== konto.fassung) return null;
+      konto.daten = kopie(stand);
+      konto.geschrieben += 1;
+      return ++konto.fassung;
+    },
+  };
+  const geraet = (stand) => ({ stand, lesen() { return this.stand; }, uebernehmen(s) { this.stand = kopie(s); } });
+  const vor = geraet(kopie(basis)); // Uhr geht zwei Stunden vor: Für dieses Gerät ist der Vermerk schon verfallen
+  const nach = geraet(kopie(basis));
+  const spaet = T + 1000 + JAHR - 60 * 60 * 1000; // eine Stunde vor dem Verfall
+  for (let runde = 0; runde < 6; runde++) {
+    await abgleichen(vor, wolke, () => spaet + 2 * 60 * 60 * 1000);
+    await abgleichen(nach, wolke, () => spaet);
+  }
+  assert.equal(konto.geschrieben, 0, 'kein Schreiben im Wechsel');
+  assert.deepEqual(Object.keys(nach.stand.karten), ['a-1']);
+  assert.deepEqual(Object.keys(vor.stand.karten), ['a-1']);
+  // Ein frischer Löschvermerk wird weiterhin sofort weitergegeben.
+  setzeAnzahl(nach.stand, A, 'normal', 0, spaet + 10);
+  await abgleichen(nach, wolke, () => spaet + 20);
+  assert.equal(konto.geschrieben, 1);
+  await abgleichen(vor, wolke, () => spaet + 2 * 60 * 60 * 1000);
+  assert.deepEqual(Object.keys(vor.stand.karten), []);
+});
