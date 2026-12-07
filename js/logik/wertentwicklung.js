@@ -128,7 +128,8 @@ export function veraenderungen(stand, gedaechtnis, { zeitraum = 'abruf', heute, 
 // Stand). Grundlage ist das Preisgedächtnis dieses Geräts: Es beginnt mit dem ersten Abruf auf dem Gerät, darum beginnt
 // die Rechnung frühestens am ersten gemerkten Tag (ab).
 // vonTag: Tagesnummer oder null (= alles). Rückgabe: null, wenn es nichts zu vergleichen gibt, sonst
-//   { ab, vorher, jetzt, differenz, prozent, karten, verlauf: [{ tag, wert }] }
+//   { ab, stichtag, vorher, jetzt, differenz, prozent, karten, verlauf: [{ tag, wert }] }
+//   stichtag: Tag des jüngsten Preisabrufs, dessen Preise am Tag ab galten
 //   vorher/jetzt: Wert der berücksichtigten Karten zu Beginn (je Karte ab ihrem Beginn) und heute
 //   verlauf: aufsummierte Preisänderung je Tag (beginnt bei 0 am Tag ab), für das Diagramm
 export function preisentwicklung(stand, gedaechtnis, { vonTag = null, heute, basis = 'trend' } = {}) {
@@ -141,19 +142,23 @@ export function preisentwicklung(stand, gedaechtnis, { vonTag = null, heute, bas
   let vorher = 0;
   let jetzt = 0;
   let gezaehlt = 0;
+  let stichtag = -Infinity; // jüngster Preisstand, der am Tag ab galt (für die Aufteilung)
   for (const { karte, punkte } of karten) {
     const seitTag = karte.seit > 0 ? tagNr(datumHeute(new Date(karte.seit))) : null;
     const beginn = seitTag === null ? ab : Math.max(ab, seitTag);
     // Ausgangspreis: der am Beginn gültige, sonst der erste danach (die Karte bekam erst später einen Preis).
-    const basisPunkt = punktAm(punkte, beginn) || punkte.find((p) => p[0] >= beginn);
+    // Ein Punkt vor dem Eintragen stammt aus einer früheren Besitzzeit (entfernt und wieder eingetragen): Er zählt nicht.
+    let basisPunkt = punktAm(punkte, beginn);
+    if (!basisPunkt || (seitTag !== null && basisPunkt[0] < seitTag)) basisPunkt = punkte.find((p) => p[0] >= beginn);
     if (!basisPunkt) continue;
+    if (beginn === ab && basisPunkt[0] <= ab) stichtag = Math.max(stichtag, basisPunkt[0]);
     let davor = wertMit(karte, basisPunkt, basis);
     vorher += davor;
     gezaehlt += 1;
     for (const p of punkte) {
       if (p[0] <= basisPunkt[0]) continue;
       const w = wertMit(karte, p, basis);
-      if (w !== davor) schritte.set(p[0], (schritte.get(p[0]) || 0) + (w - davor));
+      schritte.set(p[0], (schritte.get(p[0]) || 0) + (w - davor)); // auch Tage ohne Änderung: Linie und Tabelle zeigen sie
       davor = w;
     }
     jetzt += davor;
@@ -169,20 +174,21 @@ export function preisentwicklung(stand, gedaechtnis, { vonTag = null, heute, bas
   vorher = runden(vorher);
   jetzt = runden(jetzt);
   const differenz = runden(jetzt - vorher);
-  return { ab, vorher, jetzt, differenz, prozent: vorher > 0 ? runden((differenz / vorher) * 100) : null, karten: gezaehlt, verlauf };
+  return { ab, stichtag: Number.isFinite(stichtag) ? stichtag : ab, vorher, jetzt, differenz, prozent: vorher > 0 ? runden((differenz / vorher) * 100) : null, karten: gezaehlt, verlauf };
 }
 
 // Teilt die Veränderung des Gesamtwerts seit dem Tag ab in „durch Preise“ und „durch Zu- und Abgänge“ (neue, entfernte
 // Karten, geänderte Anzahl – und was das Preisgedächtnis nicht kennt). Vergleichswert ist der letzte Verlaufseintrag an
-// oder vor dem Tag ab. Rückgabe: { seit, gesamt, preise, bestand } oder null ohne Vergleichswert.
-export function aufteilung(verlauf, ab, jetztGesamt, preise, basis = 'trend') {
+// oder vor dem Tag ab. Liegt er vor dem stichtag (dem Preisstand, ab dem die Preisrechnung zählt), deckten beide Zahlen
+// verschiedene Zeiträume ab: dann null. Rückgabe: { seit, gesamt, preise, bestand } oder null.
+export function aufteilung(verlauf, ab, jetztGesamt, preise, basis = 'trend', stichtag = ab) {
   let treffer = null;
   for (const e of verlauf) {
     const t = tagNr(e.datum);
     if (t === null || t > ab) continue;
     if (verlaufsWert(e, basis) !== null && (!treffer || t >= tagNr(treffer.datum))) treffer = e;
   }
-  if (!treffer) return null;
+  if (!treffer || tagNr(treffer.datum) < stichtag) return null;
   const gesamt = runden(jetztGesamt - verlaufsWert(treffer, basis));
   return { seit: treffer.datum, gesamt, preise: runden(preise), bestand: runden(gesamt - preise) };
 }

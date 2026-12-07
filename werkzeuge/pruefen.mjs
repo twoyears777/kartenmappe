@@ -1986,7 +1986,7 @@ async function nurPreisePruefen(seite, bild, kontext) {
     karten: {
       'sv03.5-006': karte('sv03.5-006', 'Glurak-ex', '006', { holo: 1 }, { trend: 7.53, stand: datumVon(T) }, jetzt - 100 * TAG_MS),
       // vor fünf Tagen eingetragen; vorher stieg der Preis von 1 € auf 3 € – das zählt nicht
-      'sv03.5-001': karte('sv03.5-001', 'Bisasam', '001', { normal: 2 }, { trend: 4, stand: datumVon(T) }, jetzt - 5 * TAG_MS),
+      'sv03.5-001': karte('sv03.5-001', 'Bisasam', '001', { normal: 2 }, { trend: 4, stand: datumVon(T) }, new Date(datumVon(T - 5) + 'T12:00:00').getTime()), // Mittag: sicher auch um die Zeitumstellung
     },
     entfernt: {},
     verlauf: [{ datum: datumVon(T - 30), wert: 4, karten: 1 }, { datum: datumVon(T - 20), wert: 7, karten: 1 }, { datum: datumVon(T - 1), wert: 15.53, karten: 3 }],

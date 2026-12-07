@@ -32,9 +32,12 @@ export function zeigen(el) {
   gewaehlt = null;
   abmelden?.();
   // Das Preisgedächtnis lädt im Hintergrund; ist es da, werden Gewinner und Verlierer gezeichnet.
+  // Den Kopf braucht es neu, wenn er die Preise zeigt oder das Gedächtnis gerade erst fertig geladen ist (Aufteilung).
+  let warGeladen = gedaechtnis.istGeladen();
   abmelden = gedaechtnis.beiAenderung(() => {
     if (!sichtbar()) return;
-    kopf();
+    if (art === 'preise' || !warGeladen) kopf();
+    warGeladen = true;
     bewegungen();
   });
   gedaechtnis.laden();
@@ -107,9 +110,10 @@ export function aktualisieren() {
 const ARTEN = [['gesamt', 'Gesamtwert'], ['preise', 'Nur Preise']];
 const artWahl = () => `<div class="wahl" role="group" aria-label="Was zeigen">${ARTEN.map(([k, n]) => `<button data-wertart="${k}" aria-pressed="${k === art}">${n}</button>`).join('')}</div>`;
 const zeitWahl = () => `<div class="wahl" role="group" aria-label="Zeitraum">${ZEITRAEUME.map(([k, n]) => `<button data-zeitraum="${k}" aria-pressed="${k === zeitraum}">${n}</button>`).join('')}</div>`;
+let fortschritt = ''; // „n von m“ des laufenden Preisabrufs, damit Neuzeichnen die Anzeige nicht zurücksetzt
 const knopfHtml = () => {
   const laeuft = preiseLaufenGerade();
-  return `<button class="knopf zweit" id="wert-aktualisieren"${laeuft ? ' disabled' : ''}>${laeuft ? 'Lade Preise …' : 'Preise aktualisieren'}</button>`;
+  return `<button class="knopf zweit" id="wert-aktualisieren"${laeuft ? ' disabled' : ''}>${laeuft ? `Lade Preise …${fortschritt}` : 'Preise aktualisieren'}</button>`;
 };
 
 // Bereinigte Entwicklung im gewählten Zeitraum (null: Gedächtnis nicht geladen oder nichts zu vergleichen)
@@ -123,10 +127,17 @@ function entwicklung() {
 function aufteilungHtml(e, seitDatum = null) {
   if (!e) return '';
   const stand = holeStand();
-  const t = aufteilung(stand.verlauf, e.ab, gesamtwert(stand, preisbasis()), e.differenz, preisbasis());
+  const t = aufteilung(stand.verlauf, e.ab, gesamtwert(stand, preisbasis()), e.differenz, preisbasis(), e.stichtag);
   if (!t || (seitDatum && t.seit !== seitDatum)) return '';
   const teil = (x) => `<b class="${x > 0 ? 'steigt' : x < 0 ? 'faellt' : ''}">${euroDiff(x)}</b>`;
   return `<p class="klein aufteilung">${seitDatum ? 'Davon' : `Gesamtwert seit ${esc(datumKurz(t.seit))}: ${teil(t.gesamt)}, davon`} ${teil(t.preise)} durch Preise und ${teil(t.bestand)} durch neue, entfernte oder weitere Exemplare.</p>`;
+}
+
+// Beim Neuzeichnen bleibt die Ablese-Markierung am selben Tag (nicht an derselben Stelle der Liste).
+const gewaehltesDatum = () => (gewaehlt !== null ? punkte[gewaehlt]?.datum ?? null : null);
+function gewaehltWiederfinden(datum) {
+  const i = datum ? punkte.findIndex((p) => p.datum === datum) : -1;
+  gewaehlt = i >= 0 ? i : null;
 }
 
 function kopf() {
@@ -136,12 +147,13 @@ function kopf() {
   const stand = holeStand();
   const b = preisbasis();
   const tage = zeitraum === 'alles' ? 'alles' : Number(zeitraum);
+  const datumVorher = gewaehltesDatum();
   punkte = verlaufImZeitraum(stand.verlauf, tage, datumHeute(), b);
   // Das Diagramm endet immer beim Wert von jetzt (der heutige Eintrag kann älter sein, z. B. nach einem Abgleich).
   const jetzt = { datum: datumHeute(), wert: gesamtwert(stand, b), karten: Object.values(stand.karten).reduce((n, k) => n + anzahl(k), 0) };
   if (punkte.length && punkte[punkte.length - 1].datum === jetzt.datum) punkte[punkte.length - 1] = jetzt;
   else punkte.push(jetzt);
-  if (gewaehlt !== null && !punkte[gewaehlt]) gewaehlt = null;
+  gewaehltWiederfinden(datumVorher);
   const erster = punkte[0];
   const letzter = punkte[punkte.length - 1];
   const diff = punkte.length > 1 ? letzter.wert - erster.wert : null;
@@ -150,7 +162,7 @@ function kopf() {
     ${diff !== null && Math.abs(diff) >= 0.005
       ? `<p class="kopf-aenderung ${diff > 0 ? 'steigt' : 'faellt'}">${euroDiff(diff)}${erster.wert > 0 ? ` (${prozentDiff((diff / erster.wert) * 100)})` : ''} seit ${datumKurz(erster.datum)}</p>`
       : ''}
-    ${diff !== null ? aufteilungHtml(entwicklung(), erster.datum) : ''}
+    ${diff !== null && Math.abs(diff) >= 0.005 ? aufteilungHtml(entwicklung(), erster.datum) : ''}
     ${zeitWahl()}
     <div class="diagramm" id="diagramm"></div>
     ${punkte.length > 1 ? '<p class="klein">Der Verlauf enthält auch Karten, die du in dieser Zeit eingetragen oder entfernt hast („Nur Preise“ rechnet sie heraus). Tippe ins Diagramm, um Werte abzulesen.</p>' : ''}
@@ -167,8 +179,9 @@ function kopfPreise(el) {
   const stand = holeStand();
   const b = preisbasis();
   const e = entwicklung();
+  const datumVorher = gewaehltesDatum();
   punkte = e ? e.verlauf.map((v) => ({ datum: tagDatum(v.tag), wert: v.wert })) : [];
-  if (gewaehlt !== null && !punkte[gewaehlt]) gewaehlt = null;
+  gewaehltWiederfinden(datumVorher);
   let inhalt;
   if (!gedaechtnis.istGeladen()) inhalt = '<p class="klein">Lade frühere Preise …</p>';
   else if (!e) inhalt = '<p class="hinweis">Die App merkt sich bei jedem Preisabruf die Preise deiner Karten (auf diesem Gerät). Ab dem nächsten Abruf an einem anderen Tag siehst du hier, wie sich der Wert deiner Karten durch die Preise verändert.</p>';
@@ -419,10 +432,12 @@ async function aktualisierenStarten() {
   if (preiseLaufenGerade()) return;
   const lauf = preiseAktualisieren((n, von) => {
     const knopf = wurzel?.querySelector('#wert-aktualisieren');
-    if (knopf) knopf.textContent = `Lade Preise … ${n} von ${von}`;
+    fortschritt = ` ${n} von ${von}`;
+    if (knopf) knopf.textContent = `Lade Preise …${fortschritt}`;
   });
   kopf();
   const { gesamt, fehler, abgebrochen } = await lauf;
+  fortschritt = '';
   if (abgebrochen) melden('Kartendatenbank nicht erreichbar – Preise nicht aktualisiert');
   else if (fehler) melden(`${gesamt - fehler} von ${gesamt} Preisen aktualisiert`);
   else melden('Preise sind aktuell');

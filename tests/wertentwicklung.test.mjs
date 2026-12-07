@@ -294,10 +294,42 @@ test('aufteilung: Gesamtänderung in Preise und Zu-/Abgänge, Vergleich mit dem 
     { datum: tagDatum(T - 12), wert: 80, schnitt: 78, karten: 5 },
     { datum: tagDatum(T - 9), wert: 90, karten: 6 },
   ];
-  assert.deepEqual(aufteilung(verlauf, T - 10, 130, 12.5), { seit: tagDatum(T - 12), gesamt: 50, preise: 12.5, bestand: 37.5 });
-  assert.deepEqual(aufteilung(verlauf, T - 10, 100, 3, 'schnitt30'), { seit: tagDatum(T - 12), gesamt: 22, preise: 3, bestand: 19 });
+  assert.deepEqual(aufteilung(verlauf, T - 10, 130, 12.5, 'trend', T - 12), { seit: tagDatum(T - 12), gesamt: 50, preise: 12.5, bestand: 37.5 });
+  assert.deepEqual(aufteilung(verlauf, T - 10, 100, 3, 'schnitt30', T - 12), { seit: tagDatum(T - 12), gesamt: 22, preise: 3, bestand: 19 });
   assert.equal(aufteilung(verlauf, T - 50, 130, 1), null, 'kein Eintrag vor dem Beginn');
-  assert.deepEqual(aufteilung(verlauf, T, 85, -2), { seit: tagDatum(T - 9), gesamt: -5, preise: -2, bestand: -3 });
+  assert.deepEqual(aufteilung(verlauf, T, 85, -2, 'trend', T - 9), { seit: tagDatum(T - 9), gesamt: -5, preise: -2, bestand: -3 });
+  assert.equal(aufteilung(verlauf, T - 10, 130, 12.5), null, 'Eintrag liegt vor dem Stichtag (ohne Angabe: Tag ab)');
 });
 
 const runden2 = (x) => Math.round(x * 100) / 100;
+
+test('preisentwicklung: wieder eingetragene Karte – Preise aus der früheren Besitzzeit zählen nicht', () => {
+  const stand = { karten: { w: karteMit('w', { normal: 1 }, mittag(T - 5)) } };
+  const g = { w: [p(T - 61, 100), p(T - 2, 500), p(T, 600)] };
+  const e = preisentwicklung(stand, g, { vonTag: null, heute: T });
+  assert.equal(e.differenz, 1, 'nur 5 € → 6 €, nicht 1 € → 6 €');
+  assert.equal(e.vorher, 5);
+  // Noch kein Abruf seit dem Wieder-Eintragen: zählt nicht (statt mit altem Preis)
+  assert.equal(preisentwicklung(stand, { w: [p(T - 61, 100)] }, { vonTag: null, heute: T }), null);
+});
+
+test('preisentwicklung: Tage ohne Änderung bleiben in Linie und Tabelle', () => {
+  const stand = { karten: { a: karteMit('a', { normal: 1 }, 0) } };
+  const e = preisentwicklung(stand, { a: [p(T - 30, 100), p(T - 11, 100), p(T - 10, 300)] }, { vonTag: null, heute: T });
+  assert.deepEqual(e.verlauf, [{ tag: T - 30, wert: 0 }, { tag: T - 11, wert: 0 }, { tag: T - 10, wert: 2 }, { tag: T, wert: 2 }]);
+});
+
+test('preisentwicklung + aufteilung: keine Aufteilung über verschiedene Zeiträume (Lücke im Verlauf)', () => {
+  const stand = { karten: { a: karteMit('a', { normal: 1 }, 0) } };
+  // Zeitraum ab T − 30; der am Tag T − 30 gültige Preis stammt vom Abruf T − 31
+  const g = { a: [p(T - 40, 100), p(T - 31, 200), p(T - 2, 500)] };
+  const e = preisentwicklung(stand, g, { vonTag: T - 30, heute: T });
+  assert.equal(e.ab, T - 30);
+  assert.equal(e.stichtag, T - 31);
+  assert.equal(e.differenz, 3);
+  // Verlaufseintrag vom Tag T − 31: gleiche Preise wie am Beginn → Aufteilung passt
+  assert.deepEqual(aufteilung([{ datum: tagDatum(T - 31), wert: 2, karten: 1 }], e.ab, 5, e.differenz, 'trend', e.stichtag),
+    { seit: tagDatum(T - 31), gesamt: 3, preise: 3, bestand: 0 });
+  // Letzter Eintrag schon vom Tag T − 35 (App war zwischendurch zu): Preise dazwischen unbekannt → keine Aufteilung
+  assert.equal(aufteilung([{ datum: tagDatum(T - 35), wert: 1, karten: 1 }], e.ab, 5, e.differenz, 'trend', e.stichtag), null);
+});
