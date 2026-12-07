@@ -289,6 +289,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; backgr
 .diagramm svg { display: block; max-width: 100%; touch-action: pan-y; cursor: crosshair; }
 .diagramm svg:focus-visible { outline-offset: 4px; }
 .diagramm .gitter { stroke: var(--linie); stroke-width: 1; }
+.diagramm .null-linie { stroke: var(--leise); }
 .diagramm .achse { fill: var(--leise); font-size: 11px; font-variant-numeric: tabular-nums; }
 .diagramm .verlauf-linie { stroke-width: 2; }
 .diagramm .fadenkreuz { stroke: var(--leise); stroke-width: 1; stroke-dasharray: 3 3; }
@@ -336,6 +337,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; backgr
 .feld select { max-width: 100%; }
 #w-kopf .wahl { flex-wrap: wrap; margin: 8px 0 6px; }
 #w-kopf .wahl button { padding: 0 12px; }
+#w-kopf .wahl:first-child { margin: 0 0 12px; }
+#w-kopf .aufteilung { margin: 0 0 6px; }
 .kopf-aenderung.steigt { color: var(--gut); }
 .kopf-aenderung.faellt { color: var(--schlecht); }
 .raster > .weitere, .zeilen > .weitere { grid-column: 1 / -1; margin: 12px 0; }

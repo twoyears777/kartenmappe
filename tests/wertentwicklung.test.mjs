@@ -4,7 +4,7 @@ import { leererStand, setzeAnzahl, merkmalSetzen } from '../js/logik/sammlung.js
 import { verlaufEintragen } from '../js/logik/preise.js';
 import {
   tagNr, tagDatum, werteAusPreis, preisAusPunkt, punktePruefen, punktEintragen, ausduennen, punktAm,
-  veraenderungen, gewinnerVerlierer, einsatzUndGewinn, wertvollste, setsNachWert, verlaufImZeitraum, achse, preisAlterTage,
+  veraenderungen, preisentwicklung, aufteilung, gewinnerVerlierer, einsatzUndGewinn, wertvollste, setsNachWert, verlaufImZeitraum, achse, preisAlterTage,
 } from '../js/logik/wertentwicklung.js';
 import { bildPlan } from '../js/logik/bildplan.js';
 
@@ -221,3 +221,83 @@ test('preisAlterTage zählt Kalendertage, nicht 24-Stunden-Blöcke', () => {
   assert.equal(preisAlterTage(gestern23, heute8), 1);
   assert.equal(preisAlterTage(new Date(2026, 11, 2, 0, 5).getTime(), new Date(2026, 11, 2, 23, 55).getTime()), 0);
 });
+
+// ---------- Bereinigte Wertentwicklung (nur Preise, ohne neue Karten) ----------
+const mittag = (tag) => new Date(tagDatum(tag) + 'T12:00:00').getTime(); // seit als Zeitstempel in Ortszeit
+const karteMit = (id, varianten, seit) => ({ id, name: id, varianten, merkmale: [], preis: null, seit });
+const p = (tag, trend, folie = 0) => [tag, trend, folie, 0, 0];
+
+test('preisentwicklung: neue Karten zählen erst ab dem Tag, an dem sie dazukamen', () => {
+  const stand = { karten: {
+    alt: karteMit('alt', { normal: 2 }, mittag(T - 100)),
+    neu: karteMit('neu', { normal: 1 }, mittag(T - 5)),
+  } };
+  const g = new Map([
+    ['alt', [p(T - 30, 100), p(T - 10, 150), p(T, 120)]],
+    // Die neue Karte kostete vor dem Eintragen 1 €, beim Eintragen 5 €, heute 6 €: zählt nur +1 €
+    ['neu', [p(T - 30, 100), p(T - 5, 500), p(T, 600)]],
+  ]);
+  const e = preisentwicklung(stand, g, { vonTag: T - 30, heute: T });
+  assert.equal(e.ab, T - 30);
+  // alt: 2 × (1,20 − 1,00) = +0,40; neu: 6,00 − 5,00 = +1,00
+  assert.equal(e.differenz, 1.4);
+  assert.equal(e.vorher, 7);
+  assert.equal(e.jetzt, 8.4);
+  assert.equal(e.prozent, 20);
+  assert.equal(e.karten, 2);
+  assert.deepEqual(e.verlauf, [{ tag: T - 30, wert: 0 }, { tag: T - 10, wert: 1 }, { tag: T, wert: 1.4 }],
+    'Sprung der neuen Karte vor dem Eintragen fehlt; am Tag T − 10 nur alt: 2 × 0,50');
+});
+
+test('preisentwicklung: Zeitraum, Beginn des Gedächtnisses, fehlende Zeit, späterer erster Preis', () => {
+  const stand = { karten: {
+    a: karteMit('a', { normal: 1 }, 0), // ohne Zeit: gilt als schon immer da
+    b: karteMit('b', { holo: 1 }, mittag(T - 50)),
+    c: karteMit('c', { normal: 1 }, mittag(T - 50)), // hat erst seit T − 3 einen Preis: kein Sprung von 0
+    d: karteMit('d', { normal: 1 }, mittag(T - 50)), // ohne Gedächtnis: zählt nicht
+  } };
+  const g = { a: [p(T - 20, 100), p(T - 8, 300)], b: [p(T - 20, 200), p(T - 12, 250), p(T - 2, 220)], c: [p(T - 3, 400), p(T, 410)] };
+  // Gesamter Zeitraum: beginnt am ersten gemerkten Tag
+  const alles = preisentwicklung(stand, g, { vonTag: null, heute: T });
+  assert.equal(alles.ab, T - 20);
+  assert.equal(alles.differenz, runden2(2 + 0.2 + 0.1));
+  assert.equal(alles.karten, 3);
+  // Zeitraum kürzer als das Gedächtnis: Ausgangspreis ist der am Beginn gültige
+  const kurz = preisentwicklung(stand, g, { vonTag: T - 10, heute: T });
+  assert.equal(kurz.ab, T - 10);
+  assert.equal(kurz.vorher, runden2(1 + 2.5 + 4));
+  assert.equal(kurz.differenz, runden2(2 - 0.3 + 0.1));
+  // Zeitraum länger als das Gedächtnis: beginnt trotzdem erst am ersten gemerkten Tag
+  assert.equal(preisentwicklung(stand, g, { vonTag: T - 90, heute: T }).ab, T - 20);
+  // Punkte nach heute (Uhr verstellt) zählen nicht
+  const zukunft = preisentwicklung({ karten: { a: stand.karten.a } }, { a: [p(T - 1, 100), p(T + 3, 900)] }, { vonTag: null, heute: T });
+  assert.equal(zukunft.differenz, 0);
+});
+
+test('preisentwicklung: Preisbasis, Folienpreis, nichts zu vergleichen', () => {
+  const stand = { karten: { r: karteMit('r', { reverse: 1, normal: 1 }, 0) } };
+  const g = { r: [[T - 5, 100, 400, 110, 420], [T, 100, 500, 120, 460]] };
+  assert.equal(preisentwicklung(stand, g, { heute: T }).differenz, 1, 'Reverse zählt mit dem Folienpreis');
+  assert.equal(preisentwicklung(stand, g, { heute: T, basis: 'schnitt30' }).differenz, 0.5);
+  assert.equal(preisentwicklung(stand, new Map(), { heute: T }), null);
+  assert.equal(preisentwicklung({ karten: {} }, g, { heute: T }), null);
+  // Nur ein einziger Punkt: Vergleich mit sich selbst
+  const eins = preisentwicklung(stand, { r: [[T, 100, 500, 0, 0]] }, { heute: T });
+  assert.equal(eins.differenz, 0);
+  assert.deepEqual(eins.verlauf, [{ tag: T, wert: 0 }]);
+  assert.equal(eins.prozent, 0);
+});
+
+test('aufteilung: Gesamtänderung in Preise und Zu-/Abgänge, Vergleich mit dem Eintrag am oder vor dem Beginn', () => {
+  const verlauf = [
+    { datum: tagDatum(T - 40), wert: 50, karten: 3 },
+    { datum: tagDatum(T - 12), wert: 80, schnitt: 78, karten: 5 },
+    { datum: tagDatum(T - 9), wert: 90, karten: 6 },
+  ];
+  assert.deepEqual(aufteilung(verlauf, T - 10, 130, 12.5), { seit: tagDatum(T - 12), gesamt: 50, preise: 12.5, bestand: 37.5 });
+  assert.deepEqual(aufteilung(verlauf, T - 10, 100, 3, 'schnitt30'), { seit: tagDatum(T - 12), gesamt: 22, preise: 3, bestand: 19 });
+  assert.equal(aufteilung(verlauf, T - 50, 130, 1), null, 'kein Eintrag vor dem Beginn');
+  assert.deepEqual(aufteilung(verlauf, T, 85, -2), { seit: tagDatum(T - 9), gesamt: -5, preise: -2, bestand: -3 });
+});
+
+const runden2 = (x) => Math.round(x * 100) / 100;

@@ -1,6 +1,6 @@
-# Nächstes Update: 0.9.1 – Nacharbeit zu 0.9.0
+# Nächstes Update: 0.9.2 – Nacharbeit zu 0.9.0
 
-Status: **Vorschlag Claude** (7.12.2026). 0.9.0 ist veröffentlicht (Foto-Scan, 3D-Ansicht, Etiketten, Rückgängig, mehr Stände, Schutz vor Datenverlust). 0.9.1 ist ein Pflege-Update: Was Lukas auf dem iPhone findet, hat Vorrang; der Rest unten folgt danach.
+Status: **Vorschlag Claude** (7.12.2026). 0.9.0 ist veröffentlicht (Foto-Scan, 3D-Ansicht, Etiketten, Rückgängig, mehr Stände, Schutz vor Datenverlust), 0.9.1 brachte Lukas' Wunsch „Wertentwicklung nur durch Preise“. 0.9.2 ist ein Pflege-Update: Was Lukas auf dem iPhone findet, hat Vorrang; der Rest unten folgt danach.
 
 ## Entscheidungen, die Lukas treffen muss (vorher wird nichts davon gebaut)
 
@@ -9,7 +9,7 @@ Status: **Vorschlag Claude** (7.12.2026). 0.9.0 ist veröffentlicht (Foto-Scan, 
 3. **Workspace-Limit 5 $** in der Anthropic-Console gesetzt? (empfohlen, damit es bleibt, wenn das Organisationslimit später steigt)
 4. Unter `twoyears777.github.io` keine fremden oder Test-Seiten veröffentlichen – sie könnten die Anmeldung der Kartenmappe mitlesen (gleiche Herkunft im Browser).
 
-## Umfang 0.9.1 (Vorschlag)
+## Umfang 0.9.2 (Vorschlag)
 
 1. **Rückmeldungen vom iPhone** zu Foto-Scan, 3D-Ansicht und Etiketten (Liste unten). Fehler sofort.
 2. **Trefferquote der Ausführung auswerten:** Nach den ersten echten Scans die Tabelle `scan_erfahrungen` ansehen (nur Text): Wo lag der Vorschlag daneben? Danach die Anweisung an das Modell oder die Regeln in `ausfuehrungVorschlag` nachschärfen. Trifft Haiku die Karte selbst zu selten, Sonnet 5.5 vorschlagen (ca. 0,7 Cent je Scan) – vorher fragen.
@@ -21,6 +21,10 @@ Status: **Vorschlag Claude** (7.12.2026). 0.9.0 ist veröffentlicht (Foto-Scan, 
 Nicht drin: Serienscan, Booster öffnen, Aufbewahrungsort, Mehrfachauswahl, verkauft/abgegeben, Ordner-Ansicht, Fehlliste, Master-Set, eigener Preis, bewertete Karten (alles von Lukas am 7.12.2026 gestrichen). Fotos auf dem Server speichern: nur nach erneuter Frage.
 
 ## Offene Punkte, die Lukas auf dem iPhone ausprobieren sollte
+
+**Neu in 0.9.1**
+
+- **Wert → „Nur Preise“:** Stimmt die Zahl ungefähr mit dem Gefühl überein? Ist die Aufteilung „durch Preise / durch neue Karten“ verständlich? Hinweis: Das Preisgedächtnis gibt es erst seit 0.5.0 und nur auf dem Gerät – die Rechnung reicht also nur so weit zurück.
 
 **Neu in 0.9.0**
 
@@ -61,3 +65,4 @@ Nicht drin: Serienscan, Booster öffnen, Aufbewahrungsort, Mehrfachauswahl, verk
 - Reverse Holo bei DLR 001 wählbar – erledigt in 0.7.2, von selbst seit 0.7.3, mit eigenem Preis seit 0.7.4.
 - Sammlung als Tabelle exportieren – erledigt in 0.8.0.
 - Karten per Kamera erkennen, Holo/Reverse erkennen, 3D-Ansicht mit Rückseite, Etiketten – erledigt in 0.9.0.
+- Bereinigte Wertentwicklung ohne neue Karten – erledigt in 0.9.1 („Wert“ → „Nur Preise“).

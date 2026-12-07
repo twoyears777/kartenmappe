@@ -7,7 +7,7 @@
 // und letzten Tag. Älter als 90 Tage bleibt je Woche ein Punkt, älter als zwei Jahre wird vergessen.
 // So bleibt das Gedächtnis auch bei tausend Karten klein.
 import { anzahl } from './sammlung.js';
-import { stueckpreis, kartenwert, runden, verlaufsWert } from './preise.js';
+import { stueckpreis, kartenwert, runden, verlaufsWert, datumHeute } from './preise.js';
 
 const TAG_MS = 24 * 60 * 60 * 1000;
 export const TAEGLICH = 90;
@@ -120,6 +120,71 @@ export function veraenderungen(stand, gedaechtnis, { zeitraum = 'abruf', heute, 
     aus.push({ id: karte.id, karte, vorher, jetzt, differenz, prozent: vorher > 0 ? runden((differenz / vorher) * 100) : null, seit: tagDatum(frueher[0]) });
   }
   return aus;
+}
+
+// Bereinigte Wertentwicklung: Wie hat sich der Wert der Karten verändert, die du schon hattest – ohne den Zuwachs durch
+// neu eingetragene Karten? Je Karte zählt die Preisänderung erst ab dem Tag, an dem sie in die Mappe kam (Feld seit),
+// frühestens ab vonTag. Gerechnet mit der heutigen Anzahl; entfernte Karten zählen nicht mit (sie sind nicht mehr im
+// Stand). Grundlage ist das Preisgedächtnis dieses Geräts: Es beginnt mit dem ersten Abruf auf dem Gerät, darum beginnt
+// die Rechnung frühestens am ersten gemerkten Tag (ab).
+// vonTag: Tagesnummer oder null (= alles). Rückgabe: null, wenn es nichts zu vergleichen gibt, sonst
+//   { ab, vorher, jetzt, differenz, prozent, karten, verlauf: [{ tag, wert }] }
+//   vorher/jetzt: Wert der berücksichtigten Karten zu Beginn (je Karte ab ihrem Beginn) und heute
+//   verlauf: aufsummierte Preisänderung je Tag (beginnt bei 0 am Tag ab), für das Diagramm
+export function preisentwicklung(stand, gedaechtnis, { vonTag = null, heute, basis = 'trend' } = {}) {
+  const holen = (id) => (gedaechtnis instanceof Map ? gedaechtnis.get(id) : gedaechtnis?.[id]) || [];
+  const karten = Object.values(stand.karten).map((karte) => ({ karte, punkte: holen(karte.id).filter((p) => p[0] <= heute) })).filter((e) => e.punkte.length);
+  if (!karten.length) return null;
+  const erster = Math.min(...karten.map((e) => e.punkte[0][0]));
+  const ab = vonTag === null ? erster : Math.max(vonTag, erster);
+  const schritte = new Map(); // tag → Summe der Preisänderungen an diesem Tag
+  let vorher = 0;
+  let jetzt = 0;
+  let gezaehlt = 0;
+  for (const { karte, punkte } of karten) {
+    const seitTag = karte.seit > 0 ? tagNr(datumHeute(new Date(karte.seit))) : null;
+    const beginn = seitTag === null ? ab : Math.max(ab, seitTag);
+    // Ausgangspreis: der am Beginn gültige, sonst der erste danach (die Karte bekam erst später einen Preis).
+    const basisPunkt = punktAm(punkte, beginn) || punkte.find((p) => p[0] >= beginn);
+    if (!basisPunkt) continue;
+    let davor = wertMit(karte, basisPunkt, basis);
+    vorher += davor;
+    gezaehlt += 1;
+    for (const p of punkte) {
+      if (p[0] <= basisPunkt[0]) continue;
+      const w = wertMit(karte, p, basis);
+      if (w !== davor) schritte.set(p[0], (schritte.get(p[0]) || 0) + (w - davor));
+      davor = w;
+    }
+    jetzt += davor;
+  }
+  if (!gezaehlt) return null;
+  const verlauf = [{ tag: ab, wert: 0 }];
+  let summe = 0;
+  for (const tag of [...schritte.keys()].sort((a, b) => a - b)) {
+    summe += schritte.get(tag);
+    verlauf.push({ tag, wert: runden(summe) });
+  }
+  if (verlauf[verlauf.length - 1].tag < heute) verlauf.push({ tag: heute, wert: runden(summe) });
+  vorher = runden(vorher);
+  jetzt = runden(jetzt);
+  const differenz = runden(jetzt - vorher);
+  return { ab, vorher, jetzt, differenz, prozent: vorher > 0 ? runden((differenz / vorher) * 100) : null, karten: gezaehlt, verlauf };
+}
+
+// Teilt die Veränderung des Gesamtwerts seit dem Tag ab in „durch Preise“ und „durch Zu- und Abgänge“ (neue, entfernte
+// Karten, geänderte Anzahl – und was das Preisgedächtnis nicht kennt). Vergleichswert ist der letzte Verlaufseintrag an
+// oder vor dem Tag ab. Rückgabe: { seit, gesamt, preise, bestand } oder null ohne Vergleichswert.
+export function aufteilung(verlauf, ab, jetztGesamt, preise, basis = 'trend') {
+  let treffer = null;
+  for (const e of verlauf) {
+    const t = tagNr(e.datum);
+    if (t === null || t > ab) continue;
+    if (verlaufsWert(e, basis) !== null && (!treffer || t >= tagNr(treffer.datum))) treffer = e;
+  }
+  if (!treffer) return null;
+  const gesamt = runden(jetztGesamt - verlaufsWert(treffer, basis));
+  return { seit: treffer.datum, gesamt, preise: runden(preise), bestand: runden(gesamt - preise) };
 }
 
 // Größte Gewinner (absteigend) und Verlierer (stärkster Verlust zuerst), je höchstens n.

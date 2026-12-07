@@ -2,6 +2,16 @@
 
 Neueste Version oben. Versionen: `0.X.0` = geplantes Update, `0.X.Y` = Fehlerbehebung dazwischen.
 
+## 0.9.1 – 7. Dezember 2026 – Wertentwicklung nur durch Preise
+
+- **Neu (Wunsch Lukas): „Nur Preise“ unter „Wert“.** Zeigt, wie sich der Wert der Karten verändert hat, die du schon hattest – ohne den Zuwachs durch neu eingetragene Karten. Eine neue Karte zählt erst ab dem Tag, an dem du sie eingetragen hast; gerechnet wird mit deiner heutigen Anzahl, entfernte Karten zählen nicht mit. Mit Diagramm (beginnt bei 0 €), Prozent und Werten als Tabelle; die Wahl bleibt gespeichert.
+- **Neu: Aufteilung der Gesamtänderung.** „Gesamtwert seit …: +X €, davon +Y € durch Preise und +Z € durch neue, entfernte oder weitere Exemplare“ – unter „Nur Preise“ immer, unter „Gesamtwert“, wenn die Preise für den ganzen Zeitraum bekannt sind.
+- Grenze: Die Rechnung stützt sich auf die Preise, die sich dieses Gerät seit 0.5.0 bei jedem Abruf merkt. Sie beginnt also frühestens am ersten gemerkten Tag (die App sagt dann, seit wann) und ist auf einem neuen Gerät zunächst leer.
+
+**Unter der Haube**
+
+- `preisentwicklung()` und `aufteilung()` in `js/logik/wertentwicklung.js` mit 4 neuen Tests (neue Karten, Zeitraum, fehlende Zeit, späterer erster Preis, Folienpreis, Preisbasis); Browser-Prüfung „Wert: nur Preise“ (hell und dunkel). Kein neues Speicherformat.
+
 ## 0.9.0 – 7. Dezember 2026 – Foto-Scan, Karte in 3D, Etiketten, mehr Schutz vor Datenverlust
 
 - **Neu: Foto-Scan** (nur mit Konto). In der Suche auf die Kamera tippen, Karte fotografieren: Die App liest Name, Set-Kürzel und Nummer ab, sucht die Karte in der Kartendatenbank und zeigt sie zum Bestätigen. Bei Unsicherheit stehen bis zu sechs Karten zur Auswahl. Eingetragen wird erst nach „Eintragen“; danach lässt es sich zurücknehmen. Das Foto geht zum Erkennen über den Konto-Server an Anthropic (KI-Modell Claude) und wird von der Kartenmappe nicht gespeichert – der Hinweis dazu steht vor dem ersten Scan. Höchstens 200 Scans je Konto und Tag.

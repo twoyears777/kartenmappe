@@ -1976,6 +1976,75 @@ const gedaechtnisLesen = (seite) => seite.evaluate(() => new Promise((fertig) =>
   };
 }));
 
+// „Nur Preise“: Wertentwicklung ohne den Zuwachs durch neu eingetragene Karten (0.9.1, Wunsch Lukas).
+async function nurPreisePruefen(seite, bild, kontext) {
+  const T = tagNrHeute();
+  const jetzt = Date.now();
+  const karte = (id, name, nr, varianten, preis, seit) => ({ id, name, setId: 'sv03.5', setName: '151', nr, varianten, verfuegbar: Object.keys(varianten), bild: `https://assets.tcgdex.net/de/sv/sv03.5/${nr}`, seit, geaendert: seit, preis });
+  const stand = {
+    version: 3,
+    karten: {
+      'sv03.5-006': karte('sv03.5-006', 'Glurak-ex', '006', { holo: 1 }, { trend: 7.53, stand: datumVon(T) }, jetzt - 100 * TAG_MS),
+      // vor fünf Tagen eingetragen; vorher stieg der Preis von 1 € auf 3 € – das zählt nicht
+      'sv03.5-001': karte('sv03.5-001', 'Bisasam', '001', { normal: 2 }, { trend: 4, stand: datumVon(T) }, jetzt - 5 * TAG_MS),
+    },
+    entfernt: {},
+    verlauf: [{ datum: datumVon(T - 30), wert: 4, karten: 1 }, { datum: datumVon(T - 20), wert: 7, karten: 1 }, { datum: datumVon(T - 1), wert: 15.53, karten: 3 }],
+    preiseStand: jetzt,
+  };
+  const gestoert = (r) => r.abort('failed'); // kein Preisabruf: Das Gedächtnis soll nur die Muster-Punkte enthalten
+  await kontext.route(/^https:\/\/api\.tcgdex\.net\//, gestoert);
+  await seite.goto(URL_APP + '#/wert');
+  await seite.waitForSelector('.leer');
+  await seite.evaluate((s) => localStorage.setItem('kartenmappe_stand', JSON.stringify(s)), stand);
+  await seite.reload();
+  await seite.waitForSelector('#w-kopf .kopf-wert');
+  // Ohne gemerkte Preise: verständlicher Hinweis statt Zahlen
+  await seite.click('[data-wertart="preise"]');
+  await seite.waitForFunction(() => /merkt sich bei jedem Preisabruf/.test(document.querySelector('#w-kopf').textContent));
+  assert.equal(await seite.locator('#w-kopf svg').count(), 0);
+  await gedaechtnisSchreiben(seite, {
+    'sv03.5-006': [[T - 20, 500, 0, 0, 0], [T - 10, 700, 0, 0, 0], [T - 1, 753, 0, 0, 0]],
+    'sv03.5-001': [[T - 20, 100, 0, 0, 0], [T - 5, 300, 0, 0, 0], [T - 1, 400, 0, 0, 0]],
+  });
+  await seite.reload();
+  await seite.waitForSelector('#w-kopf .kopf-wert');
+  assert.match(await text(seite, '#w-kopf .kopf-titel'), /Preisentwicklung deiner Karten/, 'die Wahl bleibt nach dem Neuladen');
+  // Glurak 5,00 → 7,53 = +2,53; Bisasam erst ab dem Eintragen: 2 × (3,00 → 4,00) = +2,00
+  assert.match(await text(seite, '#w-kopf .kopf-wert'), /^\+4,53\s€$/);
+  assert.equal(await seite.locator('#w-kopf .kopf-wert.steigt').count(), 1);
+  const kopfText = await text(seite, '#w-kopf');
+  assert.match(kopfText, /\+41\s%/);
+  assert.match(kopfText, /11,00\s€ → 15,53\s€/);
+  // Gesamtwert seit T − 20: 7,00 → 15,53 = +8,53, davon +4,53 durch Preise, +4,00 durch neue Karten
+  assert.match(kopfText, /Gesamtwert seit[\s\S]*\+8,53\s€[\s\S]*\+4,53\s€ durch Preise[\s\S]*\+4,00\s€ durch neue/);
+  assert.match(kopfText, /seit dem/, 'Hinweis: Gedächtnis beginnt später als der Zeitraum');
+  // Tabelle: Beginn (±0), T − 10 (+2,00), T − 1 (+4,53), heute
+  await seite.click('#w-tabelle summary');
+  await tabellenZeilen(seite, 4);
+  assert.match(await text(seite, '#w-tabelle tbody'), /^\S.*\+4,53\s€[\s\S]*\+2,00\s€[\s\S]*±0,00\s€$/);
+  await seite.click('#w-tabelle summary');
+  // Ablesen im Diagramm
+  const svg = seite.locator('#diagramm svg');
+  const box = await svg.boundingBox();
+  assert.ok(box.width <= seite.viewportSize().width - 32 + 1, 'Diagramm passt in die Breite');
+  await seite.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
+  await seite.waitForSelector('.ablesen:not([hidden])');
+  assert.match(await text(seite, '.ablesen'), /\+2,00\s€[\s\S]*seit Beginn/);
+  assert.equal(await seite.locator('#diagramm .null-linie').count(), 1, 'Null-Linie steht im Bild');
+  await bild('wert-nur-preise');
+  // Preisbasis Ø 30 Tage: Die Punkte haben keinen Schnitt, der Trend springt ein – gleiche Zahlen, kein Absturz
+  await seite.selectOption('#preisbasis', 'schnitt30');
+  await seite.waitForFunction(() => document.querySelector('#w-kopf .kopf-titel').textContent.includes('Ø 30 Tage'));
+  assert.match(await text(seite, '#w-kopf .kopf-wert'), /^\+4,53\s€$/);
+  await seite.selectOption('#preisbasis', 'trend');
+  // Zurück zum Gesamtwert: alte Ansicht mit Kartenanzahl beim Ablesen
+  await seite.click('[data-wertart="gesamt"]');
+  await seite.waitForFunction(() => /Wert deiner Sammlung/.test(document.querySelector('#w-kopf .kopf-titel').textContent));
+  assert.match(await text(seite, '#w-kopf .kopf-wert'), /15,53\s€/);
+  await kontext.unroute(/^https:\/\/api\.tcgdex\.net\//, gestoert);
+}
+
 // Die Tabelle wird beim Öffnen gebaut (das toggle-Ereignis kommt verzögert): auf die erwartete Zeilenzahl warten.
 const tabellenZeilen = (seite, n) => seite.waitForFunction((n) => document.querySelectorAll('#w-tabelle tbody tr').length === n, n, { timeout: 5000 })
   .catch(async () => assert.fail(`Tabelle: erwartet ${n} Zeilen, da sind ${await seite.locator('#w-tabelle tbody tr').count()}`));
@@ -2946,6 +3015,8 @@ await pruefung('Ordnung in der Sammlung', ordnungPruefen);
 await pruefung('Wertentwicklung', wertPruefen);
 await pruefung('Wertentwicklung dunkel', wertPruefen, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Wertentwicklung breit', wertPruefen, { viewport: { width: 1100, height: 800 } });
+await pruefung('Wert: nur Preise', nurPreisePruefen);
+await pruefung('Wert: nur Preise dunkel', nurPreisePruefen, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Bilder bei Störung', eigeneBilder, { ...HANDY, serviceWorkers: 'allow' });
 await pruefung('Wert: Ansichtswechsel während Preisabruf', ansichtWaehrendAbruf);
 await pruefung('Große Sammlung', grosseSammlung);

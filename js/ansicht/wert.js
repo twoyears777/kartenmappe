@@ -3,7 +3,7 @@ import { holeStand, preiseAktualisieren, preiseLaufenGerade } from '../zustand.j
 import { anzahl } from '../logik/sammlung.js';
 import { gesamtwert, BASEN, datumHeute } from '../logik/preise.js';
 import {
-  verlaufImZeitraum, achse, tagNr, tagDatum, veraenderungen, gewinnerVerlierer, einsatzUndGewinn, wertvollste, setsNachWert,
+  verlaufImZeitraum, achse, tagNr, tagDatum, veraenderungen, preisentwicklung, aufteilung, gewinnerVerlierer, einsatzUndGewinn, wertvollste, setsNachWert,
 } from '../logik/wertentwicklung.js';
 import * as gedaechtnis from '../daten/preisgedaechtnis.js';
 import { preisbasis, preisbasisSetzen } from '../daten/einstellungen.js';
@@ -20,6 +20,8 @@ const merk = (schluessel, wert) => {
 const ZEITRAEUME = [['30', '30 Tage'], ['90', '90 Tage'], ['365', '1 Jahr'], ['alles', 'Alles']];
 let zeitraum = ZEITRAEUME.some(([k]) => k === merk('kartenmappe_zeitraum')) ? merk('kartenmappe_zeitraum') : '90';
 let bewegung = merk('kartenmappe_bewegung') === '30' ? '30' : 'abruf';
+// Was das Diagramm zeigt: 'gesamt' (Wert der Sammlung) oder 'preise' (nur Preisänderungen der Karten, die du schon hattest)
+let art = merk('kartenmappe_wertart') === 'preise' ? 'preise' : 'gesamt';
 let wurzel = null;
 let punkte = []; // die gerade gezeigten Punkte des Diagramms
 let gewaehlt = null; // Stelle des Punkts, dessen Wert gerade abgelesen wird
@@ -31,7 +33,9 @@ export function zeigen(el) {
   abmelden?.();
   // Das Preisgedächtnis lädt im Hintergrund; ist es da, werden Gewinner und Verlierer gezeichnet.
   abmelden = gedaechtnis.beiAenderung(() => {
-    if (sichtbar()) bewegungen();
+    if (!sichtbar()) return;
+    kopf();
+    bewegungen();
   });
   gedaechtnis.laden();
   el.innerHTML = `<h1>Wert</h1><div id="wert-inhalt"></div>`;
@@ -48,6 +52,13 @@ function klick(e) {
   if (z) {
     zeitraum = z.dataset.zeitraum;
     merk('kartenmappe_zeitraum', zeitraum);
+    gewaehlt = null;
+    return kopf();
+  }
+  const a = e.target.closest('[data-wertart]');
+  if (a) {
+    art = a.dataset.wertart;
+    merk('kartenmappe_wertart', art);
     gewaehlt = null;
     return kopf();
   }
@@ -93,9 +104,35 @@ export function aktualisieren() {
 }
 
 // ---------- Kopf mit Diagramm ----------
+const ARTEN = [['gesamt', 'Gesamtwert'], ['preise', 'Nur Preise']];
+const artWahl = () => `<div class="wahl" role="group" aria-label="Was zeigen">${ARTEN.map(([k, n]) => `<button data-wertart="${k}" aria-pressed="${k === art}">${n}</button>`).join('')}</div>`;
+const zeitWahl = () => `<div class="wahl" role="group" aria-label="Zeitraum">${ZEITRAEUME.map(([k, n]) => `<button data-zeitraum="${k}" aria-pressed="${k === zeitraum}">${n}</button>`).join('')}</div>`;
+const knopfHtml = () => {
+  const laeuft = preiseLaufenGerade();
+  return `<button class="knopf zweit" id="wert-aktualisieren"${laeuft ? ' disabled' : ''}>${laeuft ? 'Lade Preise …' : 'Preise aktualisieren'}</button>`;
+};
+
+// Bereinigte Entwicklung im gewählten Zeitraum (null: Gedächtnis nicht geladen oder nichts zu vergleichen)
+function entwicklung() {
+  if (!gedaechtnis.istGeladen()) return null;
+  const heute = tagNr(datumHeute());
+  return preisentwicklung(holeStand(), gedaechtnis.holen(), { vonTag: zeitraum === 'alles' ? null : heute - Number(zeitraum), heute, basis: preisbasis() });
+}
+
+// „davon … durch Preise, … durch Zu- und Abgänge“; seitDatum: nur zeigen, wenn die Aufteilung genau ab diesem Tag gilt
+function aufteilungHtml(e, seitDatum = null) {
+  if (!e) return '';
+  const stand = holeStand();
+  const t = aufteilung(stand.verlauf, e.ab, gesamtwert(stand, preisbasis()), e.differenz, preisbasis());
+  if (!t || (seitDatum && t.seit !== seitDatum)) return '';
+  const teil = (x) => `<b class="${x > 0 ? 'steigt' : x < 0 ? 'faellt' : ''}">${euroDiff(x)}</b>`;
+  return `<p class="klein aufteilung">${seitDatum ? 'Davon' : `Gesamtwert seit ${esc(datumKurz(t.seit))}: ${teil(t.gesamt)}, davon`} ${teil(t.preise)} durch Preise und ${teil(t.bestand)} durch neue, entfernte oder weitere Exemplare.</p>`;
+}
+
 function kopf() {
   const el = sichtbar() && wurzel.querySelector('#w-kopf');
   if (!el) return;
+  if (art === 'preise') return kopfPreise(el);
   const stand = holeStand();
   const b = preisbasis();
   const tage = zeitraum === 'alles' ? 'alles' : Number(zeitraum);
@@ -108,21 +145,53 @@ function kopf() {
   const erster = punkte[0];
   const letzter = punkte[punkte.length - 1];
   const diff = punkte.length > 1 ? letzter.wert - erster.wert : null;
-  const laeuft = preiseLaufenGerade();
-  el.innerHTML = `<p class="kopf-titel">Wert deiner Sammlung · ${esc(BASEN[b])}</p>
+  el.innerHTML = `${artWahl()}<p class="kopf-titel">Wert deiner Sammlung · ${esc(BASEN[b])}</p>
     <p class="kopf-wert">${euro(gesamtwert(stand, b))}</p>
     ${diff !== null && Math.abs(diff) >= 0.005
       ? `<p class="kopf-aenderung ${diff > 0 ? 'steigt' : 'faellt'}">${euroDiff(diff)}${erster.wert > 0 ? ` (${prozentDiff((diff / erster.wert) * 100)})` : ''} seit ${datumKurz(erster.datum)}</p>`
       : ''}
-    <div class="wahl" role="group" aria-label="Zeitraum">${ZEITRAEUME.map(([k, n]) => `<button data-zeitraum="${k}" aria-pressed="${k === zeitraum}">${n}</button>`).join('')}</div>
+    ${diff !== null ? aufteilungHtml(entwicklung(), erster.datum) : ''}
+    ${zeitWahl()}
     <div class="diagramm" id="diagramm"></div>
-    ${punkte.length > 1 ? '<p class="klein">Der Verlauf enthält auch Karten, die du in dieser Zeit eingetragen oder entfernt hast. Tippe ins Diagramm, um Werte abzulesen.</p>' : ''}
+    ${punkte.length > 1 ? '<p class="klein">Der Verlauf enthält auch Karten, die du in dieser Zeit eingetragen oder entfernt hast („Nur Preise“ rechnet sie heraus). Tippe ins Diagramm, um Werte abzulesen.</p>' : ''}
     ${tabelleHtml()}
     ${preisStandHtml(stand.preiseStand)}
-    <button class="knopf zweit" id="wert-aktualisieren"${laeuft ? ' disabled' : ''}>${laeuft ? 'Lade Preise …' : 'Preise aktualisieren'}</button>`;
+    ${knopfHtml()}`;
   const tabelle = el.querySelector('#w-tabelle');
   if (tabelle?.open) tabelleFuellen(tabelle);
   diagramm();
+}
+
+// Nur Preise: Wie hat sich der Wert der Karten entwickelt, die du schon hattest?
+function kopfPreise(el) {
+  const stand = holeStand();
+  const b = preisbasis();
+  const e = entwicklung();
+  punkte = e ? e.verlauf.map((v) => ({ datum: tagDatum(v.tag), wert: v.wert })) : [];
+  if (gewaehlt !== null && !punkte[gewaehlt]) gewaehlt = null;
+  let inhalt;
+  if (!gedaechtnis.istGeladen()) inhalt = '<p class="klein">Lade frühere Preise …</p>';
+  else if (!e) inhalt = '<p class="hinweis">Die App merkt sich bei jedem Preisabruf die Preise deiner Karten (auf diesem Gerät). Ab dem nächsten Abruf an einem anderen Tag siehst du hier, wie sich der Wert deiner Karten durch die Preise verändert.</p>';
+  else {
+    const heute = tagNr(datumHeute());
+    const gewuenscht = zeitraum === 'alles' ? null : heute - Number(zeitraum);
+    const spaeter = gewuenscht !== null && e.ab > gewuenscht;
+    inhalt = `<p class="kopf-wert ${e.differenz > 0 ? 'steigt' : e.differenz < 0 ? 'faellt' : ''}">${euroDiff(e.differenz)}</p>
+      <p class="kopf-aenderung">${e.prozent !== null ? `${prozentDiff(e.prozent)} · ` : ''}seit ${esc(datumKurz(tagDatum(e.ab)))} · ${euro(e.vorher)} → ${euro(e.jetzt)}</p>
+      ${aufteilungHtml(e)}`;
+    if (punkte.length > 1 || spaeter) {
+      inhalt += `${zeitWahl()}<div class="diagramm" id="diagramm"></div>
+        <p class="klein">Nur Preisänderungen deiner Karten: Neu eingetragene Karten zählen erst ab dem Tag, an dem sie dazukamen. Gerechnet mit deiner heutigen Anzahl; entfernte Karten zählen nicht mit.${spaeter || zeitraum === 'alles' ? ` Frühere Preise merkt sich die App auf diesem Gerät seit dem ${esc(datumKurz(tagDatum(e.ab)))}.` : ''}</p>
+        ${tabelleHtml()}`;
+    } else inhalt += zeitWahl() + '<div class="diagramm" id="diagramm"></div>';
+  }
+  el.innerHTML = `${artWahl()}<p class="kopf-titel">Preisentwicklung deiner Karten · ${esc(BASEN[b])}</p>
+    ${inhalt}
+    ${preisStandHtml(stand.preiseStand)}
+    ${knopfHtml()}`;
+  const tabelle = el.querySelector('#w-tabelle');
+  if (tabelle?.open) tabelleFuellen(tabelle);
+  if (el.querySelector('#diagramm')) diagramm();
 }
 
 // Die Werte des Diagramms auch als Tabelle (neueste zuerst). Gebaut wird sie erst beim Öffnen.
@@ -136,8 +205,11 @@ function tabelleFuellen(details) {
   tabelleOffen = details.open;
   const ziel = details.querySelector('div');
   if (!details.open || ziel.childElementCount) return;
-  ziel.innerHTML = `<table class="werte"><thead><tr><th>Tag</th><th>Wert</th><th>Karten</th></tr></thead><tbody>${[...punkte].reverse()
-    .map((p) => `<tr><td>${datumKurz(p.datum)}</td><td>${euro(p.wert)}</td><td>${p.karten}</td></tr>`).join('')}</tbody></table>`;
+  ziel.innerHTML = art === 'preise'
+    ? `<table class="werte"><thead><tr><th>Tag</th><th>Veränderung</th></tr></thead><tbody>${[...punkte].reverse()
+      .map((p) => `<tr><td>${datumKurz(p.datum)}</td><td>${euroDiff(p.wert)}</td></tr>`).join('')}</tbody></table>`
+    : `<table class="werte"><thead><tr><th>Tag</th><th>Wert</th><th>Karten</th></tr></thead><tbody>${[...punkte].reverse()
+      .map((p) => `<tr><td>${datumKurz(p.datum)}</td><td>${euro(p.wert)}</td><td>${p.karten}</td></tr>`).join('')}</tbody></table>`;
 }
 
 const kurzDatum = (datum) => new Date(datum + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
@@ -151,9 +223,12 @@ function diagramm() {
     return;
   }
   if (punkte.length === 1) {
-    el.innerHTML = '<p class="hinweis">In diesem Zeitraum gibt es bisher nur den heutigen Wert. Ab dem nächsten Tag siehst du hier eine Linie.</p>';
+    el.innerHTML = art === 'preise'
+      ? '<p class="hinweis">In diesem Zeitraum gibt es bisher nur Preise von einem Tag. Ab dem nächsten Abruf an einem anderen Tag siehst du hier eine Linie.</p>'
+      : '<p class="hinweis">In diesem Zeitraum gibt es bisher nur den heutigen Wert. Ab dem nächsten Tag siehst du hier eine Linie.</p>';
     return;
   }
+  const nurPreise = art === 'preise';
   const B = Math.max(260, Math.round(el.clientWidth || 340));
   const H = 190;
   const L = 8; // links
@@ -161,23 +236,26 @@ function diagramm() {
   const O = 24; // oben (Platz für die oberste Beschriftung)
   const U = 26; // unten (Datum)
   const werte = punkte.map((p) => p.wert);
-  const a = achse(Math.min(...werte), Math.max(...werte), 3);
+  // Nur Preise: Die Linie beginnt bei 0, die Null-Linie steht immer im Bild.
+  const a = nurPreise ? achse(Math.min(0, ...werte), Math.max(0, ...werte), 3) : achse(Math.min(...werte), Math.max(...werte), 3);
   const schritt = a.schritte.length > 1 ? a.schritte[1] - a.schritte[0] : 1;
   const t0 = tagNr(punkte[0].datum);
   const t1 = tagNr(punkte[punkte.length - 1].datum);
   const x = (datum) => L + ((tagNr(datum) - t0) / Math.max(1, t1 - t0)) * (B - L - R);
   const y = (w) => O + (1 - (w - a.von) / (a.bis - a.von || 1)) * (H - O - U);
   const linie = punkte.map((p, i) => `${i ? 'L' : 'M'}${x(p.datum).toFixed(1)} ${y(p.wert).toFixed(1)}`).join(' ');
-  const gitter = a.schritte.map((w) => `<line x1="${L}" x2="${B - R}" y1="${y(w).toFixed(1)}" y2="${y(w).toFixed(1)}" class="gitter"/>
-      <text x="${L}" y="${(y(w) - 4).toFixed(1)}" class="achse">${esc(achsenEuro(w, schritt))}</text>`).join('');
+  const gitter = a.schritte.map((w) => `<line x1="${L}" x2="${B - R}" y1="${y(w).toFixed(1)}" y2="${y(w).toFixed(1)}" class="gitter${nurPreise && w === 0 ? ' null-linie' : ''}"/>
+      <text x="${L}" y="${(y(w) - 4).toFixed(1)}" class="achse">${esc(nurPreise && w > 0 ? '+' + achsenEuro(w, schritt) : achsenEuro(w, schritt))}</text>`).join('');
   // Datum: Anfang, Ende und – wenn Platz ist – die Mitte
   const tage = [punkte[0].datum, punkte[punkte.length - 1].datum];
   if (B > 420 && t1 - t0 > 6) tage.splice(1, 0, tagDatum(Math.round((t0 + t1) / 2)));
   const daten = tage.map((d, i) => `<text x="${(i === 0 ? L : i === tage.length - 1 ? B - R : x(d)).toFixed(1)}" y="${H - 8}" class="achse" text-anchor="${i === 0 ? 'start' : i === tage.length - 1 ? 'end' : 'middle'}">${esc(kurzDatum(d))}</text>`).join('');
   el.innerHTML = `<svg width="${B}" height="${H}" viewBox="0 0 ${B} ${H}" role="img" tabindex="0"
-      aria-label="Wertverlauf vom ${esc(datumKurz(punkte[0].datum))} (${esc(euro(punkte[0].wert))}) bis ${esc(datumKurz(punkte[punkte.length - 1].datum))} (${esc(euro(punkte[punkte.length - 1].wert))}). Mit den Pfeiltasten ablesen.">
+      aria-label="${nurPreise
+    ? `Preisentwicklung deiner Karten vom ${esc(datumKurz(punkte[0].datum))} bis ${esc(datumKurz(punkte[punkte.length - 1].datum))}: ${esc(euroDiff(punkte[punkte.length - 1].wert))}`
+    : `Wertverlauf vom ${esc(datumKurz(punkte[0].datum))} (${esc(euro(punkte[0].wert))}) bis ${esc(datumKurz(punkte[punkte.length - 1].datum))} (${esc(euro(punkte[punkte.length - 1].wert))})`}. Mit den Pfeiltasten ablesen.">
       ${gitter}
-      <path d="${linie} L${x(punkte[punkte.length - 1].datum).toFixed(1)} ${(H - U).toFixed(1)} L${L} ${(H - U).toFixed(1)} Z" class="verlauf-flaeche"/>
+      ${nurPreise ? '' : `<path d="${linie} L${x(punkte[punkte.length - 1].datum).toFixed(1)} ${(H - U).toFixed(1)} L${L} ${(H - U).toFixed(1)} Z" class="verlauf-flaeche"/>`}
       <path d="${linie}" class="verlauf-linie"/>
       <line class="fadenkreuz" y1="${O}" y2="${H - U}" hidden/>
       <circle class="punkt" r="5" hidden/>
@@ -232,8 +310,8 @@ function ablesen(el, lage, B) {
   kreis.setAttribute('cy', py);
   const p = punkte[i];
   const vorher = punkte[i - 1];
-  schild.innerHTML = `<b>${euro(p.wert)}</b><span>${esc(datumKurz(p.datum))} · ${p.karten} ${p.karten === 1 ? 'Karte' : 'Karten'}</span>${vorher
-    ? `<span class="${p.wert >= vorher.wert ? 'steigt' : 'faellt'}">${euroDiff(p.wert - vorher.wert)} zum Vortag</span>` : ''}`;
+  schild.innerHTML = `<b>${art === 'preise' ? euroDiff(p.wert) : euro(p.wert)}</b><span>${esc(datumKurz(p.datum))}${art === 'preise' ? ' · seit Beginn' : ` · ${p.karten} ${p.karten === 1 ? 'Karte' : 'Karten'}`}</span>${vorher
+    ? `<span class="${p.wert >= vorher.wert ? 'steigt' : 'faellt'}">${euroDiff(p.wert - vorher.wert)} ${art === 'preise' ? `seit ${esc(kurzDatum(vorher.datum))}` : 'zum Vortag'}</span>` : ''}`;
   const breite = schild.offsetWidth || 150;
   schild.style.left = Math.max(0, Math.min(B - breite, px - breite / 2)) + 'px';
   schild.setAttribute('aria-live', 'polite');
