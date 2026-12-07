@@ -1,6 +1,6 @@
 # Nächstes Update: 0.9.0 – Foto-Scan, 3D-Ansicht, Etiketten, Pflege
 
-Status: **freigegeben von Lukas am 7.12.2026** (Fassung unten; Prüfung Stabilität/Sicherheit/Datenverlust läuft, Ergebnisse kommen als Punkt 6 dazu). 0.8.2 ist veröffentlicht. „Text scannen“ (iOS) ist gestrichen (Lukas, 7.12.2026: unnötig, der Foto-Scan ersetzt es). Kein 0.8.3 mehr; alles kommt in ein großes 0.9.0.
+Status: **freigegeben von Lukas am 7.12.2026** (Fassung unten, inkl. Punkt 6 aus der Prüfung Stabilität/Sicherheit/Datenverlust vom 7.12.2026). 0.8.2 ist veröffentlicht. „Text scannen“ (iOS) ist gestrichen (Lukas, 7.12.2026: unnötig, der Foto-Scan ersetzt es). Kein 0.8.3 mehr; alles kommt in ein großes 0.9.0.
 
 Vorgehen: Zweig `v0.9.0`, gebaut in Zwischenständen (je Block Tests, Browser-Prüfung, unabhängige Durchsicht, Push auf den Zweig), veröffentlicht wird erst, wenn alles zusammen grün ist. Reihenfolge = Reihenfolge der Blöcke unten. Neue Felder im Speicherformat (Ort, Etiketten, verkauft, eigener Preis) kommen gebündelt in einer Formatänderung über `ergaenzen()`, mit Abgleich-Tests (Konto, zwei Geräte).
 
@@ -19,6 +19,19 @@ Gestrichen von Lukas: Serienscan, Booster öffnen, Aufbewahrungsort, Mehrfachaus
 5. **Pflege (alles):** Tabellen bei neuem Set neu erzeugen; offene Prüfung (Menü beim langen Drücken mit abweichenden Ausführungen); Etiketten + Scan-Korrekturen in Abgleich, Sicherung und CSV-Spalte „Etiketten“, alte Sicherungen bleiben lesbar; Konto-Server: Tabellen für Tagesgrenze und Korrekturen per Migration, danach Supabase-Hinweise (Advisors) prüfen; README, Hilfe-Texte, Datenschutz-Hinweis; Abnahme-Durchsicht am Ende (große Sammlung, Barrierefreiheit, hell/dunkel, ohne Netz).
 
 enes Update danach, falls gewünscht.
+
+6. **Stabilität, Sicherheit, Datenverlust** (zwei unabhängige Durchsichten + Supabase-Hinweise, 7.12.2026; Ergebnis: kein Fehler, der heute still Daten verliert, keine hohe Sicherheitslücke):
+   - **[zuerst] Ältere App-Version darf neue Daten nicht löschen:** `ergaenzen()` wirft unbekannte Felder weg; ein Gerät mit alter Version würde z. B. Etiketten beim nächsten Abgleich aus dem Konto entfernen (nachgewiesen). Unbekannte Felder durchreichen; ist der Stand neuer als die App (`version > FORMAT`), Abgleich sperren und zum Neuladen auffordern. Muss vor den Etiketten fertig sein.
+   - **Rückgängig:** Nach „−“, dem Entfernen einer Karte oder einer Exemplar-Angabe kurz „Rückgängig“ anbieten (stellt die Karte samt Angaben wieder her). Heute löscht ein Tipp auf „−“ Kaufpreis/Notiz des letzten Exemplars endgültig.
+   - **Mehr Vorher-Stände auf dem Gerät:** 3 statt 1 (vor Import, Löschen, Einspielen); die Tagessicherung unter „Mehr“ auswählbar machen.
+   - **Konto-Sicherungen länger:** zusätzlich je ein Wochen- und Monatsstand (heute nur 7 Tage – ein unbemerkter Fehler wäre nach einer Woche in allen Ständen).
+   - **Erinnerung ohne Konto:** nach 30 Tagen ohne Sicherungsdatei ein Hinweis; vor „ersetzen“ das Speichern einer Sicherungsdatei anbieten. Ergebnis von `navigator.storage.persist()` auswerten.
+   - **Speicher des Konto-Servers schützen:** Höchstzahl der Konten von 50 auf 10 senken (ein Fremder könnte sonst die 500 MB des kostenlosen Tarifs füllen → Abgleich fällt aus). Migration, löscht nichts.
+   - **Content-Security-Policy:** Inline-`onerror` durch einen gemeinsamen Listener ersetzen, dann CSP-Meta-Tag (Skripte nur von der eigenen Seite, Bilder/Abrufe nur TCGdex und Konto-Server). Dazu kommt die neue Scan-Funktion in `connect-src`.
+   - **TCGdex schonen:** nach großen Importen beim Nachladen kleine Pausen (heute bis zu ~3000 Abrufe am Stück).
+   - Kleinigkeiten: Zeitlimit für zwei `fetch`-Aufrufe (`bildlager.js`, `wache.js`), Größengrenze für Sicherungsdateien, CI mit fester Playwright-Version und nur Leserechten.
+   - **Von Lukas (Einstellungen, kann Claude nicht):** Supabase → Authentication: Passwort-Mindestlänge 8, „Secure password change“, Schutz vor geleakten Passwörtern (falls im Tarif verfügbar). Unter `twoyears777.github.io` keine fremden oder Test-Seiten veröffentlichen – sie könnten die Anmeldung der Kartenmappe mitlesen (gleiche Herkunft im Browser).
+   - Geprüft und in Ordnung: Supabase-Hinweise „Konto löschen“ (nur eigenes Konto, gewollt) und „Registrierungen ohne Regel“ (kein Nutzerzugriff, gewollt); keine Leistungshinweise. XSS-Schutz, Zugriffsregeln, Abgleich, voller/gesperrter/kaputter Speicher, zwei Tabs, falsche Uhr.
 
 ### A. Foto-Scan mit Claude – Einzelheiten (freigegeben von Lukas, 6.12.2026)
 
