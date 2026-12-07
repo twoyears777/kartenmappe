@@ -34,3 +34,23 @@ export function beiAenderung(h) {
   hoerer.add(h);
   return () => hoerer.delete(h);
 }
+
+// Foto-Scan: Wurde der Hinweis, wohin das Foto geht, auf diesem Gerät schon bestätigt?
+const SCAN_HINWEIS = 'kartenmappe_scan_hinweis';
+let scanHinweis = null;
+export function scanHinweisGesehen() {
+  if (scanHinweis === null) {
+    try {
+      scanHinweis = localStorage.getItem(SCAN_HINWEIS) === '1';
+    } catch {
+      scanHinweis = false;
+    }
+  }
+  return scanHinweis;
+}
+export function scanHinweisMerken() {
+  scanHinweis = true;
+  try {
+    localStorage.setItem(SCAN_HINWEIS, '1');
+  } catch { /* gilt dann nur bis zum Neuladen */ }
+}

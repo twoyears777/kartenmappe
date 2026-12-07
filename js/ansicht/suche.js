@@ -5,6 +5,7 @@ import { holeStand, schnellHinzu, hinzuMitVariante, einsWeniger } from '../zusta
 import { anzahl, setIdAusKartenId } from '../logik/sammlung.js';
 import { anfrageZerlegen, trefferEingrenzen, setsMitGesamt, setsMitKuerzel, kartenMitNummer } from '../logik/suche.js';
 import { esc, kachel, melden, entprellen, kachelnAbgleichen, fehlerText, plusBedienung } from './hilfen.js';
+import * as scan from './scan.js';
 
 let wurzel = null;
 let begriff = '';
@@ -22,11 +23,21 @@ export function zeigen(el) {
   wurzel = el;
   gezeichnet = null;
   el.innerHTML = `<h1>Karte suchen</h1>
-    <div class="leiste"><input type="search" id="suchfeld" placeholder="Name, z. B. Glurak oder Glurak 006" value="${esc(begriff)}" autocomplete="off" autocapitalize="off" aria-label="Kartenname, optional mit Nummer oder Set"></div>
+    <div class="leiste"><input type="search" id="suchfeld" placeholder="Name, z. B. Glurak oder Glurak 006" value="${esc(begriff)}" autocomplete="off" autocapitalize="off" aria-label="Kartenname, optional mit Nummer oder Set">${scan.knopfHtml()}</div>
     <div id="setwahl" class="wahl rollbar" role="group" aria-label="Auf ein Set eingrenzen"></div>
     <div id="treffer"></div>`;
   const feld = el.querySelector('#suchfeld');
   feld.addEventListener('input', entprellen(() => suchen(feld.value), 300));
+  // Foto-Scan: Was er abgelesen, aber nicht gefunden hat, lässt sich hier von Hand weitersuchen.
+  scan.einrichten({
+    beimWeitersuchen: (text) => {
+      const ziel = wurzel?.querySelector('#suchfeld');
+      if (!ziel) return;
+      ziel.value = text;
+      suchen(text);
+      ziel.focus();
+    },
+  });
   el.querySelector('#setwahl').addEventListener('click', (e) => {
     const id = e.target.closest('[data-set]')?.dataset.set;
     if (id === undefined) return;
@@ -172,7 +183,7 @@ function setKnoepfe() {
 function zeichnen(el) {
   setKnoepfe();
   if (treffer === null) {
-    el.innerHTML = '<p class="hinweis">Tippe mindestens zwei Buchstaben des deutschen Kartennamens.<br>Zum Eingrenzen: Nummer dazu („Glurak 006“ oder „006/165“) oder Set („Paradoxrift Morpeko“).<br>Oder Set-Kürzel und Nummer wie unten links auf der Karte („DLR 024“).</p>';
+    el.innerHTML = '<p class="hinweis">Tippe mindestens zwei Buchstaben des deutschen Kartennamens.<br>Zum Eingrenzen: Nummer dazu („Glurak 006“ oder „006/165“) oder Set („Paradoxrift Morpeko“).<br>Oder Set-Kürzel und Nummer wie unten links auf der Karte („DLR 024“).<br>Mit dem Kamera-Knopf fotografierst du eine Karte, und die App erkennt sie (braucht ein Konto).</p>';
   } else if (treffer === 'nurNummer') {
     el.innerHTML = '<p class="hinweis">Eine Nummer allein passt auf sehr viele Karten. Schreib den Namen dazu („Glurak 006“), die Nummer so, wie sie auf der Karte steht („006/165“), oder das Set-Kürzel davor („DLR 024“).</p>';
   } else if (treffer === 'fehler') {

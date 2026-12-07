@@ -13,6 +13,9 @@ Projekt-Kennung: `ooyidrnrxhbxlfohvxrm`. Entscheidung Lukas, 2.12.2026: eigenes 
 | Funktion `konto_loeschen()` | löscht das eigene Konto samt Sammlung |
 | Funktion `wach()` | wird alle drei Tage von GitHub aufgerufen, damit das Projekt nicht pausiert |
 | Edge-Funktion `registrieren` | legt ein Konto mit Nutzername und Passwort an |
+| Tabelle `scan_zaehler` | Foto-Scans je Konto und Tag (nur Zahlen, kein Zugriff für Nutzer) |
+| Funktion `scan_erlaubt()` | zählt einen Scan und prüft die Tagesgrenzen (nur für die Edge-Funktion) |
+| Edge-Funktion `karte-erkennen` | Foto-Scan: liest von einem Foto Name, Set-Kürzel und Nummer der Karte ab |
 
 Zugriffsregeln: Jedes Konto sieht und ändert ausschließlich die eigene Zeile. Ohne Anmeldung ist nichts lesbar.
 
@@ -27,10 +30,27 @@ Grenzen: höchstens 10 Registrierungsversuche je Stunde insgesamt (5 je Herkunft
 (rund 3000 verschiedene Karten). Die öffentliche Registrierung von Supabase ist per Datenbank-Regel gesperrt: Konten
 entstehen nur über die Edge-Funktion. Wer mehr Konten braucht, ändert die Zahl in `registrierung_erlaubt`.
 
+## Foto-Scan (seit 0.9.0)
+
+Entscheidung Lukas, 6.12.2026: Fotos dürfen zum Erkennen an Anthropic (Claude) gehen. Der Weg:
+App → Edge-Funktion `karte-erkennen` → Anthropic → zurück kommt nur Text (Name, Set-Kürzel, Nummer). Welche Karte
+das ist, sucht die App danach selbst in der Kartendatenbank.
+
+- Das Foto wird nirgends gespeichert und nicht protokolliert, weder in der Funktion noch in der Datenbank.
+- Der Schlüssel für Anthropic liegt nur als Secret `ANTHROPIC_API_KEY` im Projekt (Edge Functions → Secrets), nie im
+  Repo: Die Seite ist öffentlich. Bezahlt wird aus dem API-Guthaben von Lukas (Workspace „Kartenmappe“ mit Ausgabengrenze).
+- Nur mit Anmeldung. Die Funktion prüft die Anmeldung selbst (darum ist die Vorprüfung der Plattform, „verify JWT“,
+  aus – sie würde bei einem Wechsel der Signaturschlüssel alle Scans ablehnen).
+- Grenzen: 200 Scans je Konto und Tag, 1000 am Tag über alle Konten (`scan_erlaubt`), Foto höchstens 1,5 Mio. Zeichen
+  (die App verkleinert vorher auf 1792 Pixel Kantenlänge). Ein Scan kostet rund 0,05 Cent.
+- Modell: `claude-haiku-5-5`, Antwort als festes Schema. Modell und Anweisung stehen oben in `functions/karte-erkennen/index.ts`.
+- Ausprobieren gegen den echten Server: `node werkzeuge/scan-probe.mjs foto.jpg …` (legt ein Wegwerf-Konto an und
+  löscht es wieder; kostet Guthaben, also nur mit wenigen Bildern).
+
 ## Änderungen
 
 Jede Änderung an der Datenbank steht als Datei in `migrations/` und wird über das Supabase-Werkzeug angewendet.
-Die Edge-Funktion steht in `functions/registrieren/index.ts`.
+Die Edge-Funktionen stehen in `functions/<name>/index.ts`.
 
 ## Geprüft am 2.12.2026 (mit Wegwerf-Konten, danach gelöscht)
 

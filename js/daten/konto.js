@@ -60,9 +60,10 @@ export function erstelleKonto({ speicher, holen = (...a) => fetch(...a), jetzt =
   }
 
   // Eine Anfrage an den Server. Rückgabe: { status, daten }. Netzfehler → KontoFehler('offline').
-  async function rufen(pfad, { methode = 'POST', koerper, zugang, kopf = {} } = {}) {
+  // zeitlimit: Millisekunden bis zum Abbruch (der Foto-Scan braucht länger als die übrigen Anfragen).
+  async function rufen(pfad, { methode = 'POST', koerper, zugang, kopf = {}, zeitlimit = 20000 } = {}) {
     const abbruch = new AbortController();
-    const uhr = setTimeout(() => abbruch.abort(), 20000);
+    const uhr = setTimeout(() => abbruch.abort(), zeitlimit);
     try {
       const antwort = await holen(server.url + pfad, {
         method: methode,

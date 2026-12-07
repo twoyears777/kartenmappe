@@ -5,6 +5,7 @@
 //         LIVE=1 ARCA_DATEI=/pfad/export.csv npm run pruefen – zusätzlich mit einem echten Arca-Export
 //         LIVE_KONTO=1 NUR=Konto npm run pruefen – Konto-Prüfungen gegen den echten Konto-Server, Kartendaten aus den Mustern
 //         NUR=Import npm run pruefen – nur Prüfungen, deren Name den Text enthält
+//         LIVE_KONTO=1 SCAN_FOTO=/pfad/foto.jpg NUR=Foto-Scan npm run pruefen – zusätzlich ein echtes Foto durch die echte Erkennung
 //         NICHT=Konto npm run pruefen – ohne Prüfungen, deren Name den Text enthält (z. B. bei erschöpfter Registrierungs-Grenze)
 // Bildschirmfotos landen in bilder-pruefung/.
 import { createRequire } from 'node:module';
@@ -1751,6 +1752,258 @@ async function diagrammFinger(seite, bild, kontext) {
   assert.ok(await seite.evaluate(() => window.scrollY) > 50, 'senkrechtes Wischen über dem Diagramm scrollt die Seite');
 }
 
+// ---------- Foto-Scan: Karte fotografieren, Treffer bestätigen, eintragen; Fehlerfälle ----------
+// Die Erkennung (Edge-Funktion karte-erkennen) ist hier immer nachgebaut: Die Prüfung kostet kein Guthaben und
+// schickt kein Bild weg. Gegen den echten Server prüft werkzeuge/scan-probe.mjs.
+async function fotoScan(seite, bild, kontext) {
+  const FOTO = 'icons/icon-512.png';
+  const karte = (felder) => ({ istKarte: true, name: '', setKuerzel: '', nummer: '', gesamt: '', sprache: 'de', sicher: 'hoch', problem: 'keins', ...felder });
+  const GLURAK = karte({ name: 'Glurak ex', setKuerzel: 'MEW', nummer: '006', gesamt: '165' });
+  // Was der nachgebaute Server als Nächstes antwortet: { status, daten } | 'abbruch' | Funktion (wartet selbst)
+  const antworten = [];
+  const anfragen = [];
+  let echt = false;
+  const erkennung = async (route) => {
+    const anfrage = route.request();
+    const kopf = { ...CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (anfrage.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: kopf });
+    if (echt) return route.continue(); // nur mit SCAN_FOTO: dieses eine Foto geht wirklich an den Konto-Server
+    anfragen.push({ zugang: anfrage.headers().authorization || '', bild: JSON.parse(anfrage.postData()).bild });
+    const a = antworten.shift() || { status: 500, daten: { fehler: 'server' } };
+    if (a === 'abbruch') return route.abort();
+    if (a.warten) await a.warten;
+    return route.fulfill({ status: a.status, headers: kopf, contentType: 'application/json', body: JSON.stringify(a.daten) });
+  };
+  await kontext.route(/\/functions\/v1\/karte-erkennen$/, erkennung);
+  const ok = (erkannt, rest = 150) => ({ status: 200, daten: { ok: true, rest, erkannt } });
+  // Foto „machen“: Der Knopf muss die Dateiauswahl des Browsers öffnen.
+  const fotografieren = async (wahl, datei = FOTO) => {
+    const [auswahl] = await Promise.all([
+      seite.waitForEvent('filechooser', { timeout: 5000 }).catch(() => { throw new Error(`„${wahl}“ hat die Kamera nicht geöffnet (Anfrage ${anfragen.length + 1})`); }),
+      seite.click(wahl),
+    ]);
+    await auswahl.setFiles(datei);
+  };
+  const titel = (text) => seite.waitForFunction((t) => document.querySelector('#scanblatt h2')?.textContent.includes(t), text, { timeout: 15000 });
+  const blattText = () => text(seite, '#scanblatt .blatt-inhalt');
+  const gesperrt = () => seite.evaluate(() => document.querySelector('#haupt').inert);
+  const eigene = async () => Object.keys((await stand(seite))?.karten || {}).sort(); // vor dem ersten Eintragen ist noch nichts gespeichert
+
+  // 1. Ohne Konto: Der Knopf erklärt, was fehlt, und öffnet keine Kamera.
+  await seite.goto(URL_APP + '#/suche');
+  await seite.waitForSelector('[data-scan-start]');
+  let kamera = false;
+  const merkeKamera = () => { kamera = true; };
+  seite.on('filechooser', merkeKamera);
+  await seite.click('[data-scan-start]');
+  await titel('braucht ein Konto');
+  assert.equal(kamera, false, 'ohne Konto öffnet sich keine Kamera');
+  assert.equal(await gesperrt(), true, 'der Hintergrund ist gesperrt, solange das Blatt offen ist');
+  await bild('scan-ohne-konto');
+  await seite.click('#scanblatt a[href="#/mehr"]');
+  await seite.waitForSelector('#konto-form');
+  assert.equal(await seite.locator('#scanblatt').isHidden(), true, 'der Seitenwechsel schließt das Blatt');
+  assert.equal(await gesperrt(), false);
+
+  // 2. Mit Konto, erstes Mal: Hinweis, wohin das Foto geht – erst danach die Kamera.
+  const name = 'pruef-' + Math.random().toString(36).slice(2, 10);
+  const passwort = 'Pruefung-' + Math.random().toString(36).slice(2, 12);
+  dialoge(seite);
+  await anmelden(seite, name, passwort, true);
+  await gesichert(seite);
+  await seite.goto(URL_APP + '#/suche');
+  await seite.waitForSelector('[data-scan-start]');
+  await seite.click('[data-scan-start]');
+  await titel('Karte per Foto erkennen');
+  assert.equal(kamera, false, 'vor dem Hinweis öffnet sich keine Kamera');
+  assert.match(await blattText(), /Anthropic/);
+  assert.match(await blattText(), /speichert das Foto nicht/);
+  await bild('scan-hinweis');
+  seite.off('filechooser', merkeKamera);
+
+  // 3. Foto → eindeutiger Treffer → ansehen, Ausführung, eintragen
+  antworten.push(ok(GLURAK));
+  await fotografieren('[data-hinweis-ok]');
+  await titel('Glurak-ex');
+  await seite.waitForSelector('#scanblatt [data-eintragen]:not([disabled])');
+  assert.equal(anfragen.length, 1);
+  assert.match(anfragen[0].zugang, /^Bearer .+/, 'die Anfrage ist angemeldet');
+  assert.match(anfragen[0].bild, /^\/9j\//, 'verschickt wird ein JPEG');
+  assert.ok(anfragen[0].bild.length < 1400000, 'das Foto bleibt unter der Größengrenze des Servers');
+  assert.match(await blattText(), /151 · Nr\. 006\/165 · Doppelselten/);
+  assert.match(await blattText(), /Abgelesen: Glurak ex · MEW 006\/165/);
+  assert.deepEqual(await seite.$$eval('#scanblatt [data-variante]', (l) => l.map((e) => [e.dataset.variante, e.getAttribute('aria-pressed')])), [['holo', 'true']]);
+  assert.match(await seite.getAttribute('#scanblatt .blatt-bild img', 'src'), /sv03\.5\/006\/high\.webp$/);
+  assert.deepEqual(await eigene(), [], 'vor dem Bestätigen wird nichts eingetragen');
+  await bild('scan-treffer');
+  await seite.click('#scanblatt [data-eintragen]');
+  await titel('Eingetragen');
+  assert.match(await blattText(), /Glurak-ex · Holo – jetzt 1× in deiner Sammlung/);
+  let s = await stand(seite);
+  assert.deepEqual(s.karten['sv03.5-006'].varianten, { holo: 1 });
+  assert.ok(s.karten['sv03.5-006'].preis, 'Preis kommt gleich mit');
+  assert.deepEqual(s.karten['sv03.5-006'].verfuegbar, ['holo']);
+  await bild('scan-eingetragen');
+
+  // 4. Rückgängig führt zurück zur Karte; noch einmal eintragen
+  await seite.click('#scanblatt [data-rueckgaengig]');
+  await titel('Glurak-ex');
+  assert.deepEqual(await eigene(), []);
+  await seite.click('#scanblatt [data-eintragen]');
+  await titel('Eingetragen');
+
+  // 5. Nächste Karte: nur der Name lesbar → Auswahl aus mehreren, wählen, andere Karte, zurück
+  antworten.push(ok(karte({ name: 'Glurak', sicher: 'mittel' })));
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Welche Karte ist es?');
+  const zurWahl = await seite.$$eval('#scanblatt [data-wahl]', (l) => l.length);
+  assert.ok(zurWahl >= 2 && zurWahl <= 6, 'zwei bis sechs Karten zur Auswahl, es sind ' + zurWahl);
+  assert.equal(await seite.$('#scanblatt a[href*="/karte/"]'), null, 'die Kacheln führen nicht aus dem Blatt heraus');
+  await bild('scan-auswahl');
+  await seite.click('#scanblatt [data-wahl="1"]');
+  await seite.waitForSelector('#scanblatt [data-eintragen]');
+  assert.match(await text(seite, '#scanblatt h2'), /^Glurak$/);
+  await seite.click('#scanblatt [data-andere]');
+  await titel('Welche Karte ist es?');
+  assert.equal((await seite.$$('#scanblatt [data-wahl]')).length, zurWahl);
+
+  // 6. Dieselbe Karte ein zweites Mal: zählt hoch
+  antworten.push(ok(GLURAK));
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Glurak-ex');
+  assert.match(await blattText(), /Schon in deiner Sammlung: 1×/);
+  await seite.click('#scanblatt [data-eintragen]:not([disabled])');
+  await titel('Eingetragen');
+  assert.match(await blattText(), /jetzt 2× in deiner Sammlung/);
+  assert.deepEqual((await stand(seite)).karten['sv03.5-006'].varianten, { holo: 2 });
+
+  // 7. Keine Karte / nichts lesbar / nicht gefunden
+  antworten.push(ok(karte({ istKarte: false, problem: 'unscharf' })));
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Nicht erkannt');
+  assert.match(await blattText(), /keine Pokémon-Karte.*unscharf/s);
+  assert.equal(await seite.$('#scanblatt [data-weitersuchen]'), null, 'ohne Abgelesenes gibt es nichts zum Weitersuchen');
+  antworten.push(ok(karte({ problem: 'abgeschnitten' })));
+  await fotografieren('#scanblatt label[for="scan-mediathek"]');
+  await titel('Nicht erkannt');
+  assert.match(await blattText(), /nicht zu lesen.*nicht ganz im Bild/s);
+  antworten.push({ status: 200, daten: { ok: true, rest: 3, erkannt: null, grund: 'abgelehnt' } });
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Nicht erkannt');
+  // Fremder Text in der Antwort wird nie als HTML eingebaut
+  antworten.push(ok(karte({ name: '<img src=x onerror="window.gehackt=1">Zzyzxqwertzuiop', nummer: '999' }), 3));
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Nicht erkannt');
+  assert.match(await blattText(), /Zu „<img src=x onerror="window\.gehackt=1">Zzyzxqwertzuiop · 999“ gibt es in der Kartendatenbank keine passende Karte/);
+  assert.equal(await seite.evaluate(() => window.gehackt), undefined);
+  assert.equal(await seite.$('#scanblatt img[src="x"]'), null);
+  await bild('scan-nicht-gefunden');
+  // … und lässt sich in der Suche von Hand weitersuchen
+  await seite.click('#scanblatt [data-weitersuchen]');
+  assert.equal(await seite.locator('#scanblatt').isHidden(), true);
+  assert.equal(await seite.inputValue('#suchfeld'), 'Zzyzxqwertzuiop 999');
+  assert.equal(await gesperrt(), false);
+
+  // 8. Nach dem ersten Mal öffnet der Knopf gleich die Kamera. Fehler des Servers:
+  antworten.push({ status: 429, daten: { fehler: 'grenze_konto' } });
+  await fotografieren('[data-scan-start]');
+  await titel('Das hat nicht geklappt');
+  assert.match(await blattText(), /aufgebraucht \(200 am Tag\)/);
+  assert.equal(await seite.$('#scanblatt [data-nochmal]'), null, 'bei erreichter Grenze hilft Wiederholen nicht');
+  antworten.push({ status: 503, daten: { fehler: 'guthaben' } });
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Das hat nicht geklappt');
+  assert.match(await blattText(), /Guthaben/);
+  // überlastet → „Noch einmal versuchen“ schickt dasselbe Foto erneut
+  antworten.push({ status: 503, daten: { fehler: 'ueberlastet' } }, ok(GLURAK));
+  const vorher = anfragen.length;
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Das hat nicht geklappt');
+  await bild('scan-fehler');
+  await seite.click('#scanblatt [data-nochmal]');
+  await titel('Glurak-ex');
+  assert.equal(anfragen.length, vorher + 2);
+  assert.equal(anfragen.at(-1).bild, anfragen.at(-2).bild, 'dasselbe Foto');
+  // keine Verbindung zum Konto-Server
+  antworten.push('abbruch');
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Das hat nicht geklappt');
+  assert.match(await blattText(), /Keine Verbindung zum Konto-Server/);
+  assert.ok(await seite.$('#scanblatt [data-nochmal]'));
+  // Datei, die kein Bild ist
+  const [auswahl] = await Promise.all([seite.waitForEvent('filechooser'), seite.click('#scanblatt [data-foto]')]);
+  const bisher = anfragen.length;
+  await auswahl.setFiles({ name: 'foto.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('das ist kein Bild') });
+  await titel('Das hat nicht geklappt');
+  assert.match(await blattText(), /konnte nicht verarbeitet werden/);
+  assert.equal(anfragen.length, bisher, 'ein unlesbares Foto wird gar nicht erst verschickt');
+  assert.equal(await seite.$('#scanblatt [data-nochmal]'), null);
+
+  // 9. Kartendatenbank nicht erreichbar: Abgelesenes bleibt stehen und lässt sich weitersuchen
+  const funkloch = (r) => r.abort();
+  await kontext.route(/api\.tcgdex\.net\/v2\/de\/(sets\/sv04|cards\?name=Lokroko)/, funkloch);
+  antworten.push(ok(karte({ name: 'Lokroko', setKuerzel: 'PAR', nummer: '024', gesamt: '182' })));
+  await fotografieren('#scanblatt [data-foto]');
+  await seite.waitForFunction(() => /nicht gefunden/.test(document.querySelector('#scanblatt h2')?.textContent), null, { timeout: 40000 });
+  assert.match(await blattText(), /Abgelesen wurde: Lokroko · PAR 024\/182/);
+  assert.ok(await seite.$('#scanblatt [data-weitersuchen]'));
+  await kontext.unroute(/api\.tcgdex\.net\/v2\/de\/(sets\/sv04|cards\?name=Lokroko)/, funkloch);
+
+  // 10. Schließen, während die Erkennung läuft: Die späte Antwort öffnet nichts mehr und trägt nichts ein
+  let loslassen;
+  antworten.push({ ...ok(GLURAK), warten: new Promise((r) => { loslassen = r; }) });
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Lese die Karte');
+  assert.ok(await seite.$('#scanblatt .scan-foto img[src^="blob:"]'), 'das eigene Foto ist als Vorschau zu sehen');
+  await bild('scan-laeuft');
+  await seite.keyboard.press('Escape');
+  assert.equal(await seite.locator('#scanblatt').isHidden(), true);
+  loslassen();
+  await seite.waitForTimeout(800);
+  assert.equal(await seite.locator('#scanblatt').isHidden(), true, 'die späte Antwort öffnet das Blatt nicht wieder');
+  assert.equal(await gesperrt(), false);
+  assert.deepEqual((await stand(seite)).karten['sv03.5-006'].varianten, { holo: 2 });
+
+  // 11. Tastatur: Der Kamera-Knopf lässt sich mit der Eingabetaste auslösen
+  antworten.push(ok(GLURAK));
+  await seite.focus('[data-scan-start]');
+  const [perTaste] = await Promise.all([seite.waitForEvent('filechooser', { timeout: 5000 }), seite.keyboard.press('Enter')]);
+  await perTaste.setFiles(FOTO);
+  await titel('Glurak-ex');
+  assert.equal(await seite.evaluate(() => document.activeElement?.tagName), 'H2', 'der neue Stand bekommt den Fokus');
+
+  // Nur auf Wunsch (LIVE_KONTO=1 SCAN_FOTO=/pfad/foto.jpg): ein echtes Foto durch die echte Erkennung, vom Browser aus.
+  // Kostet einen Bruchteil eines Cents; zeigt, dass Anmeldung, Herkunftsfreigabe (CORS) und Antwortformat zusammenpassen.
+  if (process.env.SCAN_FOTO && KONTO_ECHT) {
+    echt = true;
+    await fotografieren('#scanblatt [data-foto]', process.env.SCAN_FOTO);
+    await seite.waitForFunction(() => !document.querySelector('#scanblatt .dreher') && !document.querySelector('#scanblatt [data-eintragen][disabled]'), null, { timeout: 90000 });
+    console.log('     echter Scan: ' + (await blattText()).replace(/\s+/g, ' ').slice(0, 200));
+    assert.doesNotMatch(await text(seite, '#scanblatt h2'), /nicht geklappt/);
+    await bild('scan-echt');
+    echt = false;
+  }
+
+  // 12. Anmeldung abgelaufen: verständliche Meldung statt stillem Scheitern
+  antworten.push({ status: 401, daten: { fehler: 'anmeldung' } }, { status: 401, daten: { fehler: 'anmeldung' } });
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Das hat nicht geklappt');
+  assert.match(await blattText(), /Anmeldung ist abgelaufen/);
+  assert.ok(await seite.$('#scanblatt a[href="#/mehr"]'));
+  await seite.click('#scanblatt [data-zu]');
+  // ohne Anmeldung erklärt der Knopf wieder, was fehlt
+  await seite.click('[data-scan-start]');
+  await titel('braucht ein Konto');
+  await seite.click('#scanblatt [data-zu]');
+  await kontext.unroute(/\/functions\/v1\/karte-erkennen$/, erkennung);
+  // Aufräumen: Konto löschen (wichtig im LIVE-Lauf, sonst bleibt ein Wegwerf-Konto auf dem echten Server)
+  await anmelden(seite, name, passwort);
+  await gesichert(seite);
+  await seite.click('#konto-block summary');
+  await seite.click('[data-tun="loeschen"]');
+  await seite.waitForSelector('#konto-form', { timeout: 20000 });
+}
+
 await pruefung('Rundgang', rundgang);
 await pruefung('Rundgang dunkel', rundgang, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Rundgang breit', rundgang, { viewport: { width: 1100, height: 800 } });
@@ -1778,6 +2031,9 @@ await pruefung('Große Sammlung', grosseSammlung);
 await pruefung('Diagramm mit dem Finger', diagrammFinger);
 await pruefung('Barrierefreiheit', barrierefreiheit);
 await pruefung('Barrierefreiheit dunkel', barrierefreiheit, { ...HANDY, colorScheme: 'dark' });
+await pruefung('Foto-Scan', fotoScan);
+// Die dunkle Fassung nur mit nachgebautem Konto-Server: Jedes Wegwerf-Konto zählt bei der echten Registrierung mit (5 je Stunde).
+if (!KONTO_ECHT) await pruefung('Foto-Scan dunkel', fotoScan, { ...HANDY, colorScheme: 'dark' });
 await pruefung('Konto: zwei Geräte', kontoZweiGeraete);
 await pruefung('Konto: erste Begegnung', kontoBegegnung);
 if (process.env.ARCA_DATEI && LIVE) await pruefung('Echter Export', echterExport);

@@ -3,7 +3,7 @@
 //              danach „Netz zuerst“ (Updates kommen sofort an, ohne Netz hilft der Cache).
 // Kartenbilder: „Cache zuerst“ (ändern sich nie, sparen Daten); gemerkt werden nur erfolgreich geladene Bilder.
 //              Gesucht wird auch im Lager der eigenen Karten, das die App selbst füllt.
-const APP = 'kartenmappe-app-v12';
+const APP = 'kartenmappe-app-v13';
 const BILDER = 'kartenmappe-bilder-v2';
 const MAX_BILDER = 1500;
 const EIGENE = 'kartenmappe-eigene-bilder-v1'; // Bilder der eigenen Karten (js/daten/bildlager.js), wird nicht verdrängt
@@ -28,6 +28,7 @@ const GRUNDAUSSTATTUNG = [
   'js/ansicht/konto.js',
   'js/ansicht/mehr.js',
   'js/ansicht/sammlung.js',
+  'js/ansicht/scan.js',
   'js/ansicht/sets.js',
   'js/ansicht/suche.js',
   'js/ansicht/wert.js',
@@ -39,6 +40,7 @@ const GRUNDAUSSTATTUNG = [
   'js/daten/kuerzel.js',
   'js/daten/varianten-tabelle.js',
   'js/daten/preisgedaechtnis.js',
+  'js/daten/scan.js',
   'js/daten/speicher.js',
   'js/daten/wolke.js',
   'js/logik/abgleich-ablauf.js',
@@ -47,6 +49,7 @@ const GRUNDAUSSTATTUNG = [
   'js/logik/filter.js',
   'js/logik/import.js',
   'js/logik/preise.js',
+  'js/logik/scan.js',
   'js/logik/sammlung.js',
   'js/logik/suche.js',
   'js/logik/tabelle.js',
