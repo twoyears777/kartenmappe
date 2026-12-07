@@ -314,6 +314,21 @@ export function setzeAnzahl(stand, info, variante, n, jetzt = Date.now()) {
   return stand;
 }
 
+// Erinnerung an eine Sicherungsdatei: nur, wenn die Sammlung allein auf diesem Gerät liegt (nicht angemeldet), nicht
+// leer ist und seit 30 Tagen keine Sicherungsdatei gespeichert wurde. Gezählt wird ab dem Tag, an dem dieses Gerät die
+// Sammlung zum ersten Mal ohne Sicherung gesehen hat (beginn) – nicht ab dem Kaufdatum importierter Karten.
+// Nach „Später“ (erinnert) ist eine Woche Ruhe. Zeiten in der Zukunft (verstellte Uhr) zählen nicht als Aufschub.
+export const ERINNERUNG_TAGE = 30;
+export const ERINNERUNG_PAUSE_TAGE = 7;
+const TAG = 86400000;
+export function sicherungFaellig({ stueck = 0, angemeldet = false, gesichert = 0, beginn = 0, erinnert = 0, jetzt = Date.now() } = {}) {
+  if (angemeldet || !(stueck > 0)) return false;
+  const frueher = (t) => (Number.isFinite(t) && t > 0 && t <= jetzt ? t : 0);
+  const seit = Math.max(frueher(gesichert), frueher(beginn));
+  if (!seit || jetzt - seit < ERINNERUNG_TAGE * TAG) return false;
+  return !frueher(erinnert) || jetzt - frueher(erinnert) >= ERINNERUNG_PAUSE_TAGE * TAG;
+}
+
 // „Rückgängig“ nach einem „−“ oder dem Entfernen einer Angabe: stellt die Karte so wieder her, wie sie im
 // Schnappschuss (einer Kopie von stand.karten[id] von vor dem Schritt) war – Mengen, Angaben zu einzelnen Exemplaren
 // und, falls die Karte ganz entfernt war, auch ihre Etiketten. Das ist eine neue Handlung von jetzt (frische Stempel),

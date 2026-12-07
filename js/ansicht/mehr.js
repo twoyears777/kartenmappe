@@ -4,7 +4,7 @@ import { holeStand, exportieren, ersetzen, leeren, importieren, holeVorherListe,
 import { kennzahlen, ergaenzen, unvollstaendige, istNeuer, kenntEtiketten, inhalt } from '../logik/sammlung.js';
 import { arcaLesen } from '../logik/import.js';
 import { esc, melden, datumKurz } from './hilfen.js';
-import { fehlerProtokoll, geladeneVersion } from '../wache.js';
+import { fehlerProtokoll, geladeneVersion, speicherDauerhaft, beiDauerhaft } from '../wache.js';
 import * as kontoBereich from './konto.js';
 import { holeStatus } from '../abgleich-dienst.js';
 import { groesse as gedaechtnisGroesse } from '../daten/preisgedaechtnis.js';
@@ -55,6 +55,7 @@ function zeichnen() {
       <h2>Sicherungsdatei</h2>
       <p>${angemeldet ? 'Deine Sammlung wird im Konto gesichert. Eine Sicherungsdatei ist zusätzlich möglich, z. B. zum Aufheben außerhalb der App.' : 'Deine Sammlung liegt nur auf diesem Gerät. Melde dich oben an oder speichere regelmäßig eine Sicherungsdatei, damit nichts verloren geht.'}</p>
       <p class="klein">${stueck ? (gesichert ? `Zuletzt als Datei exportiert: ${tage === 0 ? 'heute' : tage === 1 ? 'gestern' : 'vor ' + tage + ' Tagen'}.` : 'Du hast noch keine Sicherungsdatei gespeichert.') : ''}</p>
+      ${!angemeldet && stueck && speicherDauerhaft() === 'nein' ? `<p class="klein" id="nicht-dauerhaft">Dieser Browser sagt nicht zu, die Daten dauerhaft zu behalten: Er darf sie von selbst löschen, etwa wenn der Platz knapp wird oder du die Seite länger nicht öffnest. Sicherer ist es, die App zum Home-Bildschirm hinzuzufügen, dich anzumelden oder regelmäßig eine Sicherungsdatei zu speichern.</p>` : ''}
       <p><button class="knopf" id="export"${stueck ? '' : ' disabled'}>Sicherung speichern</button>
          <label class="knopf zweit">Sicherung einspielen<input type="file" id="import" accept="application/json,.json" hidden></label></p>
     </section>
@@ -98,6 +99,7 @@ function zeichnen() {
     });
   }
   beim('#export', 'click', sichern);
+  beim('#export-vorher', 'click', sichern);
   beim('#tabelle', 'click', tabelleSpeichern);
   beim('#import', 'change', einspielen);
   beim('#diagnose-kopieren', 'click', async () => {
@@ -132,7 +134,8 @@ function vorschauHtml(verschiedeneBisher) {
       ? `<button class="knopf" id="uebernehmen-ersetzen">Sammlung damit ersetzen</button><button class="knopf zweit" id="uebernehmen-hinzu">Zur Sammlung hinzufügen</button>`
       : `<button class="knopf" id="uebernehmen-ersetzen">Übernehmen</button>`}
       <button class="knopf zweit" id="vorschau-abbrechen">Abbrechen</button></p>
-    ${verschiedeneBisher ? `<p class="klein">Du hast schon ${verschiedeneBisher} verschiedene Karten. „Ersetzen“ tauscht sie gegen die Datei aus, „Hinzufügen“ zählt die Mengen aus der Datei dazu. Beides lässt sich danach hier zurücknehmen.${['aus', 'abgelaufen'].includes(holeStatus().art) ? '' : ' Du bist angemeldet: Die Änderung gilt auch im Konto und auf deinen anderen Geräten.'}</p>` : ''}`;
+    ${verschiedeneBisher ? `<p class="klein">Du hast schon ${verschiedeneBisher} verschiedene Karten. „Ersetzen“ tauscht sie gegen die Datei aus, „Hinzufügen“ zählt die Mengen aus der Datei dazu. Beides lässt sich danach hier zurücknehmen.${['aus', 'abgelaufen'].includes(holeStatus().art) ? '' : ' Du bist angemeldet: Die Änderung gilt auch im Konto und auf deinen anderen Geräten.'}</p>
+    ${['aus', 'abgelaufen'].includes(holeStatus().art) ? `<p class="klein">Deine jetzige Sammlung liegt nur auf diesem Gerät. <button class="knopf zweit" id="export-vorher">Vorher Sicherung speichern</button></p>` : ''}` : ''}`;
 }
 
 async function csvGewaehlt(e) {
@@ -207,7 +210,7 @@ function diagnose() {
     `Konto: ${holeStatus().art}${holeStatus().text ? ' (' + holeStatus().text + ')' : ''}`,
     `Preise zuletzt: ${stand.preiseStand ? new Date(stand.preiseStand).toISOString() : 'nie'}, Basis: ${preisbasis()}`,
     `Preisgedächtnis: ${gedaechtnisGroesse().karten} Karten, ${gedaechtnisGroesse().punkte} Punkte · Bilder auf dem Gerät: ${lagerZahl ?? '?'}`,
-    `Als App installiert: ${matchMedia('(display-mode: standalone)').matches || navigator.standalone === true ? 'ja' : 'nein'}, online: ${navigator.onLine}`,
+    `Als App installiert: ${matchMedia('(display-mode: standalone)').matches || navigator.standalone === true ? 'ja' : 'nein'}, online: ${navigator.onLine}, Speicher dauerhaft: ${speicherDauerhaft()}`,
     `Gerät: ${navigator.userAgent}`,
     `Fehler seit dem Öffnen: ${fehler.length ? '\n' + fehler.join('\n') : 'keine'}`,
   ].join('\n');
@@ -287,6 +290,7 @@ async function einspielen(e) {
 }
 
 kontoBereich.beiWechsel(() => aktualisieren());
+beiDauerhaft(() => aktualisieren()); // die Antwort des Browsers kommt erst kurz nach dem Start
 
 export function aktualisieren() {
   // Nicht neu zeichnen, während eine Import-Vorschau offen ist oder jemand im Konto-Formular tippt.

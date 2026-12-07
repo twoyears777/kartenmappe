@@ -180,6 +180,7 @@ select { flex: 0 1 auto; max-width: 52%; text-overflow: ellipsis; }
   background: var(--tinte); color: var(--grund); font-size: 0.9rem; border-bottom: 1px solid var(--grund);
 }
 .banner + .banner { padding-top: 10px; }
+.banner-knoepfe { flex: none; display: flex; flex-direction: column; gap: 6px; }
 .banner button {
   flex: none; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid currentColor;
   background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer;

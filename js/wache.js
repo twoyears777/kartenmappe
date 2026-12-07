@@ -1,8 +1,8 @@
 // Wache: fängt unerwartete Fehler ab, meldet Speicherprobleme und neue Versionen.
 import { banner, melden } from './ansicht/hilfen.js';
-import { holeSpeicherProblem, beiAenderung, startZustand } from './zustand.js';
+import { holeSpeicherProblem, beiAenderung, startZustand, erinnerungFaellig, erinnerungSpaeter, letzteSicherung } from './zustand.js';
 import { VERSION } from './version.js';
-import { beiStatus } from './abgleich-dienst.js';
+import { beiStatus, holeStatus } from './abgleich-dienst.js';
 
 const protokoll = [];
 let letztePruefung = 0;
@@ -48,6 +48,39 @@ function speicherPruefen() {
   );
 }
 
+// Behält der Browser die Daten dauerhaft? 'ja' | 'nein' | 'unbekannt' (ältere Browser, oder die Antwort steht noch aus).
+// Bei 'nein' darf er sie von selbst löschen, etwa wenn der Platz knapp wird oder die Seite lange nicht geöffnet wurde.
+let dauerhaft = 'unbekannt';
+export const speicherDauerhaft = () => dauerhaft;
+const dauerhaftHoerer = new Set();
+export function beiDauerhaft(h) {
+  dauerhaftHoerer.add(h);
+  return () => dauerhaftHoerer.delete(h);
+}
+async function dauerhaftErbitten() {
+  try {
+    const lagerung = navigator.storage;
+    if (!lagerung?.persist) return;
+    // Erst fragen, ob es schon gilt; die Bitte selbst kann je nach Browser eine Rückfrage auslösen oder still abgelehnt werden.
+    const ergebnis = (await lagerung.persisted?.()) || (await lagerung.persist());
+    dauerhaft = ergebnis ? 'ja' : 'nein';
+  } catch {
+    dauerhaft = 'unbekannt';
+  }
+  for (const h of dauerhaftHoerer) h(dauerhaft);
+}
+
+// Ohne Konto liegt die Sammlung nur auf diesem Gerät: nach 30 Tagen ohne Sicherungsdatei daran erinnern.
+function sicherungErinnern() {
+  const angemeldet = !['aus', 'abgelaufen'].includes(holeStatus().art);
+  if (!erinnerungFaellig(angemeldet)) return banner('sicherung', null);
+  banner('sicherung',
+    letzteSicherung()
+      ? 'Deine Sammlung liegt nur auf diesem Gerät, und die letzte Sicherungsdatei ist über 30 Tage alt.'
+      : 'Deine Sammlung liegt nur auf diesem Gerät. Speichere eine Sicherungsdatei oder melde dich an, damit nichts verloren geht.',
+    [{ text: 'Zu „Mehr“', tun: () => { erinnerungSpaeter(); location.hash = '#/mehr'; } }, { text: 'Später', tun: erinnerungSpaeter }]);
+}
+
 export function starten() {
   window.addEventListener('error', (e) => {
     // Fehler beim Laden von Bildern landen auch hier (ohne message) und sind kein App-Fehler.
@@ -76,8 +109,12 @@ export function starten() {
   beiStatus((s) => banner('konto', s.art === 'abgelaufen' ? 'Du bist abgemeldet. Bis du dich unter „Mehr“ neu anmeldest, wird die Sammlung nicht im Konto gesichert.' : null,
     s.art === 'abgelaufen' ? { text: 'Zu „Mehr“', tun: () => { location.hash = '#/mehr'; } } : undefined));
 
-  // Den Browser bitten, die Daten nicht von selbst zu löschen (wirkt je nach Browser).
-  navigator.storage?.persist?.().catch(() => {});
+  // Den Browser bitten, die Daten nicht von selbst zu löschen (wirkt je nach Browser); das Ergebnis steht unter „Mehr“.
+  dauerhaftErbitten();
+
+  sicherungErinnern();
+  beiAenderung(sicherungErinnern);
+  beiStatus(sicherungErinnern);
 
   aufNeueVersionPruefen(true);
   document.addEventListener('visibilitychange', () => {

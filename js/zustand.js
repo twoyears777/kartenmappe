@@ -1,5 +1,5 @@
 // Zentraler Zustand: Sammlung laden, ändern, speichern, Ansichten benachrichtigen.
-import { merkmalSetzen, etikettHinzu, etikettWeg, karteWiederherstellen, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, veralteteNormale, ersetzeStand } from './logik/sammlung.js';
+import { merkmalSetzen, etikettHinzu, etikettWeg, karteWiederherstellen, sicherungFaellig, kennzahlen, ergaenzen, setzeAnzahl, aktualisiereKarte, standardVariante, einfuegen, leererStand, unvollstaendige, veralteteNormale, ersetzeStand } from './logik/sammlung.js';
 import { zusammenfuehren } from './logik/abgleich.js';
 import { vorErsterBegegnung } from './logik/abgleich-ablauf.js';
 import { preisAusApi, verlaufEintragen, datumHeute } from './logik/preise.js';
@@ -432,17 +432,37 @@ export function exportieren() {
   return JSON.stringify({ app: 'kartenmappe', exportiert: new Date().toISOString(), ...stand }, null, 1);
 }
 
-export function sicherungGespeichert() {
+// Kleine Merkzettel fürs Erinnern an eine Sicherungsdatei (nur dieses Gerät, keine Sammlungsdaten).
+const MERK = { gesichert: 'kartenmappe_export_zeit', beginn: 'kartenmappe_ohne_sicherung_seit', erinnert: 'kartenmappe_erinnert' };
+function merkLesen(name) {
   try {
-    lager.setItem('kartenmappe_export_zeit', String(Date.now()));
-  } catch { /* nur eine Erinnerungshilfe */ }
-}
-export function letzteSicherung() {
-  try {
-    return Number(lager.getItem('kartenmappe_export_zeit')) || 0;
+    return Number(lager.getItem(MERK[name])) || 0;
   } catch {
     return 0;
   }
+}
+function merkSetzen(name, wert = Date.now()) {
+  try {
+    lager.setItem(MERK[name], String(wert));
+  } catch { /* nur eine Erinnerungshilfe */ }
+}
+
+export function sicherungGespeichert() {
+  merkSetzen('gesichert');
+  melden(); // der Hinweis „lange nicht gesichert“ kann weg
+}
+export const letzteSicherung = () => merkLesen('gesichert');
+
+// Soll an eine Sicherungsdatei erinnert werden? Beim ersten Mal mit Karten beginnt die Frist (30 Tage) zu laufen.
+export function erinnerungFaellig(angemeldet, jetzt = Date.now()) {
+  const { stueck } = kennzahlen(stand);
+  if (!stueck || istNurZumAnsehen()) return false;
+  if (!merkLesen('beginn')) merkSetzen('beginn', jetzt);
+  return sicherungFaellig({ stueck, angemeldet, gesichert: merkLesen('gesichert'), beginn: merkLesen('beginn'), erinnert: merkLesen('erinnert'), jetzt });
+}
+export function erinnerungSpaeter() {
+  merkSetzen('erinnert');
+  melden();
 }
 
 export const speicherBelegung = () => speicher.belegung(lager);

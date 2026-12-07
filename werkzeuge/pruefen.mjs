@@ -373,8 +373,16 @@ async function importPruefen(seite, bild) {
 }
 
 // ---------- 3. Sicherungsdatei: speichern, löschen, einspielen ----------
-async function sicherungPruefen(seite) {
+async function sicherungPruefen(seite, bild) {
   dialoge(seite);
+  // Ob der Browser die Daten dauerhaft behält, bestimmt hier die Prüfung (ein Merkzettel im Speicher).
+  await seite.addInitScript(() => {
+    const antwort = async () => localStorage.getItem('pruef_dauerhaft') === 'ja';
+    try {
+      Object.defineProperty(navigator.storage, 'persist', { value: antwort, configurable: true });
+      Object.defineProperty(navigator.storage, 'persisted', { value: antwort, configurable: true });
+    } catch { /* dann gilt, was der Browser sagt */ }
+  });
   await seite.goto(URL_APP + '#/mehr');
   await seite.setInputFiles('#csv', 'tests/muster/arca-beispiel.csv');
   await seite.click('#uebernehmen-ersetzen');
@@ -406,6 +414,72 @@ async function sicherungPruefen(seite) {
     assert.deepEqual(nachher.karten[id].merkmale, vorher.karten[id].merkmale);
     assert.deepEqual(nachher.karten[id].preis, vorher.karten[id].preis);
   }
+
+  // Erinnerung ohne Konto: erst nach 30 Tagen ohne Sicherungsdatei, nach „Später“ eine Woche Ruhe.
+  const TAG = 86400000;
+  const erinnerung = seite.locator('.banner[data-kennung="sicherung"]');
+  const merk = (werte) => seite.evaluate((w) => {
+    for (const [k, v] of Object.entries(w)) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, String(v));
+  }, werte);
+  const neuLaden = async () => { await seite.reload(); await seite.waitForSelector('#export'); };
+  assert.equal(await erinnerung.count(), 0, 'heute gesichert: kein Hinweis');
+  assert.ok(Number(await seite.evaluate(() => localStorage.getItem('kartenmappe_ohne_sicherung_seit'))) > Date.now() - 600000, 'die Frist läuft, seit Karten da sind');
+  await merk({ kartenmappe_export_zeit: Date.now() - 29 * TAG, kartenmappe_ohne_sicherung_seit: Date.now() - 60 * TAG });
+  await neuLaden();
+  assert.equal(await erinnerung.count(), 0, '29 Tage: noch kein Hinweis');
+  await merk({ kartenmappe_export_zeit: Date.now() - 31 * TAG });
+  await neuLaden();
+  await erinnerung.waitFor();
+  assert.match(await erinnerung.textContent(), /nur auf diesem Gerät.*über 30 Tage alt/);
+  assert.deepEqual(await erinnerung.locator('button').allTextContents(), ['Zu „Mehr“', 'Später']);
+  await bild('sicherung-erinnerung');
+  await erinnerung.locator('button', { hasText: 'Später' }).click();
+  assert.equal(await erinnerung.count(), 0);
+  await neuLaden();
+  assert.equal(await erinnerung.count(), 0, 'nach „Später“ bleibt eine Woche Ruhe');
+  await merk({ kartenmappe_erinnert: Date.now() - 8 * TAG, kartenmappe_export_zeit: null });
+  await seite.goto(URL_APP + '#/sammlung');
+  await seite.reload();
+  await erinnerung.waitFor();
+  assert.match(await erinnerung.textContent(), /Speichere eine Sicherungsdatei oder melde dich an/);
+  await erinnerung.locator('button', { hasText: 'Mehr' }).click();
+  await seite.waitForSelector('#export');
+  assert.equal(await erinnerung.count(), 0, 'der Weg zu „Mehr“ räumt den Hinweis weg');
+  assert.match(await text(seite, 'main'), /Du hast noch keine Sicherungsdatei gespeichert/);
+  // Sichern beendet die Erinnerung sofort.
+  await merk({ kartenmappe_erinnert: Date.now() - 8 * TAG });
+  await neuLaden();
+  await erinnerung.waitFor();
+  await Promise.all([seite.waitForEvent('download'), seite.click('#export')]);
+  await warteBis(seite, () => !document.querySelector('.banner[data-kennung="sicherung"]'), null, 5000, 'Hinweis verschwindet nach dem Sichern');
+  // Leere Sammlung: nie ein Hinweis, auch wenn die Merkzettel alt sind.
+  await merk({ kartenmappe_export_zeit: Date.now() - 90 * TAG, kartenmappe_erinnert: null });
+  await neuLaden();
+  await erinnerung.waitFor();
+  await seite.click('#leeren');
+  await warteBis(seite, () => !document.querySelector('.banner[data-kennung="sicherung"]'), null, 5000, 'leere Sammlung: kein Hinweis');
+  await seite.click('#zurueck');
+  await erinnerung.waitFor();
+  await erinnerung.locator('button', { hasText: 'Später' }).click();
+
+  // Vor dem Ersetzen durch einen Import: ohne Konto bietet die Vorschau an, vorher eine Sicherungsdatei zu speichern.
+  await seite.setInputFiles('#csv', 'tests/muster/arca-beispiel.csv');
+  await seite.waitForSelector('#export-vorher');
+  const [vorab] = await Promise.all([seite.waitForEvent('download'), seite.click('#export-vorher')]);
+  assert.equal(Object.keys(JSON.parse(await readFile(await vorab.path(), 'utf8')).karten).length, 6);
+  await seite.waitForSelector('#uebernehmen-ersetzen'); // die Vorschau steht noch
+  await bild('import-vorher-sichern');
+  await seite.click('#vorschau-abbrechen');
+
+  // Sagt der Browser nicht zu, die Daten dauerhaft zu behalten, steht das (ohne Konto) bei der Sicherungsdatei.
+  await seite.waitForSelector('#nicht-dauerhaft');
+  assert.match(await text(seite, '#nicht-dauerhaft'), /darf sie von selbst löschen.*Home-Bildschirm/);
+  assert.match(await seite.locator('#diagnose').textContent(), /Speicher dauerhaft: nein/);
+  await bild('speicher-nicht-dauerhaft');
+  await merk({ pruef_dauerhaft: 'ja' });
+  await neuLaden();
+  await warteBis(seite, () => /Speicher dauerhaft: ja/.test(document.querySelector('#diagnose')?.textContent || ''), null, 5000, 'Antwort des Browsers');
+  assert.equal(await seite.locator('#nicht-dauerhaft').count(), 0);
 }
 
 // ---------- 4. Beschädigter Speicher ----------

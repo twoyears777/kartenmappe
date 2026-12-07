@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stempel, merkmalSetzen, ersetzeStand, unvollstaendige, veralteteNormale, leererStand, ergaenzen, setzeAnzahl, aktualisiereKarte, einfuegen, anzahl, kennzahlen, fortschrittJeSet, standardVariante, angeboteneVarianten, weitereVarianten, merkmalPruefen, setIdAusKartenId,
-  FORMAT, istNeuer, etikettPruefen, etikettenPruefen, etikettenSetzen, etikettHinzu, etikettWeg, alleEtiketten, etikettVorschlaege, ETIKETT_LAENGE, ETIKETTEN_JE_KARTE, gueltigeId, ID_LAENGE, inhalt, karteWiederherstellen } from '../js/logik/sammlung.js';
+  FORMAT, istNeuer, etikettPruefen, etikettenPruefen, etikettenSetzen, etikettHinzu, etikettWeg, alleEtiketten, etikettVorschlaege, ETIKETT_LAENGE, ETIKETTEN_JE_KARTE, gueltigeId, ID_LAENGE, inhalt, karteWiederherstellen, sicherungFaellig, ERINNERUNG_TAGE, ERINNERUNG_PAUSE_TAGE } from '../js/logik/sammlung.js';
 
 const glurak = { id: 'sv03.5-006', name: 'Glurak-ex', nr: '006', setId: 'sv03.5', setName: '151', verfuegbar: ['holo'] };
 const bisasam = { id: 'sv03.5-001', name: 'Bisasam', nr: '001', setId: 'sv03.5', setName: '151', verfuegbar: ['normal', 'reverse'] };
@@ -689,4 +689,28 @@ test('Rückgängig: Unsinn als Schnappschuss ändert nichts; eine inzwischen neu
   assert.equal(karteWiederherstellen(s, { id: bisasam.id, name: 'Bisasam', varianten: { normal: 1, gold: 5 }, fremd: '<b>' }, 3001), true);
   assert.deepEqual(s.karten[bisasam.id].varianten, { normal: 1 });
   assert.equal(s.karten[bisasam.id].fremd, undefined);
+});
+
+test('Erinnerung an eine Sicherungsdatei: nur ohne Konto, mit Karten, nach 30 Tagen – und nach „Später“ erst eine Woche danach wieder', () => {
+  const TAG = 86400000;
+  const J = 1_800_000_000_000;
+  const f = (x) => sicherungFaellig({ stueck: 5, jetzt: J, ...x });
+  assert.equal(ERINNERUNG_TAGE, 30);
+  assert.equal(ERINNERUNG_PAUSE_TAGE, 7);
+  assert.equal(f({ beginn: J - 31 * TAG }), true, 'nie gesichert, Sammlung seit 31 Tagen auf dem Gerät');
+  assert.equal(f({ beginn: J - 29 * TAG }), false, 'noch keine 30 Tage');
+  assert.equal(f({ beginn: J - 30 * TAG }), true, 'genau 30 Tage');
+  assert.equal(f({ beginn: J - 400 * TAG, gesichert: J - 3 * TAG }), false, 'vor drei Tagen gesichert');
+  assert.equal(f({ beginn: J - 400 * TAG, gesichert: J - 45 * TAG }), true, 'Sicherung ist alt');
+  assert.equal(f({ beginn: J - 400 * TAG, angemeldet: true }), false, 'mit Konto nie');
+  assert.equal(sicherungFaellig({ stueck: 0, beginn: J - 400 * TAG, jetzt: J }), false, 'leere Sammlung nie');
+  assert.equal(f({ beginn: 0 }), false, 'Frist läuft noch nicht');
+  assert.equal(f({ beginn: J - 40 * TAG, erinnert: J - 2 * TAG }), false, '„Später“ vor zwei Tagen');
+  assert.equal(f({ beginn: J - 40 * TAG, erinnert: J - 7 * TAG }), true, 'eine Woche nach „Später“ wieder');
+  // Verstellte Uhr: Zeiten in der Zukunft schieben nichts auf (sonst käme die Erinnerung nie wieder) …
+  assert.equal(f({ beginn: J - 40 * TAG, erinnert: J + 900 * TAG }), true);
+  assert.equal(f({ beginn: J - 40 * TAG, gesichert: J + 900 * TAG }), true);
+  // … und Unsinn in den Merkzetteln lässt nichts abstürzen.
+  assert.equal(f({ beginn: NaN, gesichert: -5, erinnert: Infinity }), false);
+  assert.equal(sicherungFaellig(), false);
 });

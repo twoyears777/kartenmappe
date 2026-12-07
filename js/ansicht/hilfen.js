@@ -250,13 +250,17 @@ export function banner(kennung, text, aktion) {
   const span = document.createElement('span');
   span.textContent = text;
   el.append(span);
-  if (aktion) {
+  // aktion: { text, tun } oder eine Liste davon (höchstens zwei, sonst wird es auf dem Handy eng)
+  const knoepfe = document.createElement('span');
+  knoepfe.className = 'banner-knoepfe';
+  for (const a of [aktion].flat().filter(Boolean).slice(0, 2)) {
     const knopf = document.createElement('button');
     knopf.type = 'button';
-    knopf.textContent = aktion.text;
-    knopf.addEventListener('click', aktion.tun);
-    el.append(knopf);
+    knopf.textContent = a.text;
+    knopf.addEventListener('click', a.tun);
+    knoepfe.append(knopf);
   }
+  if (knoepfe.childElementCount) el.append(knoepfe);
 }
 
 export function fehlerText(fehler) {
