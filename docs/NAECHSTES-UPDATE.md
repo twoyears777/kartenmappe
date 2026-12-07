@@ -15,7 +15,9 @@ Ziel: Karte fotografieren → App erkennt Name, Set, Nummer und (wenn sichtbar) 
 
 **Entscheidungen Lukas (6.12.2026):** Fotos dürfen dafür an Anthropic gehen. Neue Funktion auf dem Konto-Server „kartenmappe“ ist in Ordnung. Bezahlt wird aus dem monatlichen API-Guthaben seines Ultra-Abos (200 $/Monat, verfällt monatlich, ohne gekauftes Guthaben keine Abbuchung; Quelle: platform.claude.com/docs/en/about-claude/api-credits-for-subscribers).
 
-**Vorher von Lukas (Claude kann das nicht):**
+**Vorher von Lukas – erledigt am 7.12.2026:** Console-Organisation (Einzelperson) mit dem Ultra-Abo verknüpft, Organisationslimit 5 $/Monat, Workspace „Kartenmappe“ (Region USA, nicht änderbar), Schlüssel ohne Ablaufdatum (Lukas kann ihn in der Console jederzeit abschalten), Secret `ANTHROPIC_API_KEY` im Supabase-Projekt „kartenmappe“ angelegt. Offen: eigenes Workspace-Limit 5 $ gesetzt? (empfohlen, damit es bleibt, wenn das Organisationslimit später steigt).
+
+**Ursprüngliche Schritte:**
 1. claude.ai → Einstellungen → Abrechnung → „API credits“ → „Link organization“: Console-Organisation verknüpfen (gleiche E-Mail wie claude.ai; geht nur einmal, Ändern nur über den Support – lieber eine allgemeine Organisation, Projekte über Workspaces trennen).
 2. In der Console einen Workspace „Kartenmappe“ mit Ausgabengrenze (Vorschlag 5 $/Monat) und darin einen API-Schlüssel anlegen.
 3. Den Schlüssel selbst im Supabase-Projekt „kartenmappe“ als Secret `ANTHROPIC_API_KEY` eintragen (Dashboard → Edge Functions → Secrets). Nie in den Chat, nie ins Repo.
