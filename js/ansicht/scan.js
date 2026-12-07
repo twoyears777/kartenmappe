@@ -5,10 +5,10 @@
 import * as api from '../daten/api.js';
 import { konto } from '../abgleich-dienst.js';
 import { erstelleScan, fotoVorbereiten, kandidatenFinden, WIEDERHOLBAR } from '../daten/scan.js';
-import { scanHinweisGesehen, scanHinweisMerken } from '../daten/einstellungen.js';
+import { scanHinweisGesehen, scanHinweisMerken, scanQuoteMerken } from '../daten/einstellungen.js';
 import { holeStand, anzahlSetzen, hinzuMitVariante, einsWeniger, karteNachgeladen, vervollstaendigen } from '../zustand.js';
-import { anzahl, setIdAusKartenId, standardVariante, angeboteneVarianten, VARIANTEN_NAMEN } from '../logik/sammlung.js';
-import { suchbar, gelesenText, suchtext } from '../logik/scan.js';
+import { anzahl, setIdAusKartenId, angeboteneVarianten, VARIANTEN_NAMEN } from '../logik/sammlung.js';
+import { suchbar, gelesenText, suchtext, ausfuehrungVorschlag, erfahrungsZeile } from '../logik/scan.js';
 import { preisAusApi } from '../logik/preise.js';
 import { esc, bildHtml, fehlerText } from './hilfen.js';
 
@@ -18,6 +18,7 @@ let lauf = 0;          // zählt hoch, sobald ein neues Foto kommt oder das Blat
 let foto = null;       // { base64, vorschau } des letzten Fotos (für „Noch einmal versuchen“), nur solange das Blatt offen ist
 let z = { art: 'zu' }; // Zustand des Blatts, siehe zeichnen()
 let weitersuchen = () => {};
+let offen = null;      // Erfahrung zur zuletzt eingetragenen Karte (vorgeschlagene und gewählte Ausführung), noch nicht gemeldet
 let vorherFokus = null;
 
 const KAMERA = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.6-2.4h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.2" r="3.6"/></svg>`;
@@ -100,6 +101,10 @@ export function einrichten({ beimWeitersuchen } = {}) {
     bild.dataset.ersatz = rest.slice(1).join(' ');
     bild.src = rest[0];
   }, true);
+  // App verlassen, während „Eingetragen“ noch dasteht: Die Erfahrung trotzdem melden.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') erfahrungMelden();
+  });
   // „Zurück“ oder ein Seitenwechsel schließt das Blatt.
   window.addEventListener('hashchange', () => {
     if (z.art !== 'zu') schliessen();
@@ -125,6 +130,7 @@ function oeffnen(neu) {
 
 function schliessen() {
   lauf += 1;
+  erfahrungMelden();
   if (foto) URL.revokeObjectURL(foto.vorschau);
   foto = null;
   z = { art: 'zu' };
@@ -147,6 +153,7 @@ function setze(neu) {
 
 async function verarbeiten(datei) {
   const nr = ++lauf;
+  erfahrungMelden();
   if (foto) URL.revokeObjectURL(foto.vorschau);
   foto = null;
   // Inzwischen abgemeldet (z. B. in einem anderen Fenster): ohne Konto gibt es nichts zu erkennen.
@@ -175,7 +182,8 @@ async function erkennenUndSuchen(nr) {
     return;
   }
   if (nr !== lauf) return;
-  const { erkannt, rest } = antwort;
+  const { erkannt, rest, erfahrung } = antwort;
+  scanQuoteMerken(konto.sitzung()?.nutzer, erfahrung);
   if (!erkannt || !erkannt.istKarte) return setze({ art: 'nichts', grund: 'keineKarte', erkannt, rest });
   if (!suchbar(erkannt)) return setze({ art: 'nichts', grund: 'unlesbar', erkannt, rest });
   setze({ art: 'laeuft', schritt: 'suchen', erkannt });
@@ -188,7 +196,7 @@ async function erkennenUndSuchen(nr) {
   }
   if (nr !== lauf) return;
   if (!ergebnis.liste.length) return setze({ art: 'nichts', grund: 'nichtGefunden', erkannt, rest });
-  z = { art: 'auswahl', erkannt, rest, liste: ergebnis.liste };
+  z = { art: 'auswahl', erkannt, rest, erfahrung, liste: ergebnis.liste };
   if (ergebnis.eindeutig) return waehlen(0);
   zeichnen();
 }
@@ -197,7 +205,7 @@ async function erkennenUndSuchen(nr) {
 async function waehlen(i) {
   if (!z.liste?.[i]) return;
   const nr = lauf;
-  const basis = { art: 'ergebnis', erkannt: z.erkannt, rest: z.rest, liste: z.liste, wahl: i };
+  const basis = { art: 'ergebnis', erkannt: z.erkannt, rest: z.rest, erfahrung: z.erfahrung, liste: z.liste, wahl: i };
   setze({ ...basis, voll: null, laedt: true, variante: null });
   let voll = null;
   try {
@@ -207,22 +215,36 @@ async function waehlen(i) {
   setze({ ...z, voll, laedt: false });
 }
 
-// Was es von der gezeigten Karte gibt (soweit bekannt) und welche Ausführung gerade gewählt ist.
+// Was es von der gezeigten Karte gibt (soweit bekannt), welche Ausführung die App vorschlägt und welche gewählt ist.
+// Gibt es mehrere, entscheidet das Foto – oder die Erfahrung aus früheren Scans (siehe ausfuehrungVorschlag).
 function ausfuehrungen() {
   const k = z.liste[z.wahl].karte;
   const eigene = holeStand().karten[k.id];
   const bekannt = (z.voll && api.infoAusApi(z.voll).verfuegbar) || (eigene?.verfuegbar?.length ? eigene.verfuegbar : api.tabellenVarianten(k.id)) || [];
   const angeboten = angeboteneVarianten(bekannt, eigene);
-  const gewaehlt = angeboten.includes(z.variante) ? z.variante : standardVariante(bekannt.length ? bekannt : angeboten);
-  return { angeboten, gewaehlt, eigene };
+  const vorschlag = ausfuehrungVorschlag(angeboten, z.erkannt, z.erfahrung, bekannt);
+  const gewaehlt = angeboten.includes(z.variante) ? z.variante : vorschlag.variante;
+  return { bekannt, angeboten, vorschlag, gewaehlt, eigene };
+}
+
+// Meldet dem Konto-Server, welche Ausführung vorgeschlagen und welche eingetragen wurde (nur Text, kein Foto).
+// Erst wenn feststeht, dass der Eintrag bleibt: beim Schließen, beim nächsten Foto oder beim Verlassen der App –
+// nach „Rückgängig“ gibt es nichts zu melden. (Wer die App verlässt, zurückkommt und dann erst „Rückgängig“ wählt,
+// hinterlässt eine Zeile zu viel. Das ist selten und fällt gegen die Mehrheit der übrigen nicht ins Gewicht.)
+function erfahrungMelden() {
+  if (!offen) return;
+  const zeile = offen;
+  offen = null;
+  scan.rueckmelden(zeile); // scheitert still, es ist nur eine Zugabe
 }
 
 function eintragen() {
   if (z.art !== 'ergebnis' || z.laedt) return;
   const k = z.liste[z.wahl].karte;
-  const { gewaehlt, eigene } = ausfuehrungen();
+  const { bekannt, angeboten, vorschlag, gewaehlt, eigene } = ausfuehrungen();
   const bisher = eigene?.varianten[gewaehlt] || 0;
   if (bisher >= 999) return;
+  offen = erfahrungsZeile({ karteId: k.id, selten: z.voll?.rarity, bekannt, angeboten, erkannt: z.erkannt, vorschlag, richtig: gewaehlt });
   if (z.voll) {
     anzahlSetzen({ ...api.infoAusApi(z.voll), preis: preisAusApi(z.voll.pricing) }, gewaehlt, bisher + 1);
     karteNachgeladen(z.voll); // Preis ins Preisgedächtnis, Stammdaten einer schon vorhandenen Karte auffrischen
@@ -238,6 +260,7 @@ function eintragen() {
 // „Rückgängig“ nach dem Eintragen: ein Exemplar weniger und zurück zur Karte (z. B. um die Ausführung zu ändern).
 function zuruecknehmen() {
   if (z.art !== 'eingetragen') return;
+  offen = null;
   einsWeniger(z.liste[z.wahl].karte.id, z.variante);
   setze({ ...z, art: 'ergebnis' });
 }
@@ -285,7 +308,7 @@ function inhalt() {
     case 'hinweis':
       return `${titel('Karte per Foto erkennen')}
         <p>Fotografiere eine Karte von vorn – möglichst gerade und so, dass die ganze Karte im Bild ist. Die App liest Name und Nummer ab und zeigt dir die passende Karte. Eingetragen wird erst, wenn du bestätigst.</p>
-        <p class="klein">Wohin das Foto geht: Zum Erkennen wird es über den Konto-Server der Kartenmappe an Anthropic geschickt (Anbieter des KI-Modells Claude, USA). Die Kartenmappe speichert das Foto nicht. Fotografiere deshalb nur die Karte.</p>
+        <p class="klein">Wohin das Foto geht: Zum Erkennen wird es über den Konto-Server der Kartenmappe an Anthropic geschickt (Anbieter des KI-Modells Claude, USA). Die Kartenmappe speichert das Foto nicht. Fotografiere deshalb nur die Karte. Im Konto gemerkt wird nur, welche Ausführung (Normal, Holo, Reverse) vorgeschlagen und welche eingetragen wurde – daraus lernt der Vorschlag.</p>
         <p><label class="knopf" for="scan-kamera" role="button" tabindex="0" data-foto data-hinweis-ok>Verstanden – Foto machen</label> <button class="knopf zweit" data-zu>Abbrechen</button></p>`;
     case 'laeuft':
       return `${titel(SCHRITTE[z.schritt], true)}
@@ -293,7 +316,14 @@ function inhalt() {
         <p class="mitte"><button class="knopf zweit" data-zu>Abbrechen</button></p>`;
     case 'ergebnis': {
       const k = z.liste[z.wahl].karte;
-      const { angeboten, gewaehlt, eigene } = ausfuehrungen();
+      const { angeboten, vorschlag, gewaehlt, eigene } = ausfuehrungen();
+      const vorgeschlagen = VARIANTEN_NAMEN[vorschlag.variante];
+      const warum = {
+        gesehen: `Nach dem Foto vorgeschlagen: ${vorgeschlagen}. Stimmt das nicht, tippe die richtige an.`,
+        glanz: `Nach dem Foto vorgeschlagen: ${vorgeschlagen}. Stimmt das nicht, tippe die richtige an.`,
+        erfahrung: `Nach deinen bisherigen Scans vorgeschlagen: ${vorgeschlagen}. Stimmt das nicht, tippe die richtige an.`,
+        standard: 'Die Ausführung war auf dem Foto nicht zu erkennen. Bitte prüfen.',
+      }[vorschlag.grund] || '';
       const name = z.voll?.name || k.name;
       const offiziell = api.holeVerzeichnis()[setIdAusKartenId(k.id)]?.offiziell || 0;
       const voll999 = (eigene?.varianten[gewaehlt] || 0) >= 999;
@@ -302,7 +332,8 @@ function inhalt() {
         <p class="klein">${esc(z.voll?.set?.name || setName(k))} · Nr. ${esc(k.localId)}${offiziell ? '/' + offiziell : ''}${z.voll?.rarity ? ' · ' + esc(z.voll.rarity) : ''}</p>
         ${eigene ? `<p class="klein">Schon in deiner Sammlung: ${anzahl(eigene)}×</p>` : ''}
         ${z.laedt ? '<p class="klein">Lade Ausführungen …</p>' : `<h3 id="scan-ausfuehrung">Ausführung</h3>
-        <div class="wahl" role="group" aria-labelledby="scan-ausfuehrung">${angeboten.map((v) => `<button data-variante="${v}" aria-pressed="${v === gewaehlt}">${VARIANTEN_NAMEN[v]}</button>`).join('')}</div>`}
+        <div class="wahl" role="group" aria-labelledby="scan-ausfuehrung"${warum ? ' aria-describedby="scan-warum"' : ''}>${angeboten.map((v) => `<button data-variante="${v}" aria-pressed="${v === gewaehlt}">${VARIANTEN_NAMEN[v]}</button>`).join('')}</div>
+        ${warum ? `<p class="klein" id="scan-warum">${warum}</p>` : ''}`}
         <p><button class="knopf" data-eintragen${z.laedt || voll999 ? ' disabled' : ''}>Eintragen</button> ${fotoKnopf('Neues Foto', 'knopf zweit')}</p>
         <p><button class="textknopf" data-andere>Das ist eine andere Karte</button></p>
         ${gelesenZeile()}`;

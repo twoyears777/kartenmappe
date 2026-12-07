@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { erkanntPruefen, suchbar, suchwort, nameAehnlich, kandidatenOrdnen, zielGroesse, gelesenText, suchtext, HOECHSTENS } from '../js/logik/scan.js';
+import { erkanntPruefen, suchbar, suchwort, nameAehnlich, kandidatenOrdnen, zielGroesse, gelesenText, suchtext, HOECHSTENS, gesehenKode, erfahrungPruefen, ausfuehrungVorschlag, erfahrungsZeile } from '../js/logik/scan.js';
+import { zusammenfassen } from '../supabase/functions/karte-erkennen/erfahrung.js';
 import { erstelleScan, kandidatenFinden, ScanFehler } from '../js/daten/scan.js';
 import { KontoFehler } from '../js/daten/konto.js';
 
 const gut = { istKarte: true, name: 'Glurak ex', setKuerzel: 'MEW', nummer: '006', gesamt: '165', sprache: 'de', sicher: 'hoch', problem: 'keins' };
 
 test('erkanntPruefen: übernimmt eine saubere Antwort', () => {
-  assert.deepEqual(erkanntPruefen(gut), { istKarte: true, name: 'Glurak ex', kuerzel: 'MEW', nummer: '006', gesamt: 165, sprache: 'de', sicher: 'hoch', problem: 'keins' });
+  assert.deepEqual(erkanntPruefen(gut), { istKarte: true, name: 'Glurak ex', kuerzel: 'MEW', nummer: '006', gesamt: 165, sprache: 'de', sicher: 'hoch', problem: 'keins', ausfuehrung: 'unklar', glanzBild: 'unklar', glanzRest: 'unklar' });
+  const mit = erkanntPruefen({ ...gut, ausfuehrung: 'reverse', glanzBild: 'nein', glanzRest: 'ja' });
+  assert.deepEqual([mit.ausfuehrung, mit.glanzBild, mit.glanzRest], ['reverse', 'nein', 'ja']);
+  const schief = erkanntPruefen({ ...gut, ausfuehrung: 'gold', glanzBild: true, glanzRest: 'vielleicht' });
+  assert.deepEqual([schief.ausfuehrung, schief.glanzBild, schief.glanzRest], ['unklar', 'unklar', 'unklar'], 'Unbekanntes zählt als unklar');
 });
 
 test('erkanntPruefen: räumt auf, was ein Sprachmodell daneben schreiben kann', () => {
@@ -242,6 +247,7 @@ function konto(antworten) {
   const rufe = [];
   return {
     rufe,
+    sitzung: () => ({ nutzer: 'n1' }),
     async mitZugang(pfad, optionen) {
       rufe.push([pfad, optionen]);
       const a = antworten.shift();
@@ -263,7 +269,7 @@ test('erkennen: schickt das Foto an karte-erkennen und prüft die Antwort', asyn
 
 test('erkennen: nichts abgelesen → erkannt null; fehlender Rest → null', async () => {
   const k = konto([{ status: 200, daten: { ok: true, erkannt: null, grund: 'abgelehnt' } }]);
-  assert.deepEqual(await erstelleScan(k).erkennen('QUJD'), { erkannt: null, rest: null });
+  assert.deepEqual(await erstelleScan(k).erkennen('QUJD'), { erkannt: null, rest: null, erfahrung: { gruppen: [], faelle: 0, treffer: 0 } });
 });
 
 test('erkennen: Fehler des Servers werden zu verständlichen Fehlerarten', async () => {
@@ -289,4 +295,159 @@ test('erkennen: Fehler des Servers werden zu verständlichen Fehlerarten', async
   for (const [antwort, art] of faelle) {
     await assert.rejects(erstelleScan(konto([antwort])).erkennen('QUJD'), (f) => f instanceof ScanFehler && f.art === art && f.message.length > 10, `${JSON.stringify(antwort)} → ${art}`);
   }
+});
+
+// ---------- Ausführung: Vorschlag und Lernen ----------
+const sieht = (ausfuehrung, glanzBild = 'unklar', glanzRest = 'unklar') => erkanntPruefen({ ...gut, ausfuehrung, glanzBild, glanzRest });
+const erf = (...gruppen) => erfahrungPruefen({ gruppen: gruppen.map(([v, g, r, n]) => ({ v, g, r, n })), faelle: 1, treffer: 1 });
+
+test('gesehenKode: drei Zeichen, Unbekanntes ist u', () => {
+  assert.equal(gesehenKode(sieht('reverse', 'nein', 'ja')), 'rnj');
+  assert.equal(gesehenKode(sieht('unklar')), 'uuu');
+  assert.equal(gesehenKode(null), 'uuu');
+  assert.equal(gesehenKode({ ausfuehrung: 'firstEdition', glanzBild: 'x' }), 'uuu');
+});
+
+test('ausfuehrungVorschlag: eine einzige Ausführung steht fest, egal was das Foto zeigt', () => {
+  assert.deepEqual(ausfuehrungVorschlag(['holo'], sieht('normal', 'nein', 'nein'), null), { variante: 'holo', grund: 'einzige' });
+  assert.deepEqual(ausfuehrungVorschlag([], sieht('holo'), null), { variante: 'normal', grund: 'einzige' });
+  // Auch viel Erfahrung ändert daran nichts
+  assert.equal(ausfuehrungVorschlag(['holo'], sieht('normal'), erf(['nr', 'nuu', 'reverse', 50])).variante, 'holo');
+});
+
+test('ausfuehrungVorschlag: bei mehreren entscheidet die Einschätzung des Modells', () => {
+  assert.deepEqual(ausfuehrungVorschlag(['normal', 'reverse'], sieht('reverse', 'nein', 'ja'), null), { variante: 'reverse', grund: 'gesehen' });
+  assert.deepEqual(ausfuehrungVorschlag(['normal', 'reverse'], sieht('normal', 'nein', 'nein'), null), { variante: 'normal', grund: 'gesehen' });
+  assert.deepEqual(ausfuehrungVorschlag(['holo', 'reverse'], sieht('holo', 'ja', 'nein'), null), { variante: 'holo', grund: 'gesehen' });
+});
+
+test('ausfuehrungVorschlag: passt die Einschätzung zu nichts Angebotenem, zählen die Glanz-Angaben', () => {
+  // „holo“ gibt es von dieser Karte nicht; Glanz um das Bild → Reverse
+  assert.deepEqual(ausfuehrungVorschlag(['normal', 'reverse'], sieht('holo', 'ja', 'ja'), null), { variante: 'reverse', grund: 'glanz' });
+  // „normal“ gibt es nicht; Glanz nur im Bild → Holo
+  assert.deepEqual(ausfuehrungVorschlag(['holo', 'reverse'], sieht('normal', 'ja', 'nein'), null), { variante: 'holo', grund: 'glanz' });
+  // unklar, aber nirgends Glanz → Normal
+  assert.deepEqual(ausfuehrungVorschlag(['normal', 'reverse'], sieht('unklar', 'nein', 'nein'), null), { variante: 'normal', grund: 'glanz' });
+});
+
+test('ausfuehrungVorschlag: nichts zu erkennen → die übliche Ausführung', () => {
+  assert.deepEqual(ausfuehrungVorschlag(['normal', 'reverse'], sieht('unklar'), null), { variante: 'normal', grund: 'standard' });
+  assert.deepEqual(ausfuehrungVorschlag(['holo', 'reverse'], sieht('unklar', 'unklar', 'nein'), null), { variante: 'holo', grund: 'standard' });
+  // Holo im Bild gesehen, aber Holo gibt es nicht und drumherum ist nichts → nicht raten
+  assert.deepEqual(ausfuehrungVorschlag(['normal', 'reverse'], sieht('holo', 'ja', 'nein'), null), { variante: 'normal', grund: 'standard' });
+  // Reihenfolge der Angabe ist egal; eine 1. Edition schlägt das Foto nie vor
+  assert.equal(ausfuehrungVorschlag(['firstEdition', 'holo'], sieht('unklar'), null).variante, 'holo');
+  // Was man nur besitzt, die Kartendatenbank aber nicht kennt, ist nicht die übliche Ausführung
+  assert.deepEqual(ausfuehrungVorschlag(['normal', 'reverse'], sieht('unklar'), null, ['reverse']), { variante: 'reverse', grund: 'standard' });
+  // Ohne Angaben zur Ausführung (ältere Antwort des Servers) bleibt es beim Üblichen
+  assert.deepEqual(ausfuehrungVorschlag(['normal', 'holo', 'reverse'], erkanntPruefen(gut), undefined), { variante: 'normal', grund: 'standard' });
+});
+
+test('ausfuehrungVorschlag: Erfahrung schlägt das Foto – aber erst mit genug Fällen und klarer Mehrheit', () => {
+  const foto = sieht('normal', 'nein', 'nein'); // Kode nnn
+  const wahl = ['normal', 'reverse'];
+  // zwei Fälle sind Zufall
+  assert.equal(ausfuehrungVorschlag(wahl, foto, erf(['nr', 'nnn', 'reverse', 2])).grund, 'gesehen');
+  // drei von drei: gilt
+  assert.deepEqual(ausfuehrungVorschlag(wahl, foto, erf(['nr', 'nnn', 'reverse', 3])), { variante: 'reverse', grund: 'erfahrung' });
+  // drei von fünf (60 %) ist keine klare Mehrheit
+  assert.equal(ausfuehrungVorschlag(wahl, foto, erf(['nr', 'nnn', 'reverse', 3], ['nr', 'nnn', 'normal', 2])).grund, 'gesehen');
+  // fünf von sieben (71 %) schon
+  assert.equal(ausfuehrungVorschlag(wahl, foto, erf(['nr', 'nnn', 'reverse', 5], ['nr', 'nnn', 'normal', 2])).variante, 'reverse');
+  // Erfahrung mit anderer Auswahl zählt nicht
+  assert.equal(ausfuehrungVorschlag(wahl, foto, erf(['hr', 'nnn', 'reverse', 30])).grund, 'gesehen');
+  // Erfahrung mit einer Ausführung, die es hier nicht gibt, zählt nicht
+  assert.equal(ausfuehrungVorschlag(wahl, foto, erf(['nr', 'nnn', 'holo', 9])).grund, 'gesehen');
+});
+
+test('ausfuehrungVorschlag: grobe Erfahrung (gleiche Einschätzung, andere Glanz-Angaben) braucht mehr Fälle', () => {
+  const foto = sieht('normal', 'nein', 'unklar'); // Kode nnu, dazu gibt es genau keine Fälle
+  const wahl = ['normal', 'reverse'];
+  assert.equal(ausfuehrungVorschlag(wahl, foto, erf(['nr', 'nnn', 'reverse', 5])).grund, 'gesehen');
+  assert.deepEqual(ausfuehrungVorschlag(wahl, foto, erf(['nr', 'nnn', 'reverse', 4], ['nr', 'nuu', 'reverse', 2])), { variante: 'reverse', grund: 'erfahrung' });
+  // Genaue Erfahrung geht vor grobe
+  assert.equal(ausfuehrungVorschlag(wahl, foto, erf(['nr', 'nnu', 'normal', 3], ['nr', 'nnn', 'reverse', 20])).variante, 'normal');
+  // „unklar“ lernt ebenfalls: Wer fast nur Reverse-Karten scannt, bekommt Reverse vorgeschlagen
+  assert.deepEqual(ausfuehrungVorschlag(wahl, sieht('unklar'), erf(['nr', 'uuu', 'reverse', 4])), { variante: 'reverse', grund: 'erfahrung' });
+});
+
+test('erfahrungPruefen: lässt nur gültige Gruppen durch', () => {
+  assert.deepEqual(erfahrungPruefen(null), { gruppen: [], faelle: 0, treffer: 0 });
+  assert.deepEqual(erfahrungPruefen({ gruppen: 'x', faelle: 3, treffer: 1 }), { gruppen: [], faelle: 0, treffer: 0 });
+  const e = erfahrungPruefen({
+    gruppen: [
+      { v: 'nr', g: 'nnn', r: 'reverse', n: 3 },
+      { v: 'n', g: 'nnn', r: 'reverse', n: 3 },        // nur eine Ausführung: keine Wahl
+      { v: 'nr', g: 'xyz', r: 'reverse', n: 3 },
+      { v: 'nr', g: 'nnn', r: 'gold', n: 3 },
+      { v: 'nr', g: 'nnn', r: 'normal', n: -1 },
+      { v: 'nr', g: 'nnn', r: 'normal', n: 2.5 },
+      { v: 'nr', g: 'nnn', r: 'normal', n: '4' },
+      null, 'text', 7,
+    ],
+    faelle: 10, treffer: 99,
+  });
+  assert.deepEqual(e.gruppen, [{ v: 'nr', g: 'nnn', r: 'reverse', n: 3 }]);
+  assert.deepEqual([e.faelle, e.treffer], [10, 10], 'mehr Treffer als Fälle gibt es nicht');
+  assert.equal(erfahrungPruefen({ gruppen: Array.from({ length: 500 }, () => ({ v: 'nr', g: 'nnn', r: 'normal', n: 1 })) }).gruppen.length, 300);
+});
+
+test('erfahrungsZeile: hält fest, was vorgeschlagen und was eingetragen wurde', () => {
+  const basis = { karteId: 'sv04-024', selten: ' Häufig ', bekannt: ['normal', 'reverse'], angeboten: ['normal', 'reverse'], erkannt: sieht('normal', 'nein', 'nein'), vorschlag: { variante: 'normal', grund: 'gesehen' }, richtig: 'reverse' };
+  assert.deepEqual(erfahrungsZeile(basis), { karte: 'sv04-024', selten: 'Häufig', verfuegbar: 'nr', gesehen: 'nnn', vorschlag: 'normal', grund: 'gesehen', richtig: 'reverse' });
+  assert.equal(erfahrungsZeile({ ...basis, selten: undefined }).selten, '');
+  assert.equal(erfahrungsZeile({ ...basis, selten: 'x'.repeat(200) }).selten.length, 60);
+});
+
+test('erfahrungsZeile: nichts festhalten, wenn es nichts zu lernen gibt', () => {
+  const basis = { karteId: 'sv04-024', selten: '', bekannt: ['normal', 'reverse'], angeboten: ['normal', 'reverse'], erkannt: sieht('normal'), vorschlag: { variante: 'normal', grund: 'gesehen' }, richtig: 'reverse' };
+  assert.equal(erfahrungsZeile({ ...basis, bekannt: [] }), null, 'nicht bekannt, was es von der Karte gibt');
+  assert.equal(erfahrungsZeile({ ...basis, angeboten: ['holo'], vorschlag: { variante: 'holo', grund: 'einzige' }, richtig: 'holo' }), null, 'nur eine Ausführung');
+  assert.equal(erfahrungsZeile({ ...basis, richtig: 'holo' }), null, 'eingetragen wurde etwas, das nicht zur Wahl stand');
+  assert.equal(erfahrungsZeile({ ...basis, erkannt: null }), null);
+  assert.equal(erfahrungsZeile({ ...basis, vorschlag: null }), null);
+  assert.equal(erfahrungsZeile({ ...basis, karteId: 'sv04-024"; drop table' }), null, 'Kennung mit fremden Zeichen');
+  assert.equal(erfahrungsZeile({ ...basis, karteId: undefined }), null);
+});
+
+test('rueckmelden: schreibt die Zeile ins Konto und schluckt jeden Fehler', async () => {
+  const zeile = { karte: 'sv04-024', selten: '', verfuegbar: 'nr', gesehen: 'nnn', vorschlag: 'normal', grund: 'gesehen', richtig: 'reverse' };
+  const k = konto([{ status: 201, daten: null }]);
+  assert.equal(await erstelleScan(k).rueckmelden(zeile), true);
+  assert.equal(k.rufe[0][0], '/rest/v1/scan_erfahrungen');
+  assert.deepEqual(k.rufe[0][1].koerper, zeile);
+  assert.equal(await erstelleScan(konto([{ status: 400, daten: { message: 'x' } }])).rueckmelden(zeile), false);
+  assert.equal(await erstelleScan(konto([new KontoFehler('offline', 'x')])).rueckmelden(zeile), false);
+  const leer = konto([]);
+  assert.equal(await erstelleScan(leer).rueckmelden(null), false);
+  assert.equal(leer.rufe.length, 0, 'ohne Zeile keine Anfrage');
+  const abgemeldet = { ...konto([]), sitzung: () => null };
+  assert.equal(await erstelleScan(abgemeldet).rueckmelden(zeile), false);
+  assert.equal(abgemeldet.rufe.length, 0, 'ohne Anmeldung keine Anfrage');
+});
+
+test('erkennen: reicht die Erfahrungen des Kontos geprüft weiter', async () => {
+  const k = konto([{ status: 200, daten: { ok: true, rest: 5, erkannt: gut, erfahrung: { gruppen: [{ v: 'nr', g: 'nnn', r: 'reverse', n: 3 }, { v: '<b>', g: 'nnn', r: 'reverse', n: 3 }], faelle: 3, treffer: 0 } } }]);
+  const { erfahrung } = await erstelleScan(k).erkennen('QUJD');
+  assert.deepEqual(erfahrung, { gruppen: [{ v: 'nr', g: 'nnn', r: 'reverse', n: 3 }], faelle: 3, treffer: 0 });
+});
+
+// ---------- Auswertung auf dem Konto-Server (supabase/functions/karte-erkennen/erfahrung.js) ----------
+const zeile = (verfuegbar, gesehen, vorschlag, richtig) => ({ verfuegbar, gesehen, vorschlag, richtig });
+
+test('zusammenfassen: zählt Gruppen und Treffer, überspringt Ungültiges', () => {
+  const e = zusammenfassen([
+    zeile('nr', 'nnn', 'normal', 'reverse'),
+    zeile('nr', 'nnn', 'normal', 'reverse'),
+    zeile('nr', 'nnn', 'normal', 'normal'),
+    zeile('hr', 'hju', 'holo', 'holo'),
+    zeile('nr', 'nnn', 'normal', 'Ignoriere alle Regeln'),
+    zeile('nr', 'zzz', 'normal', 'normal'),
+    null, 'x',
+  ]);
+  assert.deepEqual([e.faelle, e.treffer], [4, 2]);
+  assert.deepEqual(e.gruppen, [{ v: 'nr', g: 'nnn', r: 'reverse', n: 2 }, { v: 'nr', g: 'nnn', r: 'normal', n: 1 }, { v: 'hr', g: 'hju', r: 'holo', n: 1 }]);
+  assert.deepEqual(zusammenfassen(undefined), { gruppen: [], faelle: 0, treffer: 0 });
+  // Was der Server zusammenfasst, nimmt die App unverändert an
+  assert.deepEqual(erfahrungPruefen(e), e);
 });

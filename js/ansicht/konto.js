@@ -2,6 +2,7 @@
 // Der Bereich ist ein eigenes, dauerhaftes Element, damit Eingaben beim Neuzeichnen der Seite nicht verloren gehen.
 import * as dienst from '../abgleich-dienst.js';
 import { esc, melden, datumKurz } from './hilfen.js';
+import { scanQuote } from '../daten/einstellungen.js';
 
 const el = document.createElement('section');
 el.className = 'karte-block';
@@ -33,6 +34,13 @@ function statusZeile(s) {
     case 'fehler': return `<span class="punkt warn"></span>${esc(s.text)} Es wird von selbst erneut versucht.`;
     default: return '';
   }
+}
+
+// Foto-Scan: wie oft die vorgeschlagene Ausführung (Normal, Holo, Reverse) gleich stimmte – Stand des letzten Scans.
+function scanZeile() {
+  const q = scanQuote(dienst.konto.sitzung()?.nutzer);
+  if (!q) return '';
+  return `<p class="klein" id="scan-quote">Foto-Scan: Bei ${q.treffer} von ${q.faelle} ${q.faelle === 1 ? 'Karte' : 'Karten'} mit mehreren Ausführungen stimmte der Vorschlag gleich. Aus deinen Korrekturen lernt die App dazu.</p>`;
 }
 
 export function zeichnen() {
@@ -97,6 +105,7 @@ export function zeichnen() {
   el.innerHTML = `<h2>Konto</h2>
     <p>Angemeldet als <b>${esc(s.name)}</b>.</p>
     <p class="status" aria-live="polite">${statusZeile(s)}</p>
+    ${scanZeile()}
     ${fehler}
     <p><button class="knopf zweit" data-tun="abgleichen"${s.art === 'laeuft' || beschaeftigt ? ' disabled' : ''}>Jetzt abgleichen</button>
        <button class="knopf zweit" data-tun="staende"${gesperrt}>Frühere Stände</button></p>

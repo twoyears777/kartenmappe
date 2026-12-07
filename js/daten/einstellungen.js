@@ -54,3 +54,22 @@ export function scanHinweisMerken() {
     localStorage.setItem(SCAN_HINWEIS, '1');
   } catch { /* gilt dann nur bis zum Neuladen */ }
 }
+
+// Foto-Scan: Wie oft stimmte die vorgeschlagene Ausführung? Der Konto-Server schickt die Zahlen bei jedem Scan mit;
+// hier steht der letzte Stand für die Anzeige unter „Mehr“ – je Konto (nutzer = Kennung des angemeldeten Kontos).
+// { faelle, treffer } oder null.
+const SCAN_QUOTE = 'kartenmappe_scan_quote';
+export function scanQuote(nutzer) {
+  try {
+    const q = JSON.parse(localStorage.getItem(SCAN_QUOTE) || 'null');
+    const ok = q && nutzer && q.nutzer === nutzer && Number.isInteger(q.faelle) && Number.isInteger(q.treffer) && q.faelle > 0 && q.treffer >= 0 && q.treffer <= q.faelle;
+    return ok ? { faelle: q.faelle, treffer: q.treffer } : null;
+  } catch {
+    return null;
+  }
+}
+export function scanQuoteMerken(nutzer, erfahrung) {
+  try {
+    if (nutzer && erfahrung?.faelle > 0) localStorage.setItem(SCAN_QUOTE, JSON.stringify({ nutzer, faelle: erfahrung.faelle, treffer: erfahrung.treffer }));
+  } catch { /* nur eine Anzeige */ }
+}

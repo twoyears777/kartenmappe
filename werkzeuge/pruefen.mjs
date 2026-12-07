@@ -35,7 +35,7 @@ const ergebnisse = [];
 
 // ---------- Nachbau des Konto-Servers (nur ohne LIVE): Konten, Zugänge, eine Sammlung je Konto, Tagesstände ----------
 const KONTO_SERVER = /^https:\/\/ooyidrnrxhbxlfohvxrm\.supabase\.co\//;
-const konten = { nutzer: new Map(), zugaenge: new Map(), erneuerer: new Map(), sammlungen: new Map(), staende: new Map(), nr: 0 };
+const konten = { nutzer: new Map(), zugaenge: new Map(), erneuerer: new Map(), sammlungen: new Map(), staende: new Map(), erfahrungen: new Map(), nr: 0 };
 async function kontoServer(route) {
   const anfrage = route.request();
   const kopf = { ...CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
@@ -76,7 +76,22 @@ async function kontoServer(route) {
     for (const [n, k] of konten.nutzer) if (k.id === wer) konten.nutzer.delete(n);
     konten.sammlungen.delete(wer);
     konten.staende.delete(wer);
+    konten.erfahrungen.delete(wer);
     return antwort(204);
+  }
+  // Foto-Scan: Erfahrungen mit der Ausführung – dieselben Regeln wie in der Datenbank (Migration scan_erfahrungen)
+  if (u.pathname === '/rest/v1/scan_erfahrungen') {
+    if (anfrage.method() === 'GET') return antwort(200, konten.erfahrungen.get(wer) || []);
+    if (anfrage.method() !== 'POST') return antwort(403, { code: '42501' });
+    const ausfuehrung = ['normal', 'holo', 'reverse', 'firstEdition'];
+    const erlaubt = ['karte', 'selten', 'verfuegbar', 'gesehen', 'vorschlag', 'grund', 'richtig'];
+    if (Object.keys(koerper).some((k) => !erlaubt.includes(k))) return antwort(403, { code: '42501' });
+    const passt = /^[A-Za-z0-9.-]{3,40}$/.test(koerper.karte) && typeof koerper.selten === 'string' && koerper.selten.length <= 60
+      && /^[nhre]{2,4}$/.test(koerper.verfuegbar) && /^[nhru][jnu][jnu]$/.test(koerper.gesehen) && ausfuehrung.includes(koerper.vorschlag)
+      && ['erfahrung', 'gesehen', 'glanz', 'standard'].includes(koerper.grund) && ausfuehrung.includes(koerper.richtig);
+    if (!passt) return antwort(400, { code: '23514' });
+    konten.erfahrungen.set(wer, [...(konten.erfahrungen.get(wer) || []), koerper]);
+    return antwort(201);
   }
   if (u.pathname === '/rest/v1/sammlung_staende') return antwort(200, konten.staende.get(wer) || []);
   if (u.pathname === '/rest/v1/sammlungen') {
@@ -1759,6 +1774,24 @@ async function fotoScan(seite, bild, kontext) {
   const FOTO = 'icons/icon-512.png';
   const karte = (felder) => ({ istKarte: true, name: '', setKuerzel: '', nummer: '', gesamt: '', sprache: 'de', sicher: 'hoch', problem: 'keins', ...felder });
   const GLURAK = karte({ name: 'Glurak ex', setKuerzel: 'MEW', nummer: '006', gesamt: '165' });
+  const BISASAM = karte({ name: 'Bisasam', setKuerzel: 'MEW', nummer: '001', gesamt: '165' }); // gibt es als Normal und Reverse
+  // Erfahrungen, die die App dem Konto-Server meldet (welche Ausführung vorgeschlagen, welche eingetragen wurde)
+  const gemeldet = [];
+  const antwortenAufMeldung = [];
+  const merkeMeldung = (anfrage) => {
+    if (anfrage.method() === 'POST' && /\/rest\/v1\/scan_erfahrungen$/.test(new URL(anfrage.url()).pathname)) gemeldet.push(JSON.parse(anfrage.postData()));
+  };
+  seite.on('request', merkeMeldung);
+  seite.on('response', (antwort) => {
+    if (antwort.request().method() === 'POST' && /\/rest\/v1\/scan_erfahrungen$/.test(new URL(antwort.url()).pathname)) antwortenAufMeldung.push(antwort.status());
+  });
+  const bis = async (bedingung, was) => {
+    for (const ende = Date.now() + 15000; !bedingung();) {
+      if (Date.now() > ende) throw new Error('Zeitüberschreitung: ' + was);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
+  const ausfuehrungen = () => seite.$$eval('#scanblatt [data-variante]', (l) => l.map((e) => [e.dataset.variante, e.getAttribute('aria-pressed')]));
   // Was der nachgebaute Server als Nächstes antwortet: { status, daten } | 'abbruch' | Funktion (wartet selbst)
   const antworten = [];
   const anfragen = [];
@@ -1877,10 +1910,64 @@ async function fotoScan(seite, bild, kontext) {
   assert.match(await blattText(), /jetzt 2× in deiner Sammlung/);
   assert.deepEqual((await stand(seite)).karten['sv03.5-006'].varianten, { holo: 2 });
 
+  // 6a. Karte mit mehreren Ausführungen: Das Foto entscheidet (Glanz um das Bild → Reverse), der Nutzer kann ändern
+  assert.equal(gemeldet.length, 0, 'bei nur einer Ausführung (Glurak-ex) gibt es nichts zu lernen');
+  antworten.push(ok({ ...BISASAM, ausfuehrung: 'reverse', glanzBild: 'nein', glanzRest: 'ja' }));
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Bisasam');
+  await seite.waitForSelector('#scanblatt [data-eintragen]:not([disabled])');
+  assert.deepEqual(await ausfuehrungen(), [['normal', 'false'], ['reverse', 'true']]);
+  assert.match(await blattText(), /Nach dem Foto vorgeschlagen: Reverse Holo\. Stimmt das nicht, tippe die richtige an\./);
+  assert.equal(await seite.getAttribute('#scanblatt .wahl', 'aria-describedby'), 'scan-warum');
+  await bild('scan-ausfuehrung');
+  await seite.click('#scanblatt [data-variante="normal"]');
+  assert.deepEqual(await ausfuehrungen(), [['normal', 'true'], ['reverse', 'false']]);
+  await seite.click('#scanblatt [data-eintragen]');
+  await titel('Eingetragen');
+  assert.match(await blattText(), /Bisasam · Normal – jetzt 1×/);
+  // Gemeldet wird erst, wenn der Eintrag bleibt: „Rückgängig“ meldet nichts
+  await seite.click('#scanblatt [data-rueckgaengig]');
+  await titel('Bisasam');
+  assert.deepEqual(await ausfuehrungen(), [['normal', 'true'], ['reverse', 'false']], 'die eigene Wahl bleibt nach „Rückgängig“ stehen');
+  await seite.click('#scanblatt [data-eintragen]');
+  await titel('Eingetragen');
+  assert.equal(gemeldet.length, 0);
+  await seite.click('#scanblatt [data-zu]');
+  await bis(() => antwortenAufMeldung.length === 1, 'die Erfahrung wird beim Schließen gemeldet');
+  assert.deepEqual(gemeldet, [{ karte: 'sv03.5-001', selten: 'Häufig', verfuegbar: 'nr', gesehen: 'rnj', vorschlag: 'reverse', grund: 'gesehen', richtig: 'normal' }]);
+  assert.equal(antwortenAufMeldung[0], 201, 'der Konto-Server nimmt die Erfahrung an');
+  assert.deepEqual((await stand(seite)).karten['sv03.5-001'].varianten, { normal: 1 });
+
+  // 6b. Erfahrung schlägt das Foto: In derselben Lage wurde bisher meist „Normal“ eingetragen
+  antworten.push({ status: 200, daten: { ok: true, rest: 150, erkannt: { ...BISASAM, ausfuehrung: 'reverse', glanzBild: 'nein', glanzRest: 'ja' }, erfahrung: { gruppen: [{ v: 'nr', g: 'rnj', r: 'normal', n: 3 }], faelle: 4, treffer: 1 } } });
+  await fotografieren('[data-scan-start]');
+  await titel('Bisasam');
+  await seite.waitForSelector('#scanblatt [data-eintragen]:not([disabled])');
+  assert.deepEqual(await ausfuehrungen(), [['normal', 'true'], ['reverse', 'false']]);
+  assert.match(await blattText(), /Nach deinen bisherigen Scans vorgeschlagen: Normal\./);
+  assert.match(await blattText(), /Schon in deiner Sammlung: 1×/);
+
+  // 6c. Auf dem Foto nichts zu erkennen: übliche Ausführung, mit der Bitte zu prüfen. Neues Foto ohne Eintragen meldet nichts.
+  antworten.push(ok(BISASAM));
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Bisasam');
+  await seite.waitForSelector('#scanblatt [data-eintragen]:not([disabled])');
+  assert.deepEqual(await ausfuehrungen(), [['normal', 'true'], ['reverse', 'false']]);
+  assert.match(await blattText(), /Die Ausführung war auf dem Foto nicht zu erkennen\. Bitte prüfen\./);
+  assert.equal(gemeldet.length, 1, 'ohne Eintragen keine Meldung');
+  await seite.click('#scanblatt [data-variante="reverse"]');
+  await seite.click('#scanblatt [data-eintragen]');
+  await titel('Eingetragen');
+  assert.match(await blattText(), /Bisasam · Reverse Holo – jetzt 2×/);
+
   // 7. Keine Karte / nichts lesbar / nicht gefunden
   antworten.push(ok(karte({ istKarte: false, problem: 'unscharf' })));
   await fotografieren('#scanblatt [data-foto]');
   await titel('Nicht erkannt');
+  // Das nächste Foto meldet die Erfahrung zur Karte davor
+  await bis(() => antwortenAufMeldung.length === 2, 'die Erfahrung wird beim nächsten Foto gemeldet');
+  assert.deepEqual(gemeldet[1], { karte: 'sv03.5-001', selten: 'Häufig', verfuegbar: 'nr', gesehen: 'uuu', vorschlag: 'normal', grund: 'standard', richtig: 'reverse' });
+  assert.equal(antwortenAufMeldung[1], 201);
   assert.match(await blattText(), /keine Pokémon-Karte.*unscharf/s);
   assert.equal(await seite.$('#scanblatt [data-weitersuchen]'), null, 'ohne Abgelesenes gibt es nichts zum Weitersuchen');
   antworten.push(ok(karte({ problem: 'abgeschnitten' })));
@@ -1999,9 +2086,14 @@ async function fotoScan(seite, bild, kontext) {
   // Aufräumen: Konto löschen (wichtig im LIVE-Lauf, sonst bleibt ein Wegwerf-Konto auf dem echten Server)
   await anmelden(seite, name, passwort);
   await gesichert(seite);
+  // Unter „Mehr“ steht, wie oft der Vorschlag der Ausführung stimmte (Stand des letzten Scans mit Erfahrungen: Schritt 6b)
+  assert.match(await text(seite, '#scan-quote'), /Bei 1 von 4 Karten mit mehreren Ausführungen stimmte der Vorschlag gleich/);
+  assert.equal(gemeldet.length, 2, 'insgesamt genau zwei Meldungen');
   await seite.click('#konto-block summary');
   await seite.click('[data-tun="loeschen"]');
   await seite.waitForSelector('#konto-form', { timeout: 20000 });
+  assert.equal(await seite.$('#scan-quote'), null, 'ohne Konto keine Scan-Zeile');
+  seite.off('request', merkeMeldung);
 }
 
 await pruefung('Rundgang', rundgang);

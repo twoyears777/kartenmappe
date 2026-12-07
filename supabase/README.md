@@ -15,7 +15,8 @@ Projekt-Kennung: `ooyidrnrxhbxlfohvxrm`. Entscheidung Lukas, 2.12.2026: eigenes 
 | Edge-Funktion `registrieren` | legt ein Konto mit Nutzername und Passwort an |
 | Tabelle `scan_zaehler` | Foto-Scans je Konto und Tag (nur Zahlen, kein Zugriff für Nutzer) |
 | Funktion `scan_erlaubt()` | zählt einen Scan und prüft die Tagesgrenzen (nur für die Edge-Funktion) |
-| Edge-Funktion `karte-erkennen` | Foto-Scan: liest von einem Foto Name, Set-Kürzel und Nummer der Karte ab |
+| Edge-Funktion `karte-erkennen` | Foto-Scan: liest von einem Foto Name, Set-Kürzel und Nummer der Karte ab und schätzt die Ausführung ein |
+| Tabelle `scan_erfahrungen` | Foto-Scan: vorgeschlagene und eingetragene Ausführung je Scan (nur Text, höchstens 300 Zeilen je Konto) |
 
 Zugriffsregeln: Jedes Konto sieht und ändert ausschließlich die eigene Zeile. Ohne Anmeldung ist nichts lesbar.
 
@@ -45,7 +46,31 @@ das ist, sucht die App danach selbst in der Kartendatenbank.
   (die App verkleinert vorher auf 1792 Pixel Kantenlänge). Ein Scan kostet rund 0,05 Cent.
 - Modell: `claude-haiku-5-5`, Antwort als festes Schema. Modell und Anweisung stehen oben in `functions/karte-erkennen/index.ts`.
 - Ausprobieren gegen den echten Server: `node werkzeuge/scan-probe.mjs foto.jpg …` (legt ein Wegwerf-Konto an und
-  löscht es wieder; kostet Guthaben, also nur mit wenigen Bildern).
+  löscht es wieder; kostet Guthaben, also nur mit wenigen Bildern). Mit `ERFAHRUNG=1` davor prüft es zusätzlich die
+  Zugriffsregeln von `scan_erfahrungen`.
+
+### Ausführung (Normal, Holo, Reverse) und „Lernen“
+
+Welche Ausführung auf dem Foto liegt, lässt sich nur am Folienglanz erkennen, und der ist je nach Licht nicht zu sehen.
+Darum gilt diese Reihenfolge (Logik in `js/logik/scan.js`, `ausfuehrungVorschlag`):
+
+1. Gibt es die Karte laut Kartendatenbank nur in einer Ausführung, steht sie fest.
+2. Sonst zählt die Erfahrung des Kontos: Wurde in derselben Lage (gleiche Auswahl, gleiche Beobachtung des Modells)
+   bisher klar überwiegend eine bestimmte Ausführung eingetragen, wird sie vorgeschlagen (ab 3 Fällen und 70 %).
+3. Sonst die Einschätzung des Modells (`ausfuehrung`, `glanzBild`, `glanzRest`), sonst die übliche Ausführung mit
+   der Bitte zu prüfen.
+
+Die Erfahrung entsteht so: Trägt jemand eine gescannte Karte ein, bei der mehrere Ausführungen zur Wahl standen,
+schreibt die App eine Zeile in `scan_erfahrungen` – Kartenkennung, Seltenheit, was zur Wahl stand, was das Modell
+gesehen hat, Vorschlag und eingetragene Ausführung. Nur Text, kein Foto (Entscheidung Lukas, 7.12.2026). Jedes Konto
+sieht nur die eigenen Zeilen und kann sie weder ändern noch einzeln löschen; mit dem Konto verschwinden sie. Die
+Edge-Funktion schickt die Zeilen des Kontos bei jedem Scan zusammengefasst mit, die App leitet daraus den Vorschlag ab.
+
+Die Erfahrungen gehen nicht als Hinweis an das Modell. Das war ausprobiert (7.12.2026): Die Antwort dauerte doppelt so
+lange, und das Modell wich auf „unklar“ aus, wodurch das Gelernte nicht mehr passte.
+
+Auswerten (für die nächste Schärfung der Anweisung), im SQL-Editor:
+`select verfuegbar, gesehen, grund, vorschlag, richtig, count(*) from scan_erfahrungen group by 1,2,3,4,5 order by 6 desc;`
 
 ## Änderungen
 

@@ -1,7 +1,7 @@
 // Foto-Scan: Foto verkleinern, an den Konto-Server schicken (Edge-Funktion karte-erkennen) und zu dem, was dort
 // abgelesen wurde, die passenden Karten aus der Kartendatenbank holen.
 // Das Foto verlässt das Gerät nur für die Erkennung und wird nirgends gespeichert (siehe supabase/functions/karte-erkennen).
-import { erkanntPruefen, kandidatenOrdnen, suchwort, zielGroesse } from '../logik/scan.js';
+import { erkanntPruefen, erfahrungPruefen, kandidatenOrdnen, suchwort, zielGroesse } from '../logik/scan.js';
 import { setsMitKuerzel, setsMitGesamt, kartenMitNummer } from '../logik/suche.js';
 
 // Fehler mit Art, damit die Oberfläche passend reagieren kann:
@@ -36,8 +36,8 @@ const ZEITLIMIT = 45000; // Hochladen im Mobilfunknetz und Erkennen brauchen zus
 export function erstelleScan(konto) {
   return {
     // Schickt ein Foto (JPEG als Base64) zum Erkennen.
-    // Rückgabe: { erkannt, rest } – erkannt wie in erkanntPruefen oder null, wenn nichts abgelesen werden konnte;
-    // rest: wie viele Scans das Konto heute noch hat (oder null).
+    // Rückgabe: { erkannt, rest, erfahrung } – erkannt wie in erkanntPruefen oder null, wenn nichts abgelesen werden
+    // konnte; rest: wie viele Scans das Konto heute noch hat (oder null); erfahrung: wie in erfahrungPruefen.
     async erkennen(bild) {
       let antwort;
       try {
@@ -48,12 +48,24 @@ export function erstelleScan(konto) {
       const { status, daten } = antwort;
       if (status === 200 && daten?.ok) {
         const rest = Number.isFinite(Number(daten.rest)) && daten.rest !== null ? Math.max(0, Math.floor(Number(daten.rest))) : null;
-        return { erkannt: erkanntPruefen(daten.erkannt), rest };
+        return { erkannt: erkanntPruefen(daten.erkannt), rest, erfahrung: erfahrungPruefen(daten.erfahrung) };
       }
       const art = daten?.fehler;
       if (art === 'zu_gross' || art === 'eingabe' || status === 413) throw scanFehler('foto');
       if (['grenze_konto', 'grenze_gesamt', 'guthaben', 'einrichtung', 'ueberlastet'].includes(art)) throw scanFehler(art);
       throw scanFehler('server');
+    },
+
+    // Hält fest, welche Ausführung vorgeschlagen und welche eingetragen wurde (zeile aus erfahrungsZeile, nur Text).
+    // Das ist eine Zugabe: Scheitert es, merkt der Nutzer nichts davon. Rückgabe: true, wenn gespeichert.
+    async rueckmelden(zeile) {
+      if (!zeile || !konto.sitzung()) return false;
+      try {
+        const { status } = await konto.mitZugang('/rest/v1/scan_erfahrungen', { koerper: zeile, kopf: { prefer: 'return=minimal' } });
+        return status === 201;
+      } catch {
+        return false;
+      }
     },
   };
 }
