@@ -238,6 +238,41 @@ test('kandidatenFinden: nichts passt → leere Liste, kein Fehler', async () => 
   assert.deepEqual(ergebnis, { liste: [], eindeutig: false });
 });
 
+test('kandidatenFinden: ein Set wird je Suche nur einmal geholt – auch wenn sein Abruf gescheitert ist', async () => {
+  // „MEW 006/165“: sv03.5 passt zum Kürzel UND zur Gesamtzahl. Der Name ist verlesen, also bleibt Schritt 1 nicht eindeutig.
+  const db = datenbank();
+  const ergebnis = await kandidatenFinden(erkanntPruefen({ ...gut, name: 'Xyz' }), db);
+  assert.equal(db.rufe.filter((r) => r === 'set sv03.5').length, 1);
+  assert.equal(ergebnis.liste.filter((k) => k.karte.id === 'sv03.5-006').length, 1, 'die Karte steht nur einmal in der Liste');
+  // Dasselbe, aber der Abruf des Sets scheitert: kein zweiter Versuch in derselben Suche, die Namenssuche hilft aus.
+  const kaputt = datenbank();
+  const echt = kaputt.set;
+  kaputt.set = async (id) => { await echt(id); throw Object.assign(new Error('offline'), { art: 'offline' }); };
+  const ohneSet = await kandidatenFinden(erkanntPruefen(gut), kaputt);
+  assert.equal(kaputt.rufe.filter((r) => r === 'set sv03.5').length, 1);
+  assert.equal(ohneSet.liste[0].karte.id, 'sv03.5-006', 'über den Namen gefunden');
+});
+
+test('kandidatenFinden: Frist – eine zähe Kartendatenbank hält die Suche nicht auf', async () => {
+  // Der Abruf des Sets kommt nie zurück. Nach der Frist wird nichts mehr gestartet (auch keine Namenssuche);
+  // es bleibt bei dem, was da ist – hier nichts, also der Fehler „zu langsam“.
+  const zaeh = datenbank();
+  zaeh.set = (id) => { zaeh.rufe.push('set ' + id); return new Promise(() => {}); };
+  const start = Date.now();
+  await assert.rejects(kandidatenFinden(erkanntPruefen(gut), zaeh, { frist: 60 }), (f) => f.art === 'offline' && f.zeitlimit === true);
+  assert.ok(Date.now() - start < 1000, 'wartet nicht länger als die Frist');
+  assert.ok(!zaeh.rufe.some((r) => r.startsWith('suche')), 'nach der Frist wird nichts Neues gestartet');
+  // Was vor der Frist da war, bleibt: Das Set kommt sofort, nur die (hier nicht nötige) Namenssuche hinge.
+  const halb = datenbank();
+  halb.suche = () => new Promise(() => {});
+  const ergebnis = await kandidatenFinden(erkanntPruefen({ ...gut, name: 'Xyz' }), halb, { frist: 60 });
+  assert.equal(ergebnis.liste[0].karte.id, 'sv03.5-006', 'Treffer aus dem Set, obwohl die Namenssuche nie antwortet');
+  // Frist schon abgelaufen: kein einziger Abruf
+  const nie = datenbank();
+  await assert.rejects(kandidatenFinden(erkanntPruefen(gut), nie, { frist: 0 }), (f) => f.zeitlimit === true);
+  assert.deepEqual(nie.rufe, []);
+});
+
 test('kandidatenFinden: Kartendatenbank nicht erreichbar → deren Fehler', async () => {
   await assert.rejects(kandidatenFinden(erkanntPruefen(gut), datenbank({ aus: true })), (f) => f.art === 'offline');
 });
@@ -267,9 +302,16 @@ test('erkennen: schickt das Foto an karte-erkennen und prüft die Antwort', asyn
   assert.equal(ergebnis.erkannt.kuerzel, 'MEW');
 });
 
-test('erkennen: nichts abgelesen → erkannt null; fehlender Rest → null', async () => {
+test('erkennen: nichts abgelesen → erkannt null mit Grund; fehlender Rest → null', async () => {
+  const leer = { gruppen: [], faelle: 0, treffer: 0 };
   const k = konto([{ status: 200, daten: { ok: true, erkannt: null, grund: 'abgelehnt' } }]);
-  assert.deepEqual(await erstelleScan(k).erkennen('QUJD'), { erkannt: null, rest: null, erfahrung: { gruppen: [], faelle: 0, treffer: 0 } });
+  assert.deepEqual(await erstelleScan(k).erkennen('QUJD'), { erkannt: null, rest: null, erfahrung: leer, grund: 'abgelehnt' });
+  // Ohne Grund, mit unbekanntem Grund oder mit Unsinn statt des Abgelesenen: „unlesbar“ (noch einmal versuchen lohnt)
+  for (const daten of [{ ok: true, erkannt: null, grund: 'unlesbar' }, { ok: true, erkannt: null }, { ok: true, erkannt: 'Glurak', grund: '<b>x</b>' }, { ok: true }]) {
+    assert.deepEqual(await erstelleScan(konto([{ status: 200, daten }])).erkennen('QUJD'), { erkannt: null, rest: null, erfahrung: leer, grund: 'unlesbar' }, JSON.stringify(daten));
+  }
+  // Etwas abgelesen: kein Grund, auch wenn der Server einen mitschickt
+  assert.equal((await erstelleScan(konto([{ status: 200, daten: { ok: true, erkannt: gut, grund: 'abgelehnt' } }])).erkennen('QUJD')).grund, '');
 });
 
 test('erkennen: Fehler des Servers werden zu verständlichen Fehlerarten', async () => {
@@ -282,12 +324,14 @@ test('erkennen: Fehler des Servers werden zu verständlichen Fehlerarten', async
     [{ status: 413, daten: { fehler: 'zu_gross' } }, 'foto'],
     [{ status: 413, daten: null }, 'foto'],
     [{ status: 400, daten: { fehler: 'eingabe' } }, 'foto'],
+    [{ status: 502, daten: { fehler: 'erkennung' } }, 'foto'], // Anthropic nimmt das Bild nicht an: neues Foto statt „noch einmal“
     [{ status: 500, daten: { fehler: 'server' } }, 'server'],
     [{ status: 502, daten: null }, 'server'],
     [{ status: 200, daten: { ok: false } }, 'server'],
     [{ status: 200, daten: null }, 'server'],
     [{ status: 404, daten: { fehler: 'etwas ganz Neues' } }, 'server'],
     [new KontoFehler('offline', 'x'), 'offline'],
+    [Object.assign(new KontoFehler('offline', 'x'), { zeitlimit: true }), 'zeit'],
     [new KontoFehler('abgelaufen', 'x'), 'abgelaufen'],
     [new KontoFehler('server', 'x'), 'server'],
     [new TypeError('kaputt'), 'server'],

@@ -78,7 +78,11 @@ export function erstelleKonto({ speicher, holen = (...a) => fetch(...a), jetzt =
       } catch { /* leere Antwort */ }
       return { status: antwort.status, daten };
     } catch {
-      throw fehler('offline');
+      // Zeitüberschreitung bleibt für alle Aufrufer „offline“, ist aber erkennbar: Dem Foto-Scan hilft dann ein
+      // anderer Satz als „Prüfe dein Internet“.
+      const f = fehler('offline');
+      if (abbruch.signal.aborted) f.zeitlimit = true;
+      throw f;
     } finally {
       clearTimeout(uhr);
     }

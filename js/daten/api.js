@@ -202,11 +202,12 @@ export async function suche(begriff) {
 }
 
 // Volle Karte inkl. Preis. frisch=true umgeht den Kurzzeit-Cache (Preis-Aktualisierung).
-export async function karte(id, { frisch = false } = {}) {
+// versuche: wie oft bei Netzfehlern (der Foto-Scan wartet nur einen Versuch lang – er kommt auch ohne aus).
+export async function karte(id, { frisch = false, versuche = 3 } = {}) {
   const pfad = '/cards/' + encodeURIComponent(id);
   const alt = speicher.get(pfad);
   if (!frisch && alt && Date.now() - alt.zeit < 10 * 60 * 1000) return alt.wert;
-  const wert = await holen(pfad);
+  const wert = await holen(pfad, versuche);
   if (wert && wert.id) speicher.set(pfad, { zeit: Date.now(), wert });
   return wert && wert.id ? wert : null;
 }

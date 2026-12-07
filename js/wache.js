@@ -16,9 +16,16 @@ function merken(text) {
 }
 
 async function versionHolen() {
-  const antwort = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
-  if (!antwort.ok) throw new Error('version.json ' + antwort.status);
-  return String((await antwort.json()).version || '');
+  // Mit Zeitlimit: Eine hängende Verbindung (Funkloch) soll die Prüfung nicht für immer offen halten.
+  const abbruch = new AbortController();
+  const uhr = setTimeout(() => abbruch.abort(), 15000);
+  try {
+    const antwort = await fetch('version.json?t=' + Date.now(), { cache: 'no-store', signal: abbruch.signal });
+    if (!antwort.ok) throw new Error('version.json ' + antwort.status);
+    return String((await antwort.json()).version || '');
+  } finally {
+    clearTimeout(uhr);
+  }
 }
 
 // Prüft höchstens alle 15 Minuten, ob eine neuere Version bereitsteht.

@@ -54,7 +54,9 @@ export function einrichten() {
   });
   ebene.addEventListener('pointerdown', (e) => {
     const buehne = e.target.closest('.k3-buehne');
-    if (!buehne || griff || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    // Ein zweiter Finger ändert nichts. Ein neuer erster Finger (isPrimary) aber heißt: Der alte Griff ist vorbei –
+    // auch wenn der Browser sein Loslassen nie gemeldet hat (sonst ließe sich die Karte nicht mehr bewegen).
+    if (!buehne || (griff && !e.isPrimary) || (e.pointerType === 'mouse' && e.button !== 0)) return;
     const karte = ebene.querySelector('.k3-karte').getBoundingClientRect();
     // Neigen lässt sich die Karte von überall auf der Bühne aus; umdrehen nur durch Antippen der Karte selbst.
     griff = { id: e.pointerId, x: e.clientX, y: e.clientY, zeit: e.timeStamp, breite: karte.width, hoehe: karte.height, aufKarte: Boolean(e.target.closest('.k3-karte')) };
@@ -80,6 +82,18 @@ export function einrichten() {
   };
   ebene.addEventListener('pointerup', loslassen);
   ebene.addEventListener('pointercancel', loslassen);
+  // App gewechselt oder Fenster verlassen, während ein Finger auf der Karte lag: zurück in die Ruhelage.
+  const griffLoesen = () => {
+    if (!griff || !offen) return;
+    griff = null;
+    neig = { x: 0, y: 0 };
+    ebene.querySelector('.k3-karte')?.classList.add('k3-ruhe');
+    zeichnenPlanen();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') griffLoesen();
+  });
+  window.addEventListener('blur', griffLoesen);
   // Lädt das Bild nicht, kommt das nächste aus der Kette; gibt es keins mehr, bleibt der Name der Karte stehen
   // (data-bei-fehler am Bild, siehe bildFehlerEinrichten in hilfen.js).
   ebene.addEventListener('dragstart', (e) => e.preventDefault()); // das Bild soll sich nicht „herausziehen“ lassen

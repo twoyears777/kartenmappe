@@ -48,10 +48,14 @@ export function einrichten(beimSchliessen) {
       if (merkmalAendern(offeneId, stelle, null)) rueckwegAnbieten('Angabe entfernt', vorher);
       return zeichnen();
     }
+    // Etiketten und Vorschläge rücken nach einem Tipp nach: Ein Doppeltipp träfe sonst gleich das nächste.
     const etikettWeg = e.target.closest('[data-etikett-weg]');
-    if (etikettWeg && geladen) return etikettNehmen(etikettWeg);
     const etikettVorschlag = e.target.closest('[data-etikett-dazu]');
-    if (etikettVorschlag && geladen) return etikettSetzen(etikettVorschlag.dataset.etikettDazu, false);
+    if ((etikettWeg || etikettVorschlag) && geladen) {
+      if (performance.now() < etikettSperre) return;
+      etikettSperre = performance.now() + DOPPELTIPP;
+      return etikettWeg ? etikettNehmen(etikettWeg) : etikettSetzen(etikettVorschlag.dataset.etikettDazu, false);
+    }
     const knopf = e.target.closest('[data-variante]');
     if (knopf && geladen) {
       const v = knopf.dataset.variante;
@@ -191,8 +195,11 @@ function merkmalText(m) {
   return teile.join(' · ');
 }
 
-// Etikett hinzufügen (getippt oder aus den Vorschlägen). ausFeld: Das Eingabefeld wird danach geleert und bleibt
-// im Fokus, damit sich mehrere nacheinander eintragen lassen.
+// Etikett hinzufügen (getippt oder aus den Vorschlägen). Das Eingabefeld wird danach geleert (was dort stand, war
+// das Etikett selbst oder der Anfang des gewählten Vorschlags). ausFeld: Das Feld bleibt im Fokus, damit sich
+// mehrere nacheinander eintragen lassen.
+const DOPPELTIPP = 400; // Millisekunden
+let etikettSperre = 0;
 function etikettSetzen(name, ausFeld) {
   const ergebnis = etikettDazu(offeneId, name);
   if (ergebnis === 'leer') return ausFeld ? melden('Gib ein Etikett ein, zum Beispiel „Tausch“') : undefined;
@@ -201,9 +208,13 @@ function etikettSetzen(name, ausFeld) {
   if (ergebnis !== 'ok') return melden('Die Karte ist nicht mehr in deiner Sammlung');
   // Gespeichert (das Blatt ist dadurch schon neu gezeichnet): Eingabe leeren, Vorschläge erneuern.
   const feld = blatt.querySelector('#etikett-neu');
-  if (!feld) return;
-  if (ausFeld) feld.value = '';
-  blatt.querySelector('#etikett-vorschlaege').innerHTML = vorschlaegeHtml(feld.value);
+  if (!feld) {
+    // Das war das letzte mögliche Etikett: Das Feld gibt es nicht mehr. Fokus (Tastatur, VoiceOver) nicht ins Leere fallen lassen.
+    if (!blatt.contains(document.activeElement)) [...blatt.querySelectorAll('[data-etikett-weg]')].at(-1)?.focus({ preventScroll: true });
+    return;
+  }
+  feld.value = '';
+  blatt.querySelector('#etikett-vorschlaege').innerHTML = vorschlaegeHtml('');
   // Kam das Etikett aus einem Vorschlag, ist dessen Knopf jetzt weg: Fokus nicht ins Leere fallen lassen. Aber nur
   // für Tastatur und VoiceOver – auf dem iPhone würde ein Fokus im Feld bei jedem Tipp die Tastatur aufklappen.
   if (ausFeld) feld.focus({ preventScroll: true });
@@ -338,7 +349,8 @@ function zeichnen() {
   const etikettMarke = etikettAlt && document.activeElement === etikettAlt ? [etikettAlt.selectionStart, etikettAlt.selectionEnd] : null;
   const inhaltAlt = blatt.querySelector('.blatt-inhalt');
   const alt = inhaltAlt?.scrollTop || 0;
-  const fokus = document.activeElement?.closest?.('[data-variante]');
+  // Nur ein Zähler dieses Blatts: Auch der Foto-Scan und die 3D-Ansicht haben Knöpfe mit data-variante.
+  const fokus = blatt.contains(document.activeElement) ? document.activeElement.closest('[data-variante]') : null;
   const fokusWahl = fokus ? `[data-variante="${fokus.dataset.variante}"][data-schritt="${fokus.dataset.schritt}"]` : null;
   blatt.innerHTML = huelle(`
     ${bild

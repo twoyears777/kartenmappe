@@ -8,7 +8,7 @@ Projekt-Kennung: `ooyidrnrxhbxlfohvxrm`. Entscheidung Lukas, 2.12.2026: eigenes 
 | Was | Wozu |
 |---|---|
 | Tabelle `sammlungen` | eine Sammlung je Konto, mit Fassungsnummer gegen gegenseitiges Überschreiben |
-| Tabelle `sammlung_staende` | letzter Stand jedes Tages, höchstens 7 Tage je Konto |
+| Tabelle `sammlung_staende` | frühere Stände zum Zurückholen: letzter Stand jedes Tages (7 jüngste Tage), dazu der erste Stand der 4 jüngsten Wochen und der 3 jüngsten Monate – höchstens 14 je Konto |
 | Tabelle `registrierungen` | Zähler gegen Missbrauch der Registrierung (nur Prüfsummen, kein Zugriff für Nutzer) |
 | Funktion `konto_loeschen()` | löscht das eigene Konto samt Sammlung |
 | Funktion `wach()` | wird alle drei Tage von GitHub aufgerufen, damit das Projekt nicht pausiert |
@@ -27,9 +27,24 @@ Supabase kennt nur Konten mit E-Mail-Adresse. Die Edge-Funktion legt deshalb jed
 Folge: Ein vergessenes Passwort lässt sich nicht per E-Mail zurücksetzen. Lukas kann es im Supabase-Dashboard unter
 Authentication → Users neu setzen.
 
-Grenzen: höchstens 10 Registrierungsversuche je Stunde insgesamt (5 je Herkunft), höchstens 50 Konten, 1,5 MB je Sammlung
-(rund 3000 verschiedene Karten). Die öffentliche Registrierung von Supabase ist per Datenbank-Regel gesperrt: Konten
-entstehen nur über die Edge-Funktion. Wer mehr Konten braucht, ändert die Zahl in `registrierung_erlaubt`.
+Grenzen: höchstens 10 Registrierungsversuche je Stunde insgesamt (5 je Herkunft; gezählt werden nur zugelassene
+Versuche, abgelehnte verlängern die Sperre nicht), höchstens 10 Konten, 1,5 MB je Sammlung (rund 3000 verschiedene
+Karten). Die öffentliche Registrierung von Supabase ist per Datenbank-Regel gesperrt: Konten entstehen nur über die
+Edge-Funktion. Wer mehr Konten braucht, ändert die Zahl in `registrierung_erlaubt` – und rechnet nach: je Konto
+können bis zu 15 Fassungen der Sammlung liegen (die aktuelle und 14 frühere Stände), also bis zu 22 MB; der
+kostenlose Tarif fasst 500 MB.
+
+### Bekannte Grenzen (Durchsicht 7.12.2026)
+
+- Die Registrierung ist offen: Wer die Adresse der App kennt, kann eines der 10 Konten anlegen. Ein solches Konto
+  kann den Foto-Scan mit aufbrauchen (Tagesgrenzen siehe unten) und durch sehr häufiges Speichern einer großen
+  Sammlung die Datenbank aufblähen (es gibt keine Schreibrate je Konto). Daten anderer Konten sind davon nicht
+  berührt; die Sammlungen liegen außerdem immer auch auf den Geräten. Abhilfe, falls gewünscht: Konten nur mit
+  Einladungs-Code (Entscheidung Lukas, steht im Plan).
+- Supabase-Einstellungen, die nur im Dashboard stehen und nicht im Repo: Authentication → „Allow new users to sign
+  up“ sollte sich abschalten lassen (die Edge-Funktion legt Konten über die Verwaltungs-Schnittstelle an; nach dem
+  Umstellen einmal `LIVE_KONTO=1 NUR=Konto npm run pruefen` laufen lassen), „Secure password change“ an,
+  Mindestlänge des Passworts 8.
 
 ## Foto-Scan (seit 0.9.0)
 
@@ -45,6 +60,13 @@ das ist, sucht die App danach selbst in der Kartendatenbank.
 - Grenzen: 200 Scans je Konto und Tag, 1000 am Tag über alle Konten (`scan_erlaubt`), Foto höchstens 1,5 Mio. Zeichen
   (die App verkleinert vorher auf 1792 Pixel Kantenlänge). Ein Scan kostet rund 0,05 Cent.
 - Modell: `claude-haiku-5-5`, Antwort als festes Schema. Modell und Anweisung stehen oben in `functions/karte-erkennen/index.ts`.
+- Antworten: `{ ok, rest, erkannt, erfahrung }`; konnte nichts abgelesen werden, ist `erkannt` leer und `grund` sagt,
+  warum (`unlesbar`: keine brauchbare Antwort, noch einmal versuchen lohnt · `abgelehnt`: das Modell wertet das Bild
+  nicht aus). Fehler als `{ fehler }`: `anmeldung` (401), `eingabe` (400), `zu_gross` (413), `grenze_konto` /
+  `grenze_gesamt` (429), `guthaben` (Ausgabengrenze oder Guthaben erreicht), `ueberlastet`, `einrichtung` (Schlüssel
+  fehlt oder wird abgelehnt, Modell unbekannt), `erkennung` (Anthropic nimmt das Bild nicht an), `server`.
+  Zurück geht nur, was im Schema steht, Freitext gekürzt. Gezählt wird jeder Versuch, der bis zur Erkennung kommt.
+- Zeit: zwei Versuche zu je 18 Sekunden bei Anthropic; die App wartet 45 Sekunden.
 - Ausprobieren gegen den echten Server: `node werkzeuge/scan-probe.mjs foto.jpg …` (legt ein Wegwerf-Konto an und
   löscht es wieder; kostet Guthaben, also nur mit wenigen Bildern). Mit `ERFAHRUNG=1` davor prüft es zusätzlich die
   Zugriffsregeln von `scan_erfahrungen`.

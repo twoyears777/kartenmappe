@@ -5,6 +5,8 @@
 // was der Nutzer am Ende einträgt, hält die App als Erfahrung fest (Tabelle scan_erfahrungen, nur Text). Die
 // Erfahrungen des Kontos gehen zusammengefasst zurück an die App, die daraus ihren Vorschlag ableitet.
 // Schutz: nur mit Anmeldung (wird hier selbst geprüft), Tagesgrenzen in der Datenbank (scan_erlaubt), Bildgröße begrenzt.
+// Gezählt wird jeder Versuch, der bis zur Erkennung kommt – auch wenn sie danach scheitert (so kann niemand mit
+// absichtlich scheiternden Anfragen unbegrenzt Guthaben verbrauchen).
 // Der Schlüssel für Anthropic liegt ausschließlich als Secret ANTHROPIC_API_KEY im Projekt – nie im Code.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
@@ -21,6 +23,9 @@ const MODELL = "claude-haiku-5-5";
 // Base64-Zeichen des Fotos: rund 1,1 MB Bild. Die App verkleinert vorher auf höchstens 1792 Pixel Kantenlänge.
 const BILD_MAX = 1_500_000;
 const BILD_MIN = 2_000;
+// Die App wartet 45 Sekunden auf die Antwort. Zwei Versuche zu je 18 Sekunden bleiben sicher darunter, damit immer
+// noch eine verständliche Antwort ankommt statt eines Abbruchs. Eine Erkennung dauert sonst 3 bis 8 Sekunden.
+const ZEIT_JE_VERSUCH = 18_000;
 
 const antwort = (status: number, daten: Record<string, unknown>) =>
   new Response(JSON.stringify(daten), { status, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -77,10 +82,63 @@ function istJpeg(base64: string) {
   }
 }
 
+// Liest den Körper der Anfrage, aber höchstens `max` Bytes: Die Längenangabe im Kopf kann fehlen oder falsch sein.
+// Rückgabe: der Text, oder null, wenn mehr kam.
+async function koerperLesen(req: Request, max: number): Promise<string | null> {
+  if (!req.body) return "";
+  const leser = req.body.getReader();
+  const teile: Uint8Array[] = [];
+  let bisher = 0;
+  for (;;) {
+    const { done, value } = await leser.read();
+    if (done) break;
+    bisher += value.byteLength;
+    if (bisher > max) {
+      await leser.cancel().catch(() => {});
+      return null;
+    }
+    teile.push(value);
+  }
+  const alles = new Uint8Array(bisher);
+  let stelle = 0;
+  for (const t of teile) {
+    alles.set(t, stelle);
+    stelle += t.byteLength;
+  }
+  return new TextDecoder().decode(alles);
+}
+
+// Was zurück an die App geht: nur die Felder des Schemas, Freitext gekürzt. Die App prüft selbst noch einmal
+// (erkanntPruefen); hier geht es darum, dass sich die Funktion nicht als Textgenerator missbrauchen lässt.
+const AUSWAHL: Record<string, string[]> = {
+  sprache: SCHEMA.properties.sprache.enum,
+  sicher: SCHEMA.properties.sicher.enum,
+  problem: SCHEMA.properties.problem.enum,
+  glanzBild: SCHEMA.properties.glanzBild.enum,
+  glanzRest: SCHEMA.properties.glanzRest.enum,
+  ausfuehrung: SCHEMA.properties.ausfuehrung.enum,
+};
+const KUERZEN: Record<string, number> = { name: 80, setKuerzel: 20, nummer: 24, gesamt: 12 };
+function bereinigen(roh: Record<string, unknown>) {
+  const aus: Record<string, unknown> = { istKarte: roh.istKarte === true };
+  for (const [feld, max] of Object.entries(KUERZEN)) aus[feld] = typeof roh[feld] === "string" ? (roh[feld] as string).slice(0, max) : "";
+  for (const [feld, werte] of Object.entries(AUSWAHL)) if (werte.includes(roh[feld] as string)) aus[feld] = roh[feld];
+  return aus;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return antwort(405, { fehler: "methode" });
+  try {
+    return await bearbeiten(req);
+  } catch (fehler) {
+    // Ohne dies käme ein nackter Fehler ohne CORS-Kopfzeilen zurück, den die App nur als „keine Verbindung“ sähe.
+    console.error("karte-erkennen: unerwartet", String(fehler).slice(0, 200));
+    return antwort(500, { fehler: "server" });
+  }
+});
 
+async function bearbeiten(req: Request): Promise<Response> {
   // 1. Anmeldung prüfen (der Auth-Server sagt, zu wem der Zugang gehört und ob er noch gilt).
   const zugang = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   if (!zugang) return antwort(401, { fehler: "anmeldung" });
@@ -98,9 +156,11 @@ Deno.serve(async (req: Request) => {
 
   // 2. Eingabe prüfen: nur ein JPEG in begrenzter Größe.
   if (Number(req.headers.get("content-length") ?? 0) > BILD_MAX + 10_000) return antwort(413, { fehler: "zu_gross" });
+  const koerper = await koerperLesen(req, BILD_MAX + 10_000);
+  if (koerper === null) return antwort(413, { fehler: "zu_gross" });
   let eingabe: { bild?: unknown };
   try {
-    eingabe = await req.json();
+    eingabe = JSON.parse(koerper);
   } catch {
     return antwort(400, { fehler: "eingabe" });
   }
@@ -108,7 +168,14 @@ Deno.serve(async (req: Request) => {
   if (bild.length > BILD_MAX) return antwort(413, { fehler: "zu_gross" });
   if (bild.length < BILD_MIN || !/^[A-Za-z0-9+/]+={0,2}$/.test(bild) || !istJpeg(bild)) return antwort(400, { fehler: "eingabe" });
 
-  // 3. Tagesgrenze: zählen und prüfen in einem Schritt.
+  // 3. Ist der Schlüssel für Anthropic da? Vor dem Zählen: Ein falsch eingerichteter Server soll keine Scans verbrauchen.
+  const schluessel = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!schluessel) {
+    console.error("karte-erkennen: Secret ANTHROPIC_API_KEY fehlt");
+    return antwort(503, { fehler: "einrichtung" });
+  }
+
+  // 4. Tagesgrenze: zählen und prüfen in einem Schritt.
   const { data: grenze, error: grenzFehler } = await admin.rpc("scan_erlaubt", { p_nutzer: wer.user.id });
   if (grenzFehler || !grenze) {
     console.error("karte-erkennen: Grenze nicht prüfbar", grenzFehler?.code);
@@ -116,7 +183,7 @@ Deno.serve(async (req: Request) => {
   }
   if (!grenze.ok) return antwort(429, { fehler: grenze.grund === "konto" ? "grenze_konto" : "grenze_gesamt" });
 
-  // 4. Erfahrungen dieses Kontos mit der Ausführung (höchstens 300 Zeilen). Fehlen sie, geht es ohne weiter.
+  // 5. Erfahrungen dieses Kontos mit der Ausführung (höchstens 300 Zeilen). Fehlen sie, geht es ohne weiter.
   let zeilen: Zeile[] = [];
   const { data: frueher, error: erfahrungFehler } = await admin.from("scan_erfahrungen")
     .select("verfuegbar, gesehen, vorschlag, richtig").eq("nutzer", wer.user.id).order("id", { ascending: false }).limit(300);
@@ -124,13 +191,8 @@ Deno.serve(async (req: Request) => {
   else zeilen = (frueher ?? []) as Zeile[];
   const erfahrung = zusammenfassen(zeilen);
 
-  // 5. Claude fragen.
-  const schluessel = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!schluessel) {
-    console.error("karte-erkennen: Secret ANTHROPIC_API_KEY fehlt");
-    return antwort(503, { fehler: "einrichtung" });
-  }
-  const claude = new Anthropic({ apiKey: schluessel, maxRetries: 1, timeout: 30_000 });
+  // 6. Claude fragen.
+  const claude = new Anthropic({ apiKey: schluessel, maxRetries: 1, timeout: ZEIT_JE_VERSUCH });
   let ergebnis;
   try {
     ergebnis = await claude.messages.create({
@@ -151,25 +213,37 @@ Deno.serve(async (req: Request) => {
       console.error("karte-erkennen: Schlüssel wird abgelehnt", fehler.status);
       return antwort(503, { fehler: "einrichtung" });
     }
-    if (fehler instanceof Anthropic.RateLimitError) return antwort(503, { fehler: "ueberlastet" });
+    // Die Ausgabengrenze des Workspace (das Monatsguthaben ist verbraucht) kommt als 429 mit eigenem Fehlercode –
+    // das ist keine Überlastung: Noch einmal versuchen hilft erst im nächsten Monat.
+    if (fehler instanceof Anthropic.EnforcedSpendLimitReachedError) return antwort(503, { fehler: "guthaben" });
+    if (fehler instanceof Anthropic.RateLimitError) {
+      return antwort(503, { fehler: fehler.errorCode === "enforced_spend_limit_reached" ? "guthaben" : "ueberlastet" });
+    }
+    // Das Modell gibt es unter diesem Namen nicht (mehr) oder der Schlüssel darf es nicht benutzen.
+    if (fehler instanceof Anthropic.NotFoundError) {
+      console.error("karte-erkennen: Modell nicht gefunden", MODELL);
+      return antwort(503, { fehler: "einrichtung" });
+    }
+    if (fehler instanceof Anthropic.ContentTooLargeError) return antwort(413, { fehler: "zu_gross" });
     if (fehler instanceof Anthropic.BadRequestError) {
-      // Aufgebrauchtes Guthaben meldet Anthropic als 400 mit dieser Fehlerart; alles andere ist ein Fehler dieser Funktion.
-      const art = (fehler.error as { error?: { type?: string } } | undefined)?.error?.type ?? "";
+      // Fehlendes Guthaben kam früher als 400 ohne eigene Fehlerart, nur mit diesem Satz – darum als Rückfall auch
+      // der Wortlaut. Alles andere ist ein Bild, das Anthropic nicht annimmt, oder ein Fehler dieser Funktion.
       const text = String(fehler.message ?? "");
-      if (art === "billing_error" || /credit balance/i.test(text)) return antwort(503, { fehler: "guthaben" });
-      console.error("karte-erkennen: Anfrage abgelehnt", fehler.status, art, text.slice(0, 200));
+      if (fehler.type === "billing_error" || /credit balance/i.test(text)) return antwort(503, { fehler: "guthaben" });
+      console.error("karte-erkennen: Anfrage abgelehnt", fehler.status, fehler.type, text.slice(0, 200));
       return antwort(502, { fehler: "erkennung" });
     }
+    // Keine Antwort in der Zeit oder keine Verbindung (beides nach zwei Versuchen).
     if (fehler instanceof Anthropic.APIConnectionError) return antwort(503, { fehler: "ueberlastet" });
     if (fehler instanceof Anthropic.APIError) {
-      console.error("karte-erkennen: Anthropic", fehler.status);
-      return antwort(503, { fehler: (fehler.status ?? 0) === 402 ? "guthaben" : "ueberlastet" });
+      console.error("karte-erkennen: Anthropic", fehler.status, fehler.type);
+      return antwort(503, { fehler: (fehler.status ?? 0) === 402 || fehler.type === "billing_error" ? "guthaben" : "ueberlastet" });
     }
     console.error("karte-erkennen: unerwartet", String(fehler).slice(0, 200));
     return antwort(500, { fehler: "server" });
   }
 
-  // 6. Antwort auswerten. Der Text steht nicht zwingend im ersten Block (davor können Denk-Blöcke stehen).
+  // 7. Antwort auswerten. Der Text steht nicht zwingend im ersten Block (davor können Denk-Blöcke stehen).
   if (ergebnis.stop_reason === "refusal") return antwort(200, { ok: true, rest: grenze.rest, erkannt: null, grund: "abgelehnt" });
   const text = ergebnis.content.find((b) => b.type === "text");
   let erkannt: unknown = null;
@@ -178,9 +252,9 @@ Deno.serve(async (req: Request) => {
   } catch {
     erkannt = null;
   }
-  if (!erkannt || typeof erkannt !== "object") {
+  if (!erkannt || typeof erkannt !== "object" || Array.isArray(erkannt)) {
     console.error("karte-erkennen: keine lesbare Antwort", ergebnis.stop_reason);
     return antwort(200, { ok: true, rest: grenze.rest, erkannt: null, grund: "unlesbar" });
   }
-  return antwort(200, { ok: true, rest: grenze.rest, erkannt, erfahrung });
-});
+  return antwort(200, { ok: true, rest: grenze.rest, erkannt: bereinigen(erkannt as Record<string, unknown>), erfahrung });
+}

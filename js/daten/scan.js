@@ -5,8 +5,8 @@ import { erkanntPruefen, erfahrungPruefen, kandidatenOrdnen, suchwort, zielGroes
 import { setsMitKuerzel, setsMitGesamt, kartenMitNummer } from '../logik/suche.js';
 
 // Fehler mit Art, damit die Oberfläche passend reagieren kann:
-// 'offline' | 'abgelaufen' (neu anmelden) | 'grenze_konto' | 'grenze_gesamt' | 'guthaben' | 'einrichtung'
-// | 'ueberlastet' | 'foto' (Foto nicht lesbar oder zu groß) | 'server'
+// 'offline' | 'zeit' (keine Antwort in der Zeit) | 'abgelaufen' (neu anmelden) | 'grenze_konto' | 'grenze_gesamt'
+// | 'guthaben' | 'einrichtung' | 'ueberlastet' | 'foto' (Foto nicht lesbar, zu groß oder nicht auswertbar) | 'server'
 export class ScanFehler extends Error {
   constructor(art, nachricht) {
     super(nachricht);
@@ -17,6 +17,7 @@ export class ScanFehler extends Error {
 
 const TEXTE = {
   offline: 'Keine Verbindung zum Konto-Server. Prüfe dein Internet und versuch es noch einmal.',
+  zeit: 'Das Erkennen hat zu lange gedauert – meist liegt das an einer langsamen Verbindung. Versuch es noch einmal.',
   abgelaufen: 'Die Anmeldung ist abgelaufen. Melde dich unter „Mehr“ neu an, dann geht der Foto-Scan wieder.',
   grenze_konto: 'Für heute sind die Foto-Scans dieses Kontos aufgebraucht (200 am Tag). Morgen geht es weiter – oder such die Karte über die Suche.',
   grenze_gesamt: 'Für heute sind die Foto-Scans aufgebraucht. Morgen geht es weiter – oder such die Karte über die Suche.',
@@ -28,7 +29,7 @@ const TEXTE = {
 };
 export const scanFehler = (art) => new ScanFehler(TEXTE[art] ? art : 'server', TEXTE[art] || TEXTE.server);
 // Bei diesen Fehlern lohnt es, dasselbe Foto noch einmal zu schicken.
-export const WIEDERHOLBAR = ['offline', 'ueberlastet', 'server'];
+export const WIEDERHOLBAR = ['offline', 'zeit', 'ueberlastet', 'server'];
 
 const ZEITLIMIT = 45000; // Hochladen im Mobilfunknetz und Erkennen brauchen zusammen länger als andere Anfragen
 
@@ -36,22 +37,27 @@ const ZEITLIMIT = 45000; // Hochladen im Mobilfunknetz und Erkennen brauchen zus
 export function erstelleScan(konto) {
   return {
     // Schickt ein Foto (JPEG als Base64) zum Erkennen.
-    // Rückgabe: { erkannt, rest, erfahrung } – erkannt wie in erkanntPruefen oder null, wenn nichts abgelesen werden
-    // konnte; rest: wie viele Scans das Konto heute noch hat (oder null); erfahrung: wie in erfahrungPruefen.
+    // Rückgabe: { erkannt, rest, erfahrung, grund } – erkannt wie in erkanntPruefen oder null, wenn nichts abgelesen
+    // werden konnte; dann sagt grund, warum: 'unlesbar' (die Erkennung hat keine brauchbare Antwort geliefert – noch
+    // einmal versuchen lohnt) oder 'abgelehnt' (das Modell wertet dieses Bild nicht aus). rest: wie viele Scans das
+    // Konto heute noch hat (oder null); erfahrung: wie in erfahrungPruefen.
     async erkennen(bild) {
       let antwort;
       try {
         antwort = await konto.mitZugang('/functions/v1/karte-erkennen', { koerper: { bild }, zeitlimit: ZEITLIMIT });
       } catch (fehler) {
-        throw scanFehler(fehler?.art === 'abgelaufen' ? 'abgelaufen' : fehler?.art === 'offline' ? 'offline' : 'server');
+        throw scanFehler(fehler?.art === 'abgelaufen' ? 'abgelaufen' : fehler?.art === 'offline' ? (fehler.zeitlimit ? 'zeit' : 'offline') : 'server');
       }
       const { status, daten } = antwort;
       if (status === 200 && daten?.ok) {
         const rest = Number.isFinite(Number(daten.rest)) && daten.rest !== null ? Math.max(0, Math.floor(Number(daten.rest))) : null;
-        return { erkannt: erkanntPruefen(daten.erkannt), rest, erfahrung: erfahrungPruefen(daten.erfahrung) };
+        const erkannt = erkanntPruefen(daten.erkannt);
+        const grund = erkannt ? '' : daten.grund === 'abgelehnt' ? 'abgelehnt' : 'unlesbar';
+        return { erkannt, rest, erfahrung: erfahrungPruefen(daten.erfahrung), grund };
       }
       const art = daten?.fehler;
-      if (art === 'zu_gross' || art === 'eingabe' || status === 413) throw scanFehler('foto');
+      // 'erkennung': Anthropic nimmt dieses Bild nicht an – ein neues Foto hilft, dasselbe noch einmal nicht.
+      if (art === 'zu_gross' || art === 'eingabe' || art === 'erkennung' || status === 413) throw scanFehler('foto');
       if (['grenze_konto', 'grenze_gesamt', 'guthaben', 'einrichtung', 'ueberlastet'].includes(art)) throw scanFehler(art);
       throw scanFehler('server');
     },
@@ -77,22 +83,46 @@ export function erstelleScan(konto) {
 //   3. Name: Namenssuche mit dem längsten Wort (die Kartendatenbank findet nur wörtliche Namensteile: „Glurak ex“
 //      fände „Glurak-ex“ nicht), bei abgeschnittener Trefferliste zusätzlich mit dem ganzen Namen
 // Rückgabe wie kandidatenOrdnen. Wirft den Fehler der Kartendatenbank nur, wenn dadurch gar nichts gefunden wurde.
-export async function kandidatenFinden(erkannt, api) {
+// Die ganze Suche hat eine Frist: Antwortet die Kartendatenbank zäh (jeder einzelne Abruf wartet bis zu 15 Sekunden
+// und wiederholt), geht es nach SUCH_FRIST mit dem weiter, was bis dahin da ist. Ein Set, dessen Abruf gescheitert
+// ist, wird in derselben Suche nicht noch einmal geholt.
+export const SUCH_FRIST = 18000;
+export async function kandidatenFinden(erkannt, api, { frist = SUCH_FRIST } = {}) {
   let fehler = null;
   const merken = (f) => {
     fehler = fehler || f;
     return null;
   };
-  const alle = (await api.sets().catch(merken)) || [];
-  await api.setVerzeichnis().catch(merken);
+  const ende = Date.now() + frist;
+  const ZU_SPAET = Symbol('zu spät');
+  const zuLangsam = () => merken(Object.assign(new Error('Die Kartendatenbank antwortet zu langsam.'), { art: 'offline', zeitlimit: true }));
+  // Startet einen Abruf und wartet darauf, aber nicht über die Frist hinaus (ein laufender Abruf läuft weiter und
+  // füllt den Cache). Nach der Frist wird gar nichts mehr gestartet. Liefert null, wenn nichts kam.
+  const mitFrist = async (abruf) => {
+    const rest = ende - Date.now();
+    if (rest <= 0) return zuLangsam();
+    let uhr;
+    const versprechen = Promise.resolve().then(abruf);
+    const wert = await Promise.race([
+      versprechen.catch(merken),
+      new Promise((fertig) => { uhr = setTimeout(() => fertig(ZU_SPAET), rest); }),
+    ]);
+    clearTimeout(uhr);
+    return wert === ZU_SPAET ? zuLangsam() : wert;
+  };
+  const alle = (await mitFrist(() => api.sets())) || [];
+  await mitFrist(() => api.setVerzeichnis());
   // Ganz neue Sets bringen ihr Kürzel erst im einzelnen Set mit (siehe kuerzelNachladen).
-  if (erkannt.kuerzel) await api.kuerzelNachladen().catch(() => {});
+  if (erkannt.kuerzel) await mitFrist(() => api.kuerzelNachladen().catch(() => {}));
   const verzeichnis = api.holeVerzeichnis();
   const setVon = (id) => verzeichnis[id];
   const karten = [];
+  const geholt = new Map(); // Set-Kennung → Kartenliste des Sets oder null (gescheitert): je Suche nur ein Abruf
   const ausSets = async (ids, gesamt) => {
-    const sets = await Promise.all(ids.map((id) => api.set(id).catch(merken)));
-    for (const s of sets) karten.push(...kartenMitNummer(s, erkannt.nummer, gesamt));
+    const neu = ids.filter((id) => !geholt.has(id));
+    const sets = await Promise.all(neu.map((id) => mitFrist(() => api.set(id))));
+    neu.forEach((id, i) => geholt.set(id, sets[i] || null));
+    for (const id of ids) karten.push(...kartenMitNummer(geholt.get(id), erkannt.nummer, gesamt));
   };
   if (erkannt.nummer && erkannt.kuerzel) {
     // Die Gesamtzahl wird hier nicht verlangt: Das Kürzel sagt schon, welches Set es ist, und eine verlesene
@@ -108,11 +138,11 @@ export async function kandidatenFinden(erkannt, api) {
   }
   const wort = suchwort(erkannt.name);
   if (wort) {
-    const treffer = (await api.suche(wort).catch(merken)) || [];
+    const treffer = (await mitFrist(() => api.suche(wort))) || [];
     karten.push(...treffer);
     // Sehr häufiges Wort („Professor“): Die Liste ist abgeschnitten, die gesuchte Karte fehlt vielleicht.
     // Dann zusätzlich mit dem ganzen Namen suchen.
-    if (treffer.length >= (api.SUCH_GRENZE || 120) && erkannt.name.trim() !== wort) karten.push(...((await api.suche(erkannt.name).catch(merken)) || []));
+    if (treffer.length >= (api.SUCH_GRENZE || 120) && erkannt.name.trim() !== wort) karten.push(...((await mitFrist(() => api.suche(erkannt.name))) || []));
   }
   const ergebnis = kandidatenOrdnen(erkannt, karten, setVon);
   if (!ergebnis.liste.length && fehler) throw fehler;
@@ -125,6 +155,7 @@ export async function kandidatenFinden(erkannt, api) {
 export const BILD_MAX = 1400000; // Base64-Zeichen; der Konto-Server erlaubt 1,5 Millionen
 export async function fotoVorbereiten(datei, qualitaet = 0.82) {
   const quelle = URL.createObjectURL(datei);
+  let flaeche = null;
   try {
     const bild = new Image();
     bild.decoding = 'async';
@@ -135,7 +166,7 @@ export async function fotoVorbereiten(datei, qualitaet = 0.82) {
     });
     const ziel = zielGroesse(bild.naturalWidth, bild.naturalHeight);
     if (!ziel) throw new Error('leeres Bild');
-    const flaeche = document.createElement('canvas');
+    flaeche = document.createElement('canvas');
     flaeche.width = ziel.breite;
     flaeche.height = ziel.hoehe;
     const stift = flaeche.getContext('2d');
@@ -157,12 +188,12 @@ export async function fotoVorbereiten(datei, qualitaet = 0.82) {
       });
       if (base64.length <= BILD_MAX) break;
     }
-    flaeche.width = flaeche.height = 0; // gibt den Bildspeicher gleich frei (iOS geizt damit)
     if (!base64 || base64.length > BILD_MAX) throw new Error('zu groß');
     return { base64, vorschau: URL.createObjectURL(blob) };
   } catch {
     throw scanFehler('foto');
   } finally {
+    if (flaeche) flaeche.width = flaeche.height = 0; // gibt den Bildspeicher gleich frei, auch nach einem Fehler (iOS geizt damit)
     URL.revokeObjectURL(quelle);
   }
 }

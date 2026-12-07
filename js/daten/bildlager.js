@@ -57,7 +57,9 @@ export function abgleichen(karten, { entfernen = true } = {}) {
   return laeuft;
 }
 
-// Rückgabe: 'ok' | 'fehlt' (Server hat dieses Bild nicht) | 'netz' (keine Verbindung, Server überlastet oder gestört)
+const ZEITLIMIT = 20000;
+// Rückgabe: 'ok' | 'fehlt' (Server hat dieses Bild nicht) | 'netz' (keine Verbindung, Server überlastet oder gestört,
+// Zeitlimit – oder das Bild ließ sich nicht ablegen)
 async function holen(lager, url) {
   // Liegt das Bild schon im allgemeinen Bilder-Cache (beim Ansehen geladen)? Dann ohne Netz übernehmen.
   const da = await caches.match(url);
@@ -66,15 +68,19 @@ async function holen(lager, url) {
     return 'ok';
   }
   if (navigator.onLine === false) return 'netz';
-  let antwort;
+  // Mit Zeitlimit (gilt bis das Bild ganz da ist): Ein hängender Abruf hielte sonst das ganze Sichern der Bilder an.
+  const abbruch = new AbortController();
+  const uhr = setTimeout(() => abbruch.abort(), ZEITLIMIT);
   try {
-    antwort = await fetch(url, { mode: 'cors', credentials: 'omit' });
+    const antwort = await fetch(url, { mode: 'cors', credentials: 'omit', signal: abbruch.signal });
+    if (antwort.status === 404 || antwort.status === 410) return 'fehlt';
+    if (!antwort.ok) return 'netz';
+    await lager.put(url, antwort);
   } catch {
     return 'netz';
+  } finally {
+    clearTimeout(uhr);
   }
-  if (antwort.status === 404 || antwort.status === 410) return 'fehlt';
-  if (!antwort.ok) return 'netz';
-  await lager.put(url, antwort);
   await pause(150); // nicht drängeln: TCGdex ist ein freies Gemeinschaftsprojekt
   return 'ok';
 }

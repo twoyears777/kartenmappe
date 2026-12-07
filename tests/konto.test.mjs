@@ -247,3 +247,19 @@ test('Konto: frühere Stände aus einer neueren App-Version werden nicht angebot
   s.staende = [{ tag: '2026-12-07', daten: { version: FORMAT + 1, karten: {} } }, { tag: '2026-12-06', daten: { version: 2, karten: {} } }];
   assert.deepEqual((await erstelleWolke(konto).staende()).map((z) => z.tag), ['2026-12-06']);
 });
+
+test('Zeitüberschreitung ist „offline“, aber als solche erkennbar (der Foto-Scan sagt dann etwas anderes)', async () => {
+  const { konto, s, l } = aufbau();
+  await konto.registrieren('lukas', 'geheim-geheim');
+  // Der Server antwortet nicht; die Anfrage endet erst, wenn die App sie abbricht. (Dieselbe Anmeldung, anderes Netz.)
+  const haengt = erstelleKonto({
+    speicher: l,
+    holen: (url, { signal }) => new Promise((_, abgelehnt) => signal.addEventListener('abort', () => abgelehnt(new Error('abgebrochen')))),
+    jetzt: () => 1_000_000,
+    server: SERVER,
+  });
+  await assert.rejects(haengt.mitZugang('/functions/v1/karte-erkennen', { koerper: {}, zeitlimit: 30 }), (e) => e.art === 'offline' && e.zeitlimit === true);
+  // Ein gewöhnlicher Netzfehler trägt die Marke nicht.
+  s.aus = true;
+  await assert.rejects(konto.mitZugang('/functions/v1/karte-erkennen', { koerper: {} }), (e) => e.art === 'offline' && !e.zeitlimit);
+});

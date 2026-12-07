@@ -1,5 +1,10 @@
 name: Tests
 on: [push, pull_request]
+
+# Die Prüfungen lesen nur; auch ein Pull Request von außen bekommt keine Schreibrechte.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -13,7 +18,7 @@ jobs:
         run: npm test
       - name: Browser-Prüfung (mit aufgezeichneten Antworten, ohne Zugriff auf TCGdex)
         run: |
-          npm install --no-save playwright
+          npm install --no-save playwright@1.63.0   # feste Version: dieselbe, mit der vor der Veröffentlichung geprüft wurde
           npx playwright install --with-deps chromium
           npm run pruefen
       - name: Bildschirmfotos aufheben, falls etwas fehlschlägt

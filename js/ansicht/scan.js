@@ -20,6 +20,9 @@ let z = { art: 'zu' }; // Zustand des Blatts, siehe zeichnen()
 let weitersuchen = () => {};
 let offen = null;      // Erfahrung zur zuletzt eingetragenen Karte (vorgeschlagene und gewählte Ausführung), noch nicht gemeldet
 let vorherFokus = null;
+const DOPPELTIPP = 400; // Millisekunden
+const KARTE_FRIST = 8000;
+let sperreBis = 0;
 
 const KAMERA = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.6-2.4h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.2" r="3.6"/></svg>`;
 
@@ -70,7 +73,13 @@ export function einrichten({ beimWeitersuchen } = {}) {
     }
   });
   blatt.addEventListener('click', (e) => {
+    // Doppeltipp: Der zweite Tipp träfe das, was nach dem ersten an dieser Stelle steht – etwa „Eintragen“ nach der
+    // Wahl einer Karte, oder die Kamera („Nächste Karte“) nach „Eintragen“. Kurz nach einem Tipp auf einen Knopf
+    // zählt darum kein weiterer (preventDefault: auch die Kamera-Etiketten öffnen dann nichts). Die Wahl der
+    // Ausführung ist ausgenommen: Dort bleibt der Knopf an seiner Stelle, schnelles Umschalten ist gewollt.
+    if (performance.now() < sperreBis) return e.preventDefault();
     if (e.target === blatt || e.target.closest('[data-zu]')) return schliessen();
+    if (e.target.closest('button, label, a, [data-wahl]') && !e.target.closest('[data-variante]')) sperreBis = performance.now() + DOPPELTIPP;
     if (e.target.closest('[data-hinweis-ok]')) return scanHinweisMerken(); // die Kamera öffnet der Browser (Etikett)
     if (e.target.closest('[data-nochmal]')) return erkennenUndSuchen(++lauf);
     if (e.target.closest('[data-weitersuchen]')) {
@@ -129,6 +138,9 @@ function schliessen() {
   z = { art: 'zu' };
   gedrueckt = false;
   zeichnenOffen = false;
+  clearTimeout(notUhr);
+  notUhr = null;
+  sperreBis = 0;
   if (!blatt || blatt.hidden) return;
   blatt.hidden = true;
   blatt.innerHTML = '';
@@ -175,11 +187,13 @@ async function erkennenUndSuchen(nr) {
     return;
   }
   if (nr !== lauf) return;
-  const { erkannt, rest, erfahrung } = antwort;
+  const { erkannt, rest, erfahrung, grund } = antwort;
   scanQuoteMerken(konto.sitzung()?.nutzer, erfahrung);
-  if (!erkannt || !erkannt.istKarte) return setze({ art: 'nichts', grund: 'keineKarte', erkannt, rest });
+  // Gar keine Antwort der Erkennung: Das liegt nicht am Foto – dasselbe noch einmal zu schicken lohnt.
+  if (!erkannt) return setze({ art: 'nichts', grund: grund === 'abgelehnt' ? 'abgelehnt' : 'ohneAntwort', erkannt, rest });
+  if (!erkannt.istKarte) return setze({ art: 'nichts', grund: 'keineKarte', erkannt, rest });
   if (!suchbar(erkannt)) return setze({ art: 'nichts', grund: 'unlesbar', erkannt, rest });
-  setze({ art: 'laeuft', schritt: 'suchen', erkannt });
+  setze({ art: 'laeuft', schritt: 'suchen', erkannt, rest });
   let ergebnis;
   try {
     ergebnis = await kandidatenFinden(erkannt, api);
@@ -201,9 +215,12 @@ async function waehlen(i) {
   const basis = { art: 'ergebnis', erkannt: z.erkannt, rest: z.rest, erfahrung: z.erfahrung, liste: z.liste, wahl: i };
   setze({ ...basis, voll: null, laedt: true, variante: null });
   let voll = null;
+  let uhr;
   try {
-    voll = await api.karte(z.liste[i].karte.id);
+    // Ein Versuch, und höchstens ein paar Sekunden: Eintragen geht auch ohne die vollen Daten (sie kommen dann nach).
+    voll = await Promise.race([api.karte(z.liste[i].karte.id, { versuche: 1 }), new Promise((fertig) => { uhr = setTimeout(() => fertig(null), KARTE_FRIST); })]);
   } catch { /* ohne Kartendatenbank geht es mit dem weiter, was bekannt ist */ }
+  clearTimeout(uhr);
   if (nr !== lauf || z.art !== 'ergebnis' || z.wahl !== i) return;
   setze({ ...z, voll, laedt: false });
 }
@@ -304,9 +321,11 @@ function inhalt() {
         <p class="klein">Wohin das Foto geht: Zum Erkennen wird es über den Konto-Server der Kartenmappe an Anthropic geschickt (Anbieter des KI-Modells Claude, USA). Die Kartenmappe speichert das Foto nicht. Fotografiere deshalb nur die Karte. Im Konto gemerkt wird nur, welche Ausführung (Normal, Holo, Reverse) vorgeschlagen und welche eingetragen wurde – daraus lernt der Vorschlag.</p>
         <p><label class="knopf" for="scan-kamera" role="button" tabindex="0" data-foto data-hinweis-ok>Verstanden – Foto machen</label> <button class="knopf zweit" data-zu>Abbrechen</button></p>`;
     case 'laeuft':
+      // Beim Suchen steht schon da, was abgelesen wurde – und der Weg in die Suche, falls die Kartendatenbank trödelt.
       return `${titel(SCHRITTE[z.schritt], true)}
         <div class="scan-foto">${foto ? `<img src="${esc(foto.vorschau)}" alt="Dein Foto">` : ''}<span class="dreher"></span></div>
-        <p class="mitte"><button class="knopf zweit" data-zu>Abbrechen</button></p>`;
+        ${z.schritt === 'suchen' ? gelesenZeile() : ''}
+        <p class="mitte">${z.schritt === 'suchen' ? weiterKnopf() + ' ' : ''}<button class="knopf zweit" data-zu>Abbrechen</button></p>`;
     case 'ergebnis': {
       const k = z.liste[z.wahl].karte;
       const { angeboten, vorschlag, gewaehlt, eigene } = ausfuehrungen();
@@ -349,6 +368,8 @@ function inhalt() {
       const tipp = TIPPS[z.erkannt?.problem] || '';
       const texte = {
         keineKarte: `Auf dem Foto war keine Pokémon-Karte von vorn zu erkennen. ${tipp}`,
+        ohneAntwort: 'Die Erkennung hat diesmal keine brauchbare Antwort geliefert. Das liegt nicht an deinem Foto – versuch es noch einmal.',
+        abgelehnt: 'Dieses Foto wurde nicht ausgewertet. Fotografiere nur die Karte, von vorn und ohne anderes im Bild.',
         unlesbar: `Name und Nummer der Karte waren nicht zu lesen. ${tipp || 'Versuch es mit einem neuen Foto.'}`,
         nichtGefunden: `Zu „${esc(gelesen)}“ gibt es in der Kartendatenbank keine passende Karte. ${tipp}`,
         datenbank: `${esc(z.text || '')}${gelesen ? ` Abgelesen wurde: ${esc(gelesen)}.` : ''}`,
@@ -356,7 +377,7 @@ function inhalt() {
       };
       return `${titel(z.grund === 'falsch' ? 'Andere Karte' : z.grund === 'datenbank' ? 'Karte gelesen, aber nicht gefunden' : 'Nicht erkannt')}
         <p>${texte[z.grund]}</p>
-        <p>${fotoKnopf('Neues Foto')} ${weiterKnopf()}</p>
+        <p>${z.grund === 'ohneAntwort' && foto ? '<button class="knopf" data-nochmal>Noch einmal versuchen</button> ' : ''}${fotoKnopf('Neues Foto', z.grund === 'ohneAntwort' && foto ? 'knopf zweit' : 'knopf')} ${weiterKnopf()}</p>
         <p>${MEDIATHEK}</p>`;
     }
     case 'fehler':

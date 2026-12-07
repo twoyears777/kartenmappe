@@ -1191,6 +1191,8 @@ async function etikettenPruefen(seite, bild) {
     await seite.fill('#etikett-neu', name);
     await seite.press('#etikett-neu', 'Enter');
   };
+  // „×“ und Vorschläge überhören kurz nach einem Tipp den nächsten (Doppeltipp-Sperre, 400 ms): hier abwarten.
+  const ruhe = () => seite.waitForTimeout(450);
 
   // Karte, die nicht in der Sammlung ist: keine Etiketten (sie gehören zur eigenen Karte)
   await seite.goto(URL_APP + '#/sammlung/karte/sv03.5-004');
@@ -1243,13 +1245,20 @@ async function etikettenPruefen(seite, bild) {
   await bild('etiketten');
 
   // Entfernen mit „×“; mit der Tastatur bleibt der Fokus bei den Etiketten
-  await seite.click('#blatt [data-etikett-weg="a b c"]');
+  // Doppeltipp auf „×“: Das nächste Etikett rückt an dieselbe Stelle – der zweite Tipp darf es nicht mitnehmen.
+  await seite.evaluate(() => {
+    document.querySelector('#blatt [data-etikett-weg="a b c"]').click();
+    document.querySelector('#blatt .etiketten li:last-child [data-etikett-weg]').click();
+  });
   await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 4);
+  assert.deepEqual(await chips(), ['Tausch', 'Mappe 1', '<img src=x onerror=__xss=1>', 'W'.repeat(30)], 'nur das angetippte Etikett ist weg');
   assert.equal(await seite.getAttribute('#blatt [data-etikett-weg="Tausch"]', 'aria-label'), 'Etikett Tausch entfernen');
   await seite.focus(`#blatt [data-etikett-weg="${'W'.repeat(30)}"]`);
+  await ruhe();
   await seite.keyboard.press('Enter');
   await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 3);
   assert.equal(await seite.evaluate(() => document.activeElement?.dataset.etikettWeg), '<img src=x onerror=__xss=1>', 'Fokus auf dem nächsten Etikett');
+  await ruhe();
   await seite.keyboard.press('Enter');
   await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 2);
   assert.deepEqual((await karte('sv03.5-004')).etiketten, ['Tausch', 'Mappe 1']);
@@ -1284,9 +1293,13 @@ async function etikettenPruefen(seite, bild) {
   assert.deepEqual(await chips(), ['Tausch']);
   // Vorschlag antippen
   assert.deepEqual(await vorschlaege(), ['Mappe 1']);
+  await seite.fill('#etikett-neu', 'Ma');
+  assert.deepEqual(await vorschlaege(), ['Mappe 1']);
+  await ruhe();
   await seite.click('#blatt [data-etikett-dazu="Mappe 1"]');
   await seite.waitForFunction(() => document.querySelectorAll('#blatt .etiketten li').length === 2);
   assert.deepEqual(await vorschlaege(), []);
+  assert.equal(await seite.inputValue('#etikett-neu'), '', 'der getippte Anfang des Vorschlags bleibt nicht im Feld stehen');
   assert.equal(await seite.evaluate(() => document.querySelector('#blatt').contains(document.activeElement)), true, 'der Fokus fällt nicht aus dem Blatt');
 
   // Höchstens 12 je Karte: danach verschwindet das Feld, mit Erklärung
@@ -1296,7 +1309,8 @@ async function etikettenPruefen(seite, bild) {
   }
   assert.equal(await seite.locator('#etikett-form').count(), 0);
   assert.match(await text(seite, '#blatt'), /Mehr als 12 Etiketten je Karte gehen nicht/);
-  assert.equal(await seite.evaluate(() => document.querySelector('#blatt').contains(document.activeElement) || document.activeElement === document.body), true);
+  assert.equal(await seite.evaluate(() => document.activeElement?.dataset.etikettWeg), 'Nr 12', 'das Feld ist weg: Der Fokus liegt auf dem letzten Etikett, nicht im Leeren');
+  await ruhe();
   await seite.click('#blatt [data-etikett-weg="Nr 12"]');
   await seite.waitForSelector('#etikett-form');
 
@@ -2424,12 +2438,26 @@ async function fotoScan(seite, bild, kontext) {
   };
   await kontext.route(/\/functions\/v1\/karte-erkennen$/, erkennung);
   const ok = (erkannt, rest = 150) => ({ status: 200, daten: { ok: true, rest, erkannt } });
+  // Das Blatt überhört kurz nach einem Tipp auf einen Knopf den nächsten (Doppeltipp-Sperre, 400 ms). Ein Mensch
+  // tippt nicht so schnell auf zwei verschiedene Knöpfe, die Prüfung schon – darum wartet sie hier die Sperre ab.
+  let getippt = 0;
+  const ruhe = async () => {
+    const warten = getippt + 450 - Date.now();
+    if (warten > 0) await seite.waitForTimeout(warten);
+  };
+  const tippen = async (wahl) => {
+    await ruhe();
+    await seite.click(wahl);
+    getippt = Date.now();
+  };
   // Foto „machen“: Der Knopf muss die Dateiauswahl des Browsers öffnen.
   const fotografieren = async (wahl, datei = FOTO) => {
+    await ruhe();
     const [auswahl] = await Promise.all([
       seite.waitForEvent('filechooser', { timeout: 5000 }).catch(() => { throw new Error(`„${wahl}“ hat die Kamera nicht geöffnet (Anfrage ${anfragen.length + 1})`); }),
       seite.click(wahl),
     ]);
+    getippt = Date.now();
     await auswahl.setFiles(datei);
   };
   const titel = (text) => seite.waitForFunction((t) => document.querySelector('#scanblatt h2')?.textContent.includes(t), text, { timeout: 15000 });
@@ -2448,7 +2476,7 @@ async function fotoScan(seite, bild, kontext) {
   assert.equal(kamera, false, 'ohne Konto öffnet sich keine Kamera');
   assert.equal(await gesperrt(), true, 'der Hintergrund ist gesperrt, solange das Blatt offen ist');
   await bild('scan-ohne-konto');
-  await seite.click('#scanblatt a[href="#/mehr"]');
+  await tippen('#scanblatt a[href="#/mehr"]');
   await seite.waitForSelector('#konto-form');
   assert.equal(await seite.locator('#scanblatt').isHidden(), true, 'der Seitenwechsel schließt das Blatt');
   assert.equal(await gesperrt(), false);
@@ -2484,7 +2512,7 @@ async function fotoScan(seite, bild, kontext) {
   assert.match(await seite.getAttribute('#scanblatt .blatt-bild img', 'src'), /sv03\.5\/006\/high\.webp$/);
   assert.deepEqual(await eigene(), [], 'vor dem Bestätigen wird nichts eingetragen');
   await bild('scan-treffer');
-  await seite.click('#scanblatt [data-eintragen]');
+  await tippen('#scanblatt [data-eintragen]');
   await titel('Eingetragen');
   assert.match(await blattText(), /Glurak-ex · Holo – jetzt 1× in deiner Sammlung/);
   let s = await stand(seite);
@@ -2494,10 +2522,10 @@ async function fotoScan(seite, bild, kontext) {
   await bild('scan-eingetragen');
 
   // 4. Rückgängig führt zurück zur Karte; noch einmal eintragen
-  await seite.click('#scanblatt [data-rueckgaengig]');
+  await tippen('#scanblatt [data-rueckgaengig]');
   await titel('Glurak-ex');
   assert.deepEqual(await eigene(), []);
-  await seite.click('#scanblatt [data-eintragen]');
+  await tippen('#scanblatt [data-eintragen]');
   await titel('Eingetragen');
 
   // 5. Nächste Karte: nur der Name lesbar → Auswahl aus mehreren, wählen, andere Karte, zurück
@@ -2508,10 +2536,17 @@ async function fotoScan(seite, bild, kontext) {
   assert.ok(zurWahl >= 2 && zurWahl <= 6, 'zwei bis sechs Karten zur Auswahl, es sind ' + zurWahl);
   assert.equal(await seite.$('#scanblatt a[href*="/karte/"]'), null, 'die Kacheln führen nicht aus dem Blatt heraus');
   await bild('scan-auswahl');
-  await seite.click('#scanblatt [data-wahl="1"]');
-  await seite.waitForSelector('#scanblatt [data-eintragen]');
-  assert.match(await text(seite, '#scanblatt h2'), /^Glurak$/);
-  await seite.click('#scanblatt [data-andere]');
+  // Doppeltipp auf eine Karte: Der zweite Tipp träfe, was danach an derselben Stelle steht – er zählt nicht.
+  // (Zwei Tipps im selben Augenblick, der zweite gezielt auf einen Knopf des neuen Blatts: „Andere Karte“.)
+  await ruhe();
+  await seite.evaluate(() => {
+    document.querySelector('#scanblatt [data-wahl="1"]').click();
+    document.querySelector('#scanblatt [data-andere]').click();
+  });
+  getippt = Date.now();
+  await seite.waitForSelector('#scanblatt [data-eintragen]:not([disabled])');
+  assert.match(await text(seite, '#scanblatt h2'), /^Glurak$/, 'nach dem Doppeltipp steht die gewählte Karte da – der zweite Tipp hat nichts getan');
+  await tippen('#scanblatt [data-andere]');
   await titel('Welche Karte ist es?');
   assert.equal((await seite.$$('#scanblatt [data-wahl]')).length, zurWahl);
 
@@ -2520,7 +2555,20 @@ async function fotoScan(seite, bild, kontext) {
   await fotografieren('#scanblatt [data-foto]');
   await titel('Glurak-ex');
   assert.match(await blattText(), /Schon in deiner Sammlung: 1×/);
-  await seite.click('#scanblatt [data-eintragen]:not([disabled])');
+  // Doppeltipp auf „Eintragen“: einmal eingetragen, und „Nächste Karte“ (steht danach an derselben Stelle) öffnet keine Kamera
+  // (auch nicht „Rückgängig“). Der zweite und dritte Tipp kommen im selben Augenblick wie der erste.
+  await seite.waitForSelector('#scanblatt [data-eintragen]:not([disabled])');
+  await ruhe();
+  const doppelt = await seite.evaluate(() => {
+    document.querySelector('#scanblatt [data-eintragen]').click();
+    const tipp = new MouseEvent('click', { bubbles: true, cancelable: true });
+    document.querySelector('#scanblatt label[for="scan-kamera"]').dispatchEvent(tipp); // „Nächste Karte“
+    document.querySelector('#scanblatt [data-rueckgaengig]').click();
+    return { kameraVerhindert: tipp.defaultPrevented, titel: document.querySelector('#scanblatt h2').textContent };
+  });
+  getippt = Date.now();
+  assert.equal(doppelt.kameraVerhindert, true, 'der zweite Tipp öffnet nicht die Kamera');
+  assert.match(doppelt.titel, /Eingetragen/, 'der zweite Tipp nimmt den Eintrag nicht zurück');
   await titel('Eingetragen');
   assert.match(await blattText(), /jetzt 2× in deiner Sammlung/);
   assert.deepEqual((await stand(seite)).karten['sv03.5-006'].varianten, { holo: 2 });
@@ -2535,19 +2583,19 @@ async function fotoScan(seite, bild, kontext) {
   assert.match(await blattText(), /Nach dem Foto vorgeschlagen: Reverse Holo\. Stimmt das nicht, tippe die richtige an\./);
   assert.equal(await seite.getAttribute('#scanblatt .wahl', 'aria-describedby'), 'scan-warum');
   await bild('scan-ausfuehrung');
-  await seite.click('#scanblatt [data-variante="normal"]');
+  await tippen('#scanblatt [data-variante="normal"]');
   assert.deepEqual(await ausfuehrungen(), [['normal', 'true'], ['reverse', 'false']]);
-  await seite.click('#scanblatt [data-eintragen]');
+  await tippen('#scanblatt [data-eintragen]');
   await titel('Eingetragen');
   assert.match(await blattText(), /Bisasam · Normal – jetzt 1×/);
   // Gemeldet wird erst, wenn der Eintrag bleibt: „Rückgängig“ meldet nichts
-  await seite.click('#scanblatt [data-rueckgaengig]');
+  await tippen('#scanblatt [data-rueckgaengig]');
   await titel('Bisasam');
   assert.deepEqual(await ausfuehrungen(), [['normal', 'true'], ['reverse', 'false']], 'die eigene Wahl bleibt nach „Rückgängig“ stehen');
-  await seite.click('#scanblatt [data-eintragen]');
+  await tippen('#scanblatt [data-eintragen]');
   await titel('Eingetragen');
   assert.equal(gemeldet.length, 0);
-  await seite.click('#scanblatt [data-zu]');
+  await tippen('#scanblatt [data-zu]');
   await bis(() => antwortenAufMeldung.length === 1, 'die Erfahrung wird beim Schließen gemeldet');
   assert.deepEqual(gemeldet, [{ karte: 'sv03.5-001', selten: 'Häufig', verfuegbar: 'nr', gesehen: 'rnj', vorschlag: 'reverse', grund: 'gesehen', richtig: 'normal' }]);
   assert.equal(antwortenAufMeldung[0], 201, 'der Konto-Server nimmt die Erfahrung an');
@@ -2570,8 +2618,8 @@ async function fotoScan(seite, bild, kontext) {
   assert.deepEqual(await ausfuehrungen(), [['normal', 'true'], ['reverse', 'false']]);
   assert.match(await blattText(), /Die Ausführung war auf dem Foto nicht zu erkennen\. Bitte prüfen\./);
   assert.equal(gemeldet.length, 1, 'ohne Eintragen keine Meldung');
-  await seite.click('#scanblatt [data-variante="reverse"]');
-  await seite.click('#scanblatt [data-eintragen]');
+  await tippen('#scanblatt [data-variante="reverse"]');
+  await tippen('#scanblatt [data-eintragen]');
   await titel('Eingetragen');
   assert.match(await blattText(), /Bisasam · Reverse Holo – jetzt 2×/);
 
@@ -2592,6 +2640,20 @@ async function fotoScan(seite, bild, kontext) {
   antworten.push({ status: 200, daten: { ok: true, rest: 3, erkannt: null, grund: 'abgelehnt' } });
   await fotografieren('#scanblatt [data-foto]');
   await titel('Nicht erkannt');
+  assert.match(await blattText(), /Dieses Foto wurde nicht ausgewertet/);
+  assert.equal(await seite.$('#scanblatt [data-nochmal]'), null, 'ein abgelehntes Foto noch einmal zu schicken hilft nicht');
+  // Die Erkennung liefert keine brauchbare Antwort: Das liegt nicht am Foto → dasselbe Foto noch einmal
+  antworten.push({ status: 200, daten: { ok: true, rest: 3, erkannt: null, grund: 'unlesbar' } }, ok(GLURAK, 2));
+  const vorUnlesbar = anfragen.length;
+  await fotografieren('#scanblatt [data-foto]');
+  await titel('Nicht erkannt');
+  assert.match(await blattText(), /keine brauchbare Antwort.*nicht an deinem Foto/s);
+  await bild('scan-ohne-antwort');
+  await tippen('#scanblatt [data-nochmal]');
+  await titel('Glurak-ex');
+  assert.equal(anfragen.length, vorUnlesbar + 2);
+  assert.equal(anfragen.at(-1).bild, anfragen.at(-2).bild, 'dasselbe Foto noch einmal');
+  assert.match(await blattText(), /Heute noch 2 Foto-Scans/);
   // Fremder Text in der Antwort wird nie als HTML eingebaut
   antworten.push(ok(karte({ name: '<img src=x onerror="window.gehackt=1">Zzyzxqwertzuiop', nummer: '999' }), 3));
   await fotografieren('#scanblatt [data-foto]');
@@ -2601,7 +2663,7 @@ async function fotoScan(seite, bild, kontext) {
   assert.equal(await seite.$('#scanblatt img[src="x"]'), null);
   await bild('scan-nicht-gefunden');
   // … und lässt sich in der Suche von Hand weitersuchen
-  await seite.click('#scanblatt [data-weitersuchen]');
+  await tippen('#scanblatt [data-weitersuchen]');
   assert.equal(await seite.locator('#scanblatt').isHidden(), true);
   assert.equal(await seite.inputValue('#suchfeld'), 'Zzyzxqwertzuiop 999');
   assert.equal(await gesperrt(), false);
@@ -2622,7 +2684,7 @@ async function fotoScan(seite, bild, kontext) {
   await fotografieren('#scanblatt [data-foto]');
   await titel('Das hat nicht geklappt');
   await bild('scan-fehler');
-  await seite.click('#scanblatt [data-nochmal]');
+  await tippen('#scanblatt [data-nochmal]');
   await titel('Glurak-ex');
   assert.equal(anfragen.length, vorher + 2);
   assert.equal(anfragen.at(-1).bild, anfragen.at(-2).bild, 'dasselbe Foto');
@@ -2633,7 +2695,7 @@ async function fotoScan(seite, bild, kontext) {
   assert.match(await blattText(), /Keine Verbindung zum Konto-Server/);
   assert.ok(await seite.$('#scanblatt [data-nochmal]'));
   // Datei, die kein Bild ist
-  const [auswahl] = await Promise.all([seite.waitForEvent('filechooser'), seite.click('#scanblatt [data-foto]')]);
+  const [auswahl] = await Promise.all([seite.waitForEvent('filechooser'), tippen('#scanblatt [data-foto]')]);
   const bisher = anfragen.length;
   await auswahl.setFiles({ name: 'foto.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('das ist kein Bild') });
   await titel('Das hat nicht geklappt');
@@ -2695,11 +2757,11 @@ async function fotoScan(seite, bild, kontext) {
   await titel('Das hat nicht geklappt');
   assert.match(await blattText(), /Anmeldung ist abgelaufen/);
   assert.ok(await seite.$('#scanblatt a[href="#/mehr"]'));
-  await seite.click('#scanblatt [data-zu]');
+  await tippen('#scanblatt [data-zu]');
   // ohne Anmeldung erklärt der Knopf wieder, was fehlt
   await seite.click('[data-scan-start]');
   await titel('braucht ein Konto');
-  await seite.click('#scanblatt [data-zu]');
+  await tippen('#scanblatt [data-zu]');
   await kontext.unroute(/\/functions\/v1\/karte-erkennen$/, erkennung);
   // Aufräumen: Konto löschen (wichtig im LIVE-Lauf, sonst bleibt ein Wegwerf-Konto auf dem echten Server)
   await anmelden(seite, name, passwort);

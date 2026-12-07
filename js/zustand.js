@@ -149,6 +149,7 @@ export function karteZurueck(schnappschuss) {
   return true;
 }
 
+const NACHLADE_PAUSE = 150; // Millisekunden zwischen zwei Gruppen von (höchstens vier) Kartenabrufen
 let vervollstaendigenLaeuft = false;
 let vervollstaendigenNochmal = false; // während eines Durchgangs kam ein neuer Anlass dazu
 // Lädt für Karten, die noch nie bestätigt wurden, Stammdaten und Preis nach. Läuft nie doppelt;
@@ -197,6 +198,9 @@ async function vervollstaendigenDurchgang() {
     if (geaendert) sichern();
     gedaechtnisFuettern(abrufe);
     if (fehler === offen.length) break; // offenbar kein Netz: später erneut
+    // Nach einem großen Import sind das hunderte Abrufe hintereinander: zwischen den Gruppen kurz Luft lassen
+    // (die Kartendatenbank ist ein freies Gemeinschaftsprojekt).
+    await new Promise((weiter) => setTimeout(weiter, NACHLADE_PAUSE));
   }
 }
 window.addEventListener('online', () => vervollstaendigen());

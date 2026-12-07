@@ -3,7 +3,7 @@
 // (<name>@nutzer.kartenmappe.invalid), an die nie etwas verschickt werden kann: Die Endung „.invalid“ ist
 // weltweit reserviert und gehört niemandem. Die App meldet sich mit dieser Adresse ganz normal an.
 // Schutz vor Missbrauch (Datenbank-Funktion registrierung_erlaubt): höchstens 5 Versuche je Herkunft und Stunde,
-// höchstens 10 Versuche je Stunde insgesamt, höchstens 50 Konten.
+// höchstens 10 Versuche je Stunde insgesamt, höchstens 10 Konten (Funktion registrierung_erlaubt in der Datenbank).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 

@@ -93,7 +93,7 @@ export function zeichnen() {
   if (ansicht === 'staende') {
     el.innerHTML = `<h2>Frühere Stände</h2>
       ${staende === null ? '<p class="hinweis links">Lade …</p>' : staende.length
-        ? `<p>Im Konto liegt der letzte Stand jedes Tages (bis zu 7 Tage). Zurückholen ersetzt deine jetzige Sammlung; das lässt sich danach weiter unten zurücknehmen.</p>
+        ? `<p>Im Konto liegt der letzte Stand der vergangenen sieben Tage, dazu ältere Stände aus den letzten Wochen und Monaten (höchstens 14). Zurückholen ersetzt deine jetzige Sammlung; das lässt sich danach weiter unten zurücknehmen.</p>
            <ul class="staende">${staende.map((z, i) => `<li><span><b>${esc(datumKurz(z.tag))}</b><span class="klein">${z.stueck} Karten, ${z.verschiedene} verschiedene</span></span>
              <button class="knopf zweit" data-stand="${i}"${gesperrt}>Zurückholen</button></li>`).join('')}</ul>`
         : '<p>Noch keine früheren Stände vorhanden.</p>'}
