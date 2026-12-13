@@ -5,6 +5,7 @@ name: Supabase wach halten
 # Der Schlüssel ist der ÖFFENTLICHE (derselbe wie in js/daten/konfig.js), kein Geheimnis.
 # Hinweis: Geplante Actions laufen nur vom Haupt-Zweig (main). GitHub schaltet sie bei öffentlichen Repos ab,
 # wenn 60 Tage lang nichts ins Repo kommt; dann unter „Actions“ wieder einschalten.
+# --retry-all-errors: Am 13.12.2026 kam einmal Fehler 526 (Zertifikat bei Supabase/Cloudflare), den curl sonst nicht wiederholt.
 
 on:
   schedule:
@@ -16,11 +17,11 @@ permissions: {}
 jobs:
   wach:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Supabase anpingen
         run: |
-          curl --fail --silent --show-error --retry 3 --retry-delay 20 \
+          curl --fail --silent --show-error --retry 4 --retry-delay 30 --retry-all-errors \
             -X POST 'https://ooyidrnrxhbxlfohvxrm.supabase.co/rest/v1/rpc/wach' \
             -H 'apikey: sb_publishable_wHLjnlZr63V6ox-Rj1wguA_NQ62N0kN' \
             -H 'Content-Type: application/json' \
